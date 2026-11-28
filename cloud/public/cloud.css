@@ -993,3 +993,15 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .watch-alerts .link:hover { color: var(--ink); }
 /* A watched site that's down: the sidebar's live dot turns red too. */
 .nav .end:has(.watch-down) .status-dot.live { background: var(--bad-dot); box-shadow: none; }
+
+/* The key-use log on the Accounts page (lib/keylog.mjs). */
+.keylog .line { align-items: flex-start; }
+.keylog .key-name { margin-left: 8px; font-size: 12px; color: var(--ink-2); }
+.keylog .mono { overflow-wrap: anywhere; }
+.keylog .when { white-space: nowrap; color: var(--muted); }
+.keylog .card-body > .btn.quiet { margin: 8px 0 0 -15px; }
+.acct-used { margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
+.acct-safer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ink-2); }
+.acct-safer .linkish { color: var(--ink-2); }
+.modal .safer { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--line-2); color: var(--ink-2); }
+.modal .safer svg { flex: none; margin-top: 2px; }

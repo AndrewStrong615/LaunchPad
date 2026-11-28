@@ -16,6 +16,7 @@ import { walk } from '../../lib/scan.mjs';
 import { ACCOUNT_HOSTS, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
 import { SCHEMES, callCustom, customEnv, listCustomServices, readDocs } from './custom.mjs';
 import { githubToken } from './importer.mjs';
+import { keysOf } from './keylog.mjs';
 import { ROOT, SKILLS } from './agent.mjs';
 import { HttpError } from './http.mjs';
 
@@ -177,29 +178,33 @@ export function failedPurchaseTest(state) {
 
 // Server-side verify (and the Flight Board's Verify button).
 // `extra` passes check options through, like { checkout } after a purchase test.
-export async function verifyApp(ctx, uid, slug, only = null, extra = {}) {
+// by: who asked (lib/keylog.mjs): 'you', 'daily check', 'run' (with run, its
+// id), 'report' or 'purchase test'. The keys verify sends are logged.
+export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run = null, ...extra } = {}) {
   const snap = ctx.store.loadApp(uid, slug);
   if (!snap) throw new HttpError(404, 'No such app');
+  const keys = ctx.keylog?.track(uid);
   const results = await runVerify(snap, {
     failedTest: failedPurchaseTest(snap),
     ...extra,
     env: userEnv(ctx.store, uid),
     files: walk(snap.root),
     only,
-    fetch: ctx.safeFetch,
+    fetch: keys?.fetch || ctx.safeFetch,
     repo: snap.config?.['github.repo'] || null,
     uses: usesFor(ctx.store, uid, snap),
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
-  });
+  }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
   const state = ctx.store.updateApp(uid, slug, (s) => applyVerify(s, results));
   return { state, results };
 }
 
-export async function pulseApp(ctx, uid, slug) {
+export async function pulseApp(ctx, uid, slug, { by = 'you' } = {}) {
   const snap = ctx.store.loadApp(uid, slug);
   if (!snap) throw new HttpError(404, 'No such app');
-  const snapshot = await collectPulse(snap, { env: userEnv(ctx.store, uid), fetch: ctx.safeFetch });
+  const keys = ctx.keylog?.track(uid);
+  const snapshot = await collectPulse(snap, { env: userEnv(ctx.store, uid), fetch: keys?.fetch || ctx.safeFetch }).finally(() => keys?.done({ use: 'pulse', app: slug, by }));
   return ctx.store.updateApp(uid, slug, (s) => recordPulse(s, snapshot));
 }
 
@@ -217,8 +222,20 @@ const HANDLERS = {
     return readDocs(ctx, run.uid, { service: str(input.service, 80), url: str(input.url, 1000) || undefined });
   },
 
-  liftoff_call(ctx, run, input) {
-    return callCustom(ctx, run.uid, { service: str(input.service, 80), method: str(input.method, 10), url: str(input.url, 2000), headers: input.headers, body: typeof input.body === 'string' ? input.body : input.body ?? undefined });
+  async liftoff_call(ctx, run, input) {
+    // The call goes out with the key on it: logged with what was called (lib/keylog.mjs).
+    const keys = ctx.keylog?.track(run.uid);
+    const method = str(input.method, 10).toUpperCase() || 'GET';
+    let what = '';
+    try {
+      const u = new URL(str(input.url, 2000));
+      what = `${method} ${u.pathname}`;
+    } catch {}
+    try {
+      return await callCustom(keys ? { ...ctx, safeFetch: keys.fetch } : ctx, run.uid, { service: str(input.service, 80), method: str(input.method, 10), url: str(input.url, 2000), headers: input.headers, body: typeof input.body === 'string' ? input.body : input.body ?? undefined });
+    } finally {
+      keys?.done({ use: 'call', app: run.slug, run: run.id, by: 'run', detail: what });
+    }
   },
 
   liftoff_skill(ctx, run, input) {
@@ -330,7 +347,7 @@ const HANDLERS = {
 
   async liftoff_verify(ctx, run, input) {
     const only = Array.isArray(input.only) && input.only.length ? input.only.map((x) => str(x, 60)).filter(Boolean) : null;
-    const { results } = await verifyApp(ctx, run.uid, run.slug, only);
+    const { results } = await verifyApp(ctx, run.uid, run.slug, only, { by: 'run', run: run.id });
     return results.map((r) => `${r.ok === true ? 'PASS' : r.ok === false ? 'FAIL' : 'SKIP'} ${r.id}: ${r.detail}`).join('\n') || 'No verifiable items apply.';
   },
 
@@ -359,6 +376,8 @@ const HANDLERS = {
     } catch (e) {
       pr = await ctx.github.findOpenPullRequest(token, owner, repo, branch).catch(() => null);
       if (!pr) throw new Error(`GitHub refused the pull request: ${e.message}. Check that ${branch} was pushed.`);
+    } finally {
+      ctx.keylog?.github(run.uid, { app: run.slug, run: run.id, by: 'run', detail: 'Opened a draft pull request' });
     }
     run.pr = { number: pr.number, url: pr.html_url, branch };
     ctx.store.updateApp(run.uid, run.slug, (s) => {
@@ -395,8 +414,15 @@ HANDLERS.github_set_secret = async (ctx, run, input) => {
   if (!value) throw new Error(`${from} is not connected. Add a task asking the user to connect it.`);
   const token = githubToken(ctx.store, run.uid);
   if (!token) throw new Error('No GitHub sign-in for this user.');
-  await ctx.github.setActionsSecret(token, state.source.owner, state.source.repo, name, value);
+  try {
+    await ctx.github.setActionsSecret(token, state.source.owner, state.source.repo, name, value);
+  } finally {
+    ctx.keylog?.github(run.uid, { app: run.slug, run: run.id, by: 'run', detail: `Saved the Actions secret ${name}` });
+  }
   ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at: new Date().toISOString(), msg: `Set GitHub secret ${name}` }));
+  // The key now also lives in the repository's secrets: that's in the key-use log.
+  const key = ctx.keylog ? keysOf(ctx.store, run.uid).find((k) => k.name === from) : null;
+  if (key) ctx.keylog.add(run.uid, [{ account: key.account, name: key.name, hosts: ['api.github.com'] }], { use: 'github-secret', app: run.slug, run: run.id, by: 'run', detail: `the GitHub Actions secret ${name} on ${state.source.fullName}` });
   return `Set ${name} on ${state.source.fullName}.`;
 };
 

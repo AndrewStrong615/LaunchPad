@@ -197,6 +197,11 @@ export class RunManager {
     const { store, config } = this.ctx;
     const client = this.client;
     const vaultId = await syncVault(client, store, run.uid);
+    // The keys this run gets, as placeholders, and where the vault adds them (lib/keylog.mjs).
+    const given = sandboxEnvPlan(store, run.uid).vaulted;
+    this.ctx.keylog?.add(run.uid, given.map((v) => ({ account: v.account, name: v.name, hosts: v.hosts })), { use: 'run', app: run.slug, run: run.id, by: 'you' });
+    // The repository goes in with the GitHub token, to clone and push the branch.
+    if (run.mode === 'github') this.ctx.keylog?.github(run.uid, { use: 'repo', app: run.slug, run: run.id, by: 'you', detail: state.source.fullName }, ['github.com']);
     const resources = [];
     if (run.mode === 'github') {
       resources.push({

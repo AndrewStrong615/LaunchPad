@@ -12,7 +12,7 @@ import { ACCOUNTS, stepsFor } from '../../lib/catalog.mjs';
 import { ASSETS } from '../../lib/server.mjs';
 import { HttpError, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
-import { cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
+import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
 import { cleanCustomService, listCustomServices, removeCustomService, saveCustomService, testCustomKey } from './custom.mjs';
 import { checkKey } from './key-check.mjs';
 import { githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
@@ -75,7 +75,12 @@ export function createApp(ctx) {
   const limit = limiter();
   const secure = config.secureCookies;
 
-  const accountsOf = (uid) => listUserAccounts(store, uid);
+  // Each account with when Liftoff last used its key (lib/keylog.mjs), and
+  // the safer-key advice in the assistant's name.
+  const accountsOf = (uid) => {
+    const last = ctx.keylog.last(uid);
+    return listUserAccounts(store, uid).map((a) => ({ ...a, safer: a.safer?.replaceAll('{assistant}', config.assistant) ?? null, ...(last[a.id] ? { lastUse: last[a.id] } : {}) }));
+  };
   // Runs as the web app sees them: tokens, not dollars (lib/brand.mjs).
   const tokens = (usd) => toTokens(usd, config.tokensPerUsd);
   const pub = (run, after = 0) => publicRun(run, after, config.tokensPerUsd);
@@ -251,6 +256,12 @@ export function createApp(ctx) {
       if (parts[2] === 'test' && parts.length === 3 && M === 'POST') return ok(await ctx.alerts.test(uid));
     }
 
+    // ----- The key-use log (lib/keylog.mjs): every use of the person's keys -----
+    if (parts[0] === 'me' && parts[1] === 'keylog' && parts.length === 2 && M === 'GET') {
+      const account = url.searchParams.get('account');
+      return ok(ctx.keylog.view(uid, { account: account && /^[a-z0-9-]{1,80}$/.test(account) ? account : null, limit: 200 }));
+    }
+
     // ----- The weekly digest (lib/digest.mjs): on or off, or one now -----
     if (parts[0] === 'me' && parts[1] === 'digest') {
       limit(`alerts:${uid}`, 20, 60000);
@@ -322,9 +333,11 @@ export function createApp(ctx) {
       if (parts[1] === 'custom' && parts.length === 2 && M === 'POST') {
         limit(`acct:${uid}`, 30, 60000);
         const svc = cleanCustomService(await readJson(req));
-        const check = config.checkKeys ? await testCustomKey(ctx, svc) : { ok: null, detail: 'Not checked yet.' };
+        const keys = ctx.keylog.trackValues(uid, [{ account: svc.id, name: svc.keyName, value: svc.value }]);
+        const check = config.checkKeys ? await testCustomKey({ ...ctx, safeFetch: keys.fetch }, svc) : { ok: null, detail: 'Not checked yet.' };
         if (check.ok === false) throw new HttpError(400, check.detail);
         saveCustomService(store, uid, svc, check);
+        keys.done({ use: 'check', by: 'you' });
         return ok(accountsOf(uid));
       }
       if (/^custom-/.test(parts[1] || '') && parts.length === 2 && M === 'DELETE') {
@@ -338,9 +351,11 @@ export function createApp(ctx) {
         const values = cleanAccountValues(parts[1], body.values || {});
         // One read-only request to the service. Only a clear "wrong key"
         // turns it away; trouble reaching the service never does.
-        const check = config.checkKeys ? await checkKey(parts[1], values, ctx.safeFetch) : null;
+        const keys = ctx.keylog.trackValues(uid, Object.entries(values).filter(([k]) => !PLAIN_ENV.has(k)).map(([name, value]) => ({ account: parts[1], name, value })));
+        const check = config.checkKeys ? await checkKey(parts[1], values, keys.fetch) : null;
         if (check?.ok === false) throw new HttpError(400, check.detail);
         connectUserAccount(store, uid, parts[1], values, 'you', check);
+        keys.done({ use: 'check', by: 'you' });
         return ok(accountsOf(uid));
       }
       if (M === 'DELETE' && parts.length === 2) {
@@ -353,7 +368,11 @@ export function createApp(ctx) {
       const token = githubToken(store, uid);
       if (!token) return ok([]);
       limit(`repos:${uid}`, 20, 60000);
-      return ok(await github.listRepos(token));
+      try {
+        return ok(await github.listRepos(token));
+      } finally {
+        ctx.keylog?.github(uid, { detail: 'Listed your repositories', by: 'you' });
+      }
     }
 
     if (parts[0] === 'import') {

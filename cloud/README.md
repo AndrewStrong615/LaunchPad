@@ -17,7 +17,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **Add an app** from a GitHub link (public, or private once you sign in with GitHub), from a list of your repos, or by uploading a zip. The code is unpacked safely (no `../` paths, no links, size and file limits), read with the plugin's detection, and scanned: App Store pre-scan and leaked keys.
 - **The Flight Board** for every app: launch steps, your tasks, release readiness, deploys, Pulse and "do this next", plus where the code came from, what the scan found, and per-app settings. Each view is a browser history entry (`#<app>`, `#accounts`, `#!<view>`, and each step of the tour), so Back and Forward move around the app instead of leaving it.
 - **An app that's already live**: *Already live?* on the Deployments card takes its address (`myapp.com` means `https://myapp.com`), so the free Verify checks hosting, HTTPS and the legal pages without a run. Pilot's deploys set it too. Saving it empty removes it.
-- **Accounts**: each person adds a key once and all their apps use it. Every service shows its own logo (served from `dashboard/logos.js`, so nothing loads from other sites, and black marks turn light in dark mode). Keys are encrypted at rest (AES-256-GCM) and never sent back to the browser. A key that can't be right (a Stripe publishable key, text with spaces, a GitHub token without its prefix) is turned away in the dialog with what the right one looks like, instead of showing Connected.
+- **Accounts**: each person adds a key once and all their apps use it. The Accounts page logs every time Liftoff uses a key (what for, on which app, and which hosts it went to), and each service says when its key was last used. Where a service offers a key that can do less, the dialog says which to make, and a connected full-access Stripe or GitHub key is marked *Full access* (see [The key-use log](#the-key-use-log-and-safer-keys)). Every service shows its own logo (served from `dashboard/logos.js`, so nothing loads from other sites, and black marks turn light in dark mode). Keys are encrypted at rest (AES-256-GCM) and never sent back to the browser. A key that can't be right (a Stripe publishable key, text with spaces, a GitHub token without its prefix) is turned away in the dialog with what the right one looks like, instead of showing Connected.
 - **Account settings** (your picture in the sidebar): profile from GitHub, Light, Dark or Match device (saved to the account and in the browser, so the page never flashes the wrong theme; the sun and moon button in the top bar switches it too), the mode your runs start in, connections, signing out here or on every other device, and deleting the account. Deleting removes the apps, imported code, run history and keys, deletes the person's Anthropic vault, and takes back Liftoff Cloud's GitHub access. It waits until no run is going. The anonymous run records stay (the dialog says so).
 - **Verify and Pulse** run on the server against the live site and the connected services, through a fetch that refuses private and internal addresses.
 - **Liftoff runs the purchase test itself** for web apps on Stripe: its own browser signs up on the app's test-mode preview, buys Pro with Stripe's test card, checks Pro unlocks, cancels, and checks Pro locks again, with a screenshot of each step. Stripe's records for that checkout decide the result (see [The purchase test](#the-purchase-test)).
@@ -151,7 +151,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 99 tests, no network needed
+npm test                                      # 104 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -199,10 +199,23 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_DAILY_CHECK_HOURS` | Hours between runs of every check on a watched app (default 24). |
 | `LIFTOFF_ADMIN_LOGINS` | GitHub logins that can see the run records, comma-separated. If an admin renames their GitHub account, update this. |
 
+## The key-use log and safer keys
+
+Holding someone's keys shouldn't be a black box (roadmap Phase 2), so the Accounts page has a *Key use* card: every time Liftoff uses one of a person's keys, a line says which key, what for, on which app, and the hosts it went to. The key itself is never in the log.
+
+- **What the server does** with a key is logged with the hosts it really went to: verify and Pulse (pressed, from a run, the daily check, a launch report or the purchase test), the check when a key is connected, Pilot's calls to the person's own services, and copying a key into a GitHub Actions secret. Those use a wrapped fetch, and a request counts when the key's value is in its address, its headers (Basic auth decoded) or its body. One operation is one line, however many requests it made. Values shorter than 8 characters are ignored (they can't be told apart from ordinary text), and so are plain values like an account id.
+- **GitHub**: the connected GitHub token, or without one the GitHub sign-in, is logged each time Liftoff calls GitHub with it: listing your repositories, downloading an app's code, the daily look for new code, pull request checks, opening a pull request and saving an Actions secret.
+- **A cloud run** gets keys as placeholders in its sandbox, and the vault puts the real key only on requests to that service's hosts. Liftoff doesn't see those requests, so a run is logged once, with the keys it was given and the hosts they can go to. A GitHub app's run also gets the GitHub token to clone the repository and push its branch, which is its own line.
+- **The purchase test** reads its checkout and cancels its test subscription with the Stripe key; that's a line too.
+- **Repeats**: the same use again within an hour (a pull request check every 10 minutes, verify pressed twice) adds to the last line, which says how many times, for up to a day.
+- **Each account** on the Accounts page says when its key was last used, and what for. `GET /api/me/keylog?account=<id>` filters the log to one account.
+- **Safer keys**: where a service offers a key that can do less than full access (Stripe's restricted keys, GitHub's fine-grained tokens, Cloudflare API tokens, Resend's sending-only keys, SendGrid's restricted keys, …), the connect dialog says which to make and what it needs. A connected Stripe `sk_` key or classic GitHub token shows *Full access* with that advice; `rk_` and `github_pat_` keys show *Limited key*. Only that yes or no leaves the server.
+- Each person's log is `keylog.json` beside their user record: 90 days, at most 2,000 lines. Deleting the account deletes it.
+
 ## Security notes
 
 - Sessions are random ids in an `HttpOnly`, `SameSite=Lax` cookie. Every write must come from the site's own origin, and pages send a strict Content-Security-Policy (no inline scripts, no framing).
-- Keys are encrypted with a key derived from `LIFTOFF_CLOUD_SECRET` and only decrypted on the server for verify, Pulse, the vault and GitHub secrets. They're never in the browser, the prompt or the sandbox.
+- Keys are encrypted with a key derived from `LIFTOFF_CLOUD_SECRET` and only decrypted on the server for verify, Pulse, the vault and GitHub secrets. They're never in the browser, the prompt or the sandbox. Each use is in the person's key-use log, with the hosts it went to.
 - Settings that end up in API URLs (PostHog host, Sentry org, …) are validated, so a key can never be sent to another host.
 - Repository text, command output and web pages are treated as data by the agent, and Claude's Liftoff tools can only touch the app the run belongs to.
 - Storage is plain files on one disk, sized for one instance, and watching's schedule runs in that instance. Run one instance; to scale out, move `lib/store.mjs` to a database and the schedule to a worker first.
@@ -237,6 +250,7 @@ cloud/
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes
     prs.mjs           pull request checks: secret keys and broken launch checks, as a GitHub commit status
     digest.mjs        the weekly digest to Slack or Discord, and what "Fix it" fixes
+    keylog.mjs        the key-use log: which key, what for, which app, which hosts
     store.mjs         file storage
     crypto.mjs, http.mjs, config.mjs
   public/             the web app's pages (the Flight Board itself is ../dashboard)
