@@ -6,8 +6,9 @@
 //
 // Each service needs an OAuth app that Liftoff's owner registers once with
 // that service (free). Its client id and secret go in environment variables:
-// LIFTOFF_CONNECT_<SERVICE>_ID and _SECRET (Netlify needs only the id; plus
-// _SLUG for Vercel, and optionally _SCOPE). A service without them keeps the paste-a-key dialog
+// LIFTOFF_CONNECT_<SERVICE>_ID and _SECRET (Netlify needs only the id, and
+// Sentry too when it's registered as a public client; plus _SLUG for Vercel,
+// and optionally _SCOPE). A service without them keeps the paste-a-key dialog
 // only. The callback to register is <public url>/connect/<service>/callback.
 //
 // Tokens that expire are renewed before Liftoff uses them (verify, Pulse,
@@ -62,6 +63,8 @@ export const PROVIDERS = {
     authorize: 'https://sentry.io/oauth/authorize/',
     token: 'https://sentry.io/oauth/token/',
     pkce: true,
+    // Sentry can register the app as a public client (PKCE, no secret).
+    publicOk: true,
     // Reading crashes and releases, plus making the project and its new-issue
     // alert the crash-reports step sets up.
     scope: 'org:read team:read project:read project:write project:releases event:read alerts:write',
@@ -88,8 +91,9 @@ export function connectConfig(env = process.env) {
   for (const [id, p] of Object.entries(PROVIDERS)) {
     const pre = `LIFTOFF_CONNECT_${id.toUpperCase()}`;
     const c = { clientId: env[`${pre}_ID`] || null, clientSecret: env[`${pre}_SECRET`] || null, slug: env[`${pre}_SLUG`] || null, scope: env[`${pre}_SCOPE`] || p.scope || null };
-    // The fragment flow (Netlify) never sends the secret, so it needs only the id.
-    c.on = !!(c.clientId && (p.fragment || c.clientSecret) && (p.needs || []).every((k) => c[k]));
+    // The fragment flow (Netlify) never sends the secret, and a public client
+    // (Sentry's option) has none, so those need only the id.
+    c.on = !!(c.clientId && (p.fragment || p.publicOk || c.clientSecret) && (p.needs || []).every((k) => c[k]));
     out[id] = c;
   }
   return out;
@@ -153,7 +157,7 @@ export class Connect {
     if (basic) headers.authorization = `Basic ${Buffer.from(`${c.clientId}:${c.clientSecret}`).toString('base64')}`;
     else {
       body.set('client_id', c.clientId);
-      body.set('client_secret', c.clientSecret);
+      if (c.clientSecret) body.set('client_secret', c.clientSecret);
     }
     let res;
     try {
@@ -291,7 +295,7 @@ export class Connect {
       callback: this.callbackUrl(id),
       register: p.register,
       kind: p.kind,
-      env: [`LIFTOFF_CONNECT_${id.toUpperCase()}_ID`, ...(p.fragment ? [] : [`LIFTOFF_CONNECT_${id.toUpperCase()}_SECRET`]), ...(p.needs || []).map((k) => `LIFTOFF_CONNECT_${id.toUpperCase()}_${k.toUpperCase()}`)],
+      env: [`LIFTOFF_CONNECT_${id.toUpperCase()}_ID`, ...(p.fragment || p.publicOk ? [] : [`LIFTOFF_CONNECT_${id.toUpperCase()}_SECRET`]), ...(p.needs || []).map((k) => `LIFTOFF_CONNECT_${id.toUpperCase()}_${k.toUpperCase()}`)],
     }));
   }
 }

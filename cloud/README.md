@@ -228,7 +228,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 150 tests, no network needed
+npm test                                      # 151 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -254,7 +254,7 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (scopes `repo read:user`, to import private repos, push branches and open pull requests). |
 | `LIFTOFF_DEV_LOGIN=1` | One-click local sign-in. Ignored when `NODE_ENV=production`. |
 | `LIFTOFF_CHECK_KEYS=0` | Don't ask services whether a key works when it's connected (on by default). |
-| `LIFTOFF_CONNECT_<SERVICE>_ID`, `LIFTOFF_CONNECT_<SERVICE>_SECRET` | The OAuth app registered with that service for one-click connect, where `<SERVICE>` is `VERCEL`, `SUPABASE`, `SENTRY`, `NETLIFY` or `POLAR`. Netlify needs only the id. A service without them keeps the paste-a-key dialog. |
+| `LIFTOFF_CONNECT_<SERVICE>_ID`, `LIFTOFF_CONNECT_<SERVICE>_SECRET` | The OAuth app registered with that service for one-click connect, where `<SERVICE>` is `VERCEL`, `SUPABASE`, `SENTRY`, `NETLIFY` or `POLAR`. Netlify needs only the id, and so does Sentry, which registers apps as public clients (PKCE, no secret); a Sentry app that does have a secret takes `_SECRET` too. A service without them keeps the paste-a-key dialog. |
 | `LIFTOFF_CONNECT_VERCEL_SLUG` | The Vercel integration's URL slug (Vercel's one-click connect is off without it). |
 | `LIFTOFF_CONNECT_<SERVICE>_SCOPE` | Ask for different scopes than Liftoff's own, space-separated (Sentry and Polar; Vercel and Supabase set them on the app). |
 | `LIFTOFF_RUN_BUDGET_USD` | Spending cap per run, in dollars of model spend (default 15). |
