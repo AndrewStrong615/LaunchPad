@@ -1303,6 +1303,20 @@
       statTile('Claude cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
   }
 
+  // Help in the corner (lib/help.mjs): free for people, so admins see what it costs.
+  function helpCard(hp) {
+    if (!hp || (!hp.on && !hp.messages)) return null;
+    const small = (n) => (n === null || n === undefined ? '–' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`);
+    const note = h('p', { class: 'small' }, hp.on
+      ? `Help answers with ${hp.model}, free for people: up to ${num(hp.perDay)} questions a day each (LIFTOFF_HELP_PER_DAY) and ${num(hp.sitePerDay)} for the whole server (LIFTOFF_HELP_SITE_PER_DAY). Chats aren’t kept, only these counts.`
+      : 'Help is off on this server. What it answered before:');
+    return recCard('Help', null, [note, h('section', { class: 'stats', 'aria-label': 'Help' },
+      statTile('Questions', num(hp.messages), `last ${hp.days} days, ${num(hp.today.messages)} today`),
+      statTile('Cost', small(hp.usd), `${small(hp.today.usd)} today`),
+      statTile('Per question', small(hp.perMessage), hp.refusals ? `${hp.refusals} declined` : 'Model time only'),
+      statTile('Turned away', num(hp.capped), hp.errors ? `${hp.errors} failed` : 'At a daily cap'))], 'Free');
+  }
+
   function recordsView() {
     const r = C.records;
     const head = h('div', { class: 'page-head' },
@@ -1314,7 +1328,7 @@
     if (!C.me.admin) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Run records are only for the admins of this server.'))];
     if (C.recordsError && !r) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.recordsError))];
     if (!r) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Loading the records…'))];
-    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups), doneCard(r.done)];
+    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help)];
 
     const stats = h('section', { class: 'stats', 'aria-label': 'Totals' },
       statTile('Runs', String(r.total), `${Board.plural(r.apps, 'app')} since ${new Date(r.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}`),
@@ -1367,7 +1381,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // ---------- one app ----------

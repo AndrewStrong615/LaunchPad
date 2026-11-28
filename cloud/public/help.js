@@ -1,0 +1,393 @@
+// Help in the corner of every Liftoff Cloud page: a button that opens a small
+// chat with the assistant (Pilot unless the server names it otherwise). It
+// answers questions about using Liftoff and helps when someone is stuck. The
+// server knows what the page shows (lib/help.mjs); this sends only where the
+// person is, the conversation so far, and the last error message they saw.
+//
+// It sits outside the Flight Board's own render (board.js patches #main and
+// the sidebar), in its own root on <body>, and reads Board.state for where
+// the person is. Answers are drawn with h(), never as HTML, and only links to
+// this app's own places (or https pages) become links.
+(() => {
+  const Board = window.Board;
+  if (!Board) return;
+  const { h, icon, state, morph } = Board;
+
+  Object.assign(Board.ICONS, {
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8"/><path d="M12 17.2h.01"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    newChat: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  });
+  if (!Board.ICONS.send) Board.ICONS.send = '<path d="m4 12 16-8-6 16-2-7z"/>';
+
+  const KEEP = 'lc-help';
+  const H = { me: null, open: false, msgs: [], busy: false, fail: null, left: null, lastError: null };
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(KEEP) || 'null');
+    if (saved && Array.isArray(saved.msgs)) Object.assign(H, { msgs: saved.msgs.slice(-20), open: !!saved.open });
+  } catch {}
+  const keep = () => {
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ msgs: H.msgs.slice(-20), open: H.open })); } catch {}
+  };
+  const name = () => H.me?.assistant?.name || 'Pilot';
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const phone = () => matchMedia('(max-width: 640px)').matches;
+
+  // ---------- where the person is ----------
+
+  const TABS = ['launch', 'checks', 'report', 'live', 'plan', 'settings'];
+  function where() {
+    const view = state.view || 'overview';
+    if (view === 'app') {
+      const hash = decodeURIComponent(location.hash.slice(1));
+      const tab = hash.includes('/') ? hash.split('/')[1] : state.tab || 'launch';
+      return { view, slug: state.selected, tab: TABS.includes(tab) ? tab : 'launch' };
+    }
+    if (view === 'run') {
+      // The run page keeps its app in the tab's session (cloud.js, 'lc-run').
+      let slug = null;
+      try { slug = JSON.parse(sessionStorage.getItem('lc-run') || 'null')?.slug || null; } catch {}
+      return { view, slug };
+    }
+    return { view };
+  }
+  const appHere = () => {
+    const w = where();
+    return w.slug ? state.apps.find((a) => a.slug === w.slug) : null;
+  };
+
+  // The last error toast, so "I'm stuck" can come with what went wrong.
+  new MutationObserver((list) => {
+    for (const m of list) for (const n of m.addedNodes) {
+      if (n.nodeType === 1 && n.classList.contains('toast') && n.classList.contains('bad')) {
+        H.lastError = { text: n.textContent.trim().slice(0, 300), at: Date.now() };
+        if (H.open) paint();
+      }
+    }
+  }).observe(document.body, { childList: true });
+  // The message's first sentence is enough to ask with: the whole message goes
+  // along with the question anyway (send() adds it).
+  const firstLine = (text) => { const one = clip(text.split(/(?<=[.!?])\s/)[0], 160); return /[.!?…]$/.test(one) ? one : `${one}.`; };
+  const recentError = () => (H.lastError && Date.now() - H.lastError.at < 10 * 60000 ? H.lastError.text : '');
+
+  // Three questions that fit the page.
+  function suggestions() {
+    const w = where();
+    const app = appHere();
+    const out = [];
+    const err = recentError();
+    if (err) out.push({ label: `Help with “${clip(err, 44)}”`, ask: `I got this message: “${firstLine(err)}” What does it mean and what should I do?` });
+    if (app && w.view === 'app') {
+      out.push({ label: 'What should I do next?', ask: `What should I do next on ${app.name}?` });
+      const failing = (app.checklist || []).find((c) => !c.done && c.verify?.ok === false);
+      if (failing) out.push({ label: `Why is “${clip(failing.fail || failing.title, 34)}” failing?`, ask: `Why is “${failing.fail || failing.title}” failing, and how do I fix it?` });
+      if (!app.liveUrl) out.push({ label: 'How do I add my live site?', ask: 'My app is already live. How do I tell Liftoff its address?' });
+      out.push({ label: 'How do I get Launch certified?', ask: `What does ${app.name} still need to be Launch certified?` });
+    } else if (w.view === 'run') {
+      out.push({ label: `What do I do when ${name()} asks something?`, ask: `${name()} asked me a question in this run. What do I do?` },
+        { label: 'Why did my run pause?', ask: 'Why would a run pause, and how do I continue it?' },
+        { label: 'What happens when it ends?', ask: 'What happens when this run ends? How do the changes reach my app?' });
+    } else if (w.view === 'accounts') {
+      out.push({ label: 'Which Stripe key should I use?', ask: 'Which Stripe key should I connect, and where do I find it?' },
+        { label: 'How are my keys kept safe?', ask: 'How does Liftoff keep my keys safe?' },
+        { label: 'Add a service you don’t list', ask: 'How do I add a service Liftoff doesn’t list?' });
+    } else if (w.view === 'add') {
+      out.push({ label: 'Can I add a private repo?', ask: 'Can I add a private GitHub repository? How?' },
+        { label: 'What does the scan check?', ask: 'What does the scan look at when I add an app?' },
+        { label: 'GitHub or a zip?', ask: 'Should I add my app from GitHub or as a zip? What changes?' });
+    } else if (w.view === 'settings') {
+      out.push({ label: 'Get alerts in Slack', ask: 'How do I get alerts in Slack or Discord when my site breaks?' },
+        { label: 'What are Cruise and Boost?', ask: 'What is the difference between Cruise and Boost?' },
+        { label: 'See the tour again', ask: 'How do I see the welcome tour again?' });
+    } else {
+      out.push({ label: 'How does Liftoff work?', ask: 'How does Liftoff work, in short?' },
+        { label: 'What’s free and what isn’t?', ask: 'What is free in Liftoff, and what needs the Launch Pass?' },
+        state.apps.length ? { label: 'Which app needs me first?', ask: 'Which of my apps needs me first, and why?' } : { label: 'How do I add my app?', ask: 'How do I add my first app?' });
+    }
+    return out.slice(0, 3);
+  }
+  const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+  // ---------- answers: a small, safe slice of Markdown ----------
+
+  const PAGES = /^\/(privacy|terms|refunds|results)$/;
+  const HASH = /^#[A-Za-z0-9!_.~%/-]{0,120}$/;
+  function go(hash) {
+    if (hash !== (location.hash || '#')) history.pushState(null, '', hash);
+    // Board reads the address on popstate: the same path as Back and Forward.
+    const moved = () => dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    moved();
+    // An app page without tabs reads #<app>/<tab> as an app that isn't there: open the app instead.
+    const tabbed = /^#([^!/][^/]*)\/[a-z]+$/.exec(hash);
+    if (tabbed && state.view !== 'app') {
+      history.replaceState(null, '', `#${tabbed[1]}`);
+      moved();
+    }
+    if (phone()) setOpen(false);
+  }
+  function link(text, href) {
+    if (HASH.test(href)) return h('a', { href, class: 'hp-link', onclick: (e) => { e.preventDefault(); go(e.currentTarget.getAttribute('href')); } }, text);
+    if (PAGES.test(href) || /^https:\/\/[^\s<>"']+$/.test(href)) return h('a', { href, class: 'hp-link', target: '_blank', rel: 'noopener noreferrer' }, text, icon('external'));
+    return text;
+  }
+  function inline(s) {
+    const out = [];
+    const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let at = 0;
+    for (let m; (m = re.exec(s));) {
+      if (m.index > at) out.push(s.slice(at, m.index));
+      if (m[1]) out.push(h('b', {}, m[1]));
+      else if (m[2]) out.push(h('code', {}, m[2]));
+      else out.push(link(m[3], m[4]));
+      at = re.lastIndex;
+    }
+    if (at < s.length) out.push(s.slice(at));
+    return out;
+  }
+  function rich(text) {
+    const blocks = [];
+    let list = null;
+    for (const raw of String(text).split('\n')) {
+      const line = raw.trimEnd();
+      const bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      const num = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (bullet || num) {
+        const tag = bullet ? 'ul' : 'ol';
+        if (!list || list.tag !== tag) blocks.push(list = { tag, items: [] });
+        list.items.push((bullet || num)[1]);
+        continue;
+      }
+      list = null;
+      if (!line.trim()) { blocks.push(null); continue; }
+      const last = blocks.at(-1);
+      if (last && last.tag === 'p') last.lines.push(line.replace(/^#+\s*/, ''));
+      else blocks.push({ tag: 'p', lines: [line.replace(/^#+\s*/, '')] });
+    }
+    return blocks.filter(Boolean).map((b) => (b.tag === 'p'
+      ? h('p', {}, b.lines.flatMap((l, i) => (i ? [h('br'), ...inline(l)] : inline(l))))
+      : h(b.tag, {}, b.items.map((it) => h('li', {}, inline(it))))));
+  }
+
+  // ---------- asking ----------
+
+  async function ask(text) {
+    const q = String(text || '').trim().slice(0, 1500);
+    if (!q || H.busy) return;
+    H.msgs.push({ role: 'user', text: q, at: Date.now() });
+    H.fail = null;
+    keep();
+    await send();
+  }
+  async function send() {
+    H.busy = true;
+    paint({ scroll: true });
+    const w = where();
+    const err = recentError();
+    let res;
+    let body = {};
+    try {
+      res = await fetch('/api/help', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messages: H.msgs.map(({ role, text }) => ({ role, text })), where: w, error: err }),
+      });
+      body = await res.json().catch(() => ({}));
+    } catch {
+      res = null;
+    }
+    H.busy = false;
+    if (res?.status === 401) { location.href = '/login'; return; }
+    if (res?.ok && body.reply) {
+      H.msgs.push({ role: 'assistant', text: body.reply, at: Date.now() });
+      if (typeof body.left === 'number') H.left = body.left;
+      // The error was asked about; don't offer it again.
+      if (err && H.lastError?.text === err) H.lastError = null;
+    } else {
+      H.fail = { text: res ? body.error || 'Help couldn’t answer just now.' : 'You’re offline. Check your connection and try again.', retry: !res || res.status >= 500 };
+      if (res?.status === 429 && /today/.test(body.error || '')) H.left = 0;
+    }
+    keep();
+    paint({ scroll: true });
+  }
+  function retry() {
+    if (H.busy || H.msgs.at(-1)?.role !== 'user') return;
+    H.fail = null;
+    send();
+  }
+  function fresh() {
+    H.msgs = [];
+    H.fail = null;
+    keep();
+    paint();
+    els.input.focus();
+  }
+
+  // ---------- the widget ----------
+
+  let els = null;
+  function build() {
+    const input = h('textarea', { class: 'hp-input', rows: '1', maxlength: '1500', 'aria-label': 'Your question', placeholder: 'Ask about this page…' });
+    const sendBtn = h('button', { class: 'send hp-send', type: 'submit', 'aria-label': 'Send', disabled: true }, icon('send'));
+    const grow = () => {
+      input.style.setProperty('height', 'auto');
+      input.style.setProperty('height', `${Math.min(input.scrollHeight, 120)}px`);
+      sendBtn.disabled = !input.value.trim() || H.busy || H.left === 0;
+    };
+    input.addEventListener('input', grow);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    const form = h('form', { class: 'hp-compose' }, h('div', { class: 'hp-box' }, input, sendBtn));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = input.value;
+      if (!q.trim() || H.busy || H.left === 0) return;
+      input.value = '';
+      grow();
+      ask(q);
+    });
+    const body = h('div', { class: 'hp-body', role: 'log', 'aria-live': 'polite', 'aria-label': 'Help conversation', tabindex: '-1' });
+    const sub = h('div', { class: 'hp-sub' });
+    const newBtn = h('button', { class: 'hp-icon', type: 'button', title: 'New chat', 'aria-label': 'Start a new chat' }, icon('newChat'));
+    newBtn.addEventListener('click', fresh);
+    const closeBtn = h('button', { class: 'hp-icon', type: 'button', title: 'Close', 'aria-label': 'Close help' }, icon('close'));
+    closeBtn.addEventListener('click', () => setOpen(false));
+    const title = h('h2', { id: 'hp-title' });
+    const orb = h('span', { class: 'orb hp-orb', 'aria-hidden': 'true' });
+    const foot = h('div', { class: 'hp-foot' });
+    const panel = h('section', { class: 'hp-panel', id: 'hp-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'hp-title' },
+      h('header', { class: 'hp-head' }, orb, h('div', { class: 'hp-titles' }, title, sub), newBtn, closeBtn),
+      body,
+      form,
+      foot);
+    panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    });
+    const fab = h('button', { class: 'hp-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'hp-panel' }, h('span', { class: 'hp-fab-i on' }, icon('help')), h('span', { class: 'hp-fab-i off' }, icon('close')));
+    fab.addEventListener('click', () => setOpen(!H.open));
+    const root = h('div', { class: 'hp-root' }, panel, fab);
+    document.body.append(root);
+    els = { root, panel, body, input, sendBtn, form, foot, fab, title, sub, orb, newBtn, grow };
+  }
+
+  function setOpen(open) {
+    H.open = open;
+    keep();
+    paint({ scroll: open });
+    if (open) {
+      // On a phone the keyboard would cover the answer, so focus waits for a tap.
+      if (matchMedia('(pointer: fine)').matches) setTimeout(() => els.input.focus({ preventScroll: true }), reduced() ? 0 : 120);
+      else els.body.focus({ preventScroll: true });
+    } else if (els.panel.contains(document.activeElement)) els.fab.focus();
+  }
+
+  function msgRow(m, i) {
+    const you = m.role === 'user';
+    return h('div', { class: `hp-msg ${you ? 'you' : 'pilot'}`, key: `m${i}` },
+      h('div', { class: 'hp-bubble' + (you ? '' : ' rich') }, you ? m.text : rich(m.text)));
+  }
+
+  function paint({ scroll = false } = {}) {
+    if (!els) return;
+    const on = !!H.me?.help?.on;
+    els.root.classList.toggle('on', on);
+    els.root.classList.toggle('open', on && H.open);
+    els.fab.setAttribute('aria-expanded', String(on && H.open));
+    els.fab.setAttribute('aria-label', H.open ? 'Close help' : `Ask ${name()} for help`);
+    els.fab.title = H.open ? 'Close help' : `Ask ${name()}`;
+    els.title.textContent = `Ask ${name()}`;
+    els.orb.textContent = name().slice(0, 1).toUpperCase();
+    els.sub.textContent = 'Help with using Liftoff';
+    els.newBtn.hidden = !H.msgs.length;
+    els.input.placeholder = H.left === 0 ? 'No more questions today' : 'Ask about this page…';
+    els.input.disabled = H.left === 0;
+    els.grow();
+    els.foot.textContent = H.left === 0 ? 'That’s today’s questions. They come back at midnight UTC.'
+      : H.left !== null && H.left <= 10 ? `Free. ${H.left} question${H.left === 1 ? '' : 's'} left today.`
+        : `Free. ${name()} explains here; Run with ${name()} changes your app.`;
+    soon();
+    if (!on || !H.open) return;
+
+    const rows = [];
+    if (!H.msgs.length) {
+      rows.push(h('div', { class: 'hp-msg pilot', key: 'hello' },
+        h('div', { class: 'hp-bubble rich' }, h('p', {}, `Hi, I’m ${name()}. Ask me how anything in Liftoff works, or tell me where you’re stuck. I can see the page you’re on.`))));
+      rows.push(h('div', { class: 'hp-chips', key: 'chips' }, suggestions().map((s) => h('button', { class: 'chip hp-chip', type: 'button', onclick: () => ask(s.ask) }, s.label))));
+    }
+    H.msgs.forEach((m, i) => rows.push(msgRow(m, i)));
+    if (H.msgs.length && !H.busy && !H.fail && recentError() && H.msgs.at(-1)?.role === 'assistant') {
+      const s = suggestions()[0];
+      if (s) rows.push(h('div', { class: 'hp-chips', key: 'err-chip' }, h('button', { class: 'chip hp-chip', type: 'button', onclick: () => ask(s.ask) }, s.label)));
+    }
+    if (H.busy) rows.push(h('div', { class: 'hp-msg pilot', key: 'typing' }, h('div', { class: 'hp-bubble typing', 'aria-label': `${name()} is writing` }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')))));
+    if (H.fail) rows.push(h('div', { class: 'hp-fail', key: 'fail', role: 'alert' }, h('span', {}, H.fail.text),
+      H.fail.retry ? h('button', { class: 'btn sm', type: 'button', onclick: retry }, 'Try again') : null));
+    const near = els.body.scrollHeight - els.body.scrollTop - els.body.clientHeight < 80;
+    morph(els.body, rows);
+    if (scroll || near) els.body.scrollTo({ top: els.body.scrollHeight, behavior: reduced() || scroll === 'jump' ? 'auto' : 'smooth' });
+  }
+
+  // ---------- start ----------
+
+  async function load() {
+    try {
+      const res = await fetch('/api/me', { headers: { 'content-type': 'application/json' } });
+      if (!res.ok) return;
+      H.me = await res.json();
+      if (H.left === null && typeof H.me.help?.left === 'number') H.left = H.me.help.left;
+    } catch {}
+    paint({ scroll: 'jump' });
+  }
+  // Keep the button off a run's message box: where that box reaches the
+  // corner (a narrow window, or a phone scrolled to the bottom), lift the
+  // button (and the panel) just above it.
+  let frame = 0;
+  function place() {
+    frame = 0;
+    if (!els) return;
+    const box = document.querySelector('.composer-box');
+    const fab = els.fab.getBoundingClientRect();
+    let lift = 0;
+    if (box && fab.width) {
+      const r = box.getBoundingClientRect();
+      const base = innerHeight - parseFloat(getComputedStyle(els.fab).bottom || '20');
+      if (r.right > fab.left - 8 && r.top < base + 8 && r.bottom > base - fab.height - 8) lift = Math.ceil(base - r.top + 10);
+    }
+    els.root.style.setProperty('--hp-lift', `${Math.max(0, lift)}px`);
+  }
+  function soon() { if (!frame) frame = requestAnimationFrame(place); }
+  addEventListener('scroll', soon, { passive: true });
+  addEventListener('resize', soon, { passive: true });
+  document.addEventListener('scroll', soon, { passive: true, capture: true });
+  // The box rises in when a view opens: measure again once it lands.
+  document.addEventListener('animationend', soon, true);
+  // The run thread grows without a scroll (new messages, a taller box).
+  if (window.ResizeObserver) new ResizeObserver(soon).observe(document.body);
+  build();
+  load();
+  // The page around it changes as people move (Board swaps #main's children
+  // for a new view): keep the suggestions current.
+  let here = '';
+  const moved = () => {
+    const now = JSON.stringify(where());
+    if (now !== here) {
+      here = now;
+      paint();
+    }
+  };
+  const main = document.getElementById('main');
+  // (subtree too: a run thread adds messages inside it, which moves its box)
+  if (main) new MutationObserver(() => { moved(); soon(); }).observe(main, { childList: true, subtree: true });
+  addEventListener('popstate', () => setTimeout(moved, 0));
+
+  document.addEventListener('keydown', (e) => {
+    // "?" opens help from anywhere that isn't a text field.
+    if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') && !document.activeElement?.isContentEditable && H.me?.help?.on && !H.open) {
+      e.preventDefault();
+      setOpen(true);
+    }
+  });
+})();
