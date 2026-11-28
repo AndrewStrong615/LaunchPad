@@ -251,6 +251,21 @@ test('make a report, share it, badge it, take it down', async () => {
     assert.match(html, /Launch certified/);
     assert.match(html, /invoicely-demo\.vercel\.app answered 200/);
     assert.doesNotMatch(html, /host's default domain/, "a failure's reason isn't public");
+    // Only Liftoff Cloud may frame it: in the app's Report tab, ?embed=1.
+    assert.equal(page.headers.get('x-frame-options'), 'DENY');
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.match(html, /Launch your app with Liftoff/);
+    const framed = await fetch(`${t.base}${new URL(first.url).pathname}?embed=1`);
+    const inApp = await framed.text();
+    assert.equal(framed.status, 200);
+    assert.equal(framed.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.match(framed.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+    assert.doesNotMatch(framed.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.match(framed.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.match(inApp, /<html lang="en" class="embed">/);
+    assert.match(inApp, /<base target="_blank"><script src="\/theme\.js"><\/script>/, "links leave the frame, and it follows the app's theme");
+    assert.doesNotMatch(inApp, /Launch your app with Liftoff|class="top"/, 'no sign-up button or top bar inside the app');
+    assert.match(inApp, /Launch certified/);
     const css = await fetch(`${t.base}/report.css`);
     assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type'), /text\/css/);

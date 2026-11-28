@@ -1,6 +1,6 @@
 // Small HTTP helpers: responses with security headers, bodies with size limits, cookies.
 
-const CSP = [
+const CSP_PARTS = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
@@ -9,7 +9,15 @@ const CSP = [
   "frame-ancestors 'none'",
   "base-uri 'none'",
   "form-action 'self'",
-].join('; ');
+];
+const CSP = CSP_PARTS.join('; ');
+
+// A page Liftoff Cloud shows inside its own app (a launch report on the app's
+// Report tab): only this site may frame it.
+export const SAME_ORIGIN_FRAME = {
+  'x-frame-options': 'SAMEORIGIN',
+  'content-security-policy': CSP_PARTS.map((p) => (p.startsWith('frame-ancestors') ? "frame-ancestors 'self'" : p)).join('; '),
+};
 
 export class HttpError extends Error {
   constructor(status, message) {

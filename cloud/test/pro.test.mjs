@@ -122,7 +122,7 @@ test('Pro: Checkout starts a monthly plan, and watching follows it', async () =>
     assert.deepEqual([form['subscription_data[metadata][kind]'], form['subscription_data[metadata][uid]'], form['subscription_data[metadata][slug]']], ['pro', uid, slug]);
     assert.equal(form['subscription_data[trial_end]'], undefined, 'no Launch Pass, so nothing to wait for');
     assert.equal(form.customer, undefined);
-    assert.equal(form.cancel_url, `${t.base}/#${slug}`);
+    assert.equal(form.cancel_url, `${t.base}/#${slug}/plan`);
     const id = stripe.last().id;
 
     // Back before paying: nothing yet.
@@ -156,7 +156,7 @@ test('Pro: Checkout starts a monthly plan, and watching follows it', async () =>
     r = await me.post(`/api/apps/${slug}/pro/billing`);
     assert.equal(r.status, 200, r.text);
     assert.match(r.body.url, /^https:\/\/billing\.stripe\.com\//);
-    assert.deepEqual(stripe.portals.at(-1), { customer: sub.customer, return_url: `${t.base}/#${slug}` });
+    assert.deepEqual(stripe.portals.at(-1), { customer: sub.customer, return_url: `${t.base}/#${slug}/plan` });
 
     // A payment fails: watching carries on while Stripe retries. The event's
     // own copy is ignored in favour of what Stripe says now.
