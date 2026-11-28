@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { assistantName, tokensPerUsd } from './brand.mjs';
 import { legalConfig } from './legal.mjs';
 import { connectConfig } from './connect.mjs';
+import { helpConfig } from './help.mjs';
 import { liteSteps } from './engine.mjs';
 
 const MB = 1024 * 1024;
@@ -95,6 +96,8 @@ export function loadConfig(env = process.env) {
     assistant: assistantName(env.LIFTOFF_ASSISTANT_NAME),
     tokensPerUsd: tokensPerUsd(env.LIFTOFF_TOKENS_PER_USD),
     maxRunsPerUser: Number(env.LIFTOFF_MAX_ACTIVE_RUNS || 3),
+    // The help assistant in the corner of every page (lib/help.mjs): its model and daily caps.
+    help: helpConfig(env),
     maxUploadBytes: Number(env.LIFTOFF_MAX_UPLOAD_MB || 50) * MB,
     maxSourceBytes: Number(env.LIFTOFF_MAX_SOURCE_MB || 200) * MB,
     maxSourceFiles: Number(env.LIFTOFF_MAX_SOURCE_FILES || 40000),

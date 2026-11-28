@@ -1,0 +1,125 @@
+/* Help in the corner (help.js): a round button bottom right that opens a
+   small chat panel above it. Ink for the button and your bubbles, like the
+   run thread; on phones the panel is a sheet across the bottom. */
+
+.hp-root { display: none; }
+.hp-root.on { display: block; }
+/* The welcome tour covers the window on its own. */
+body.ob-on .hp-root { display: none; }
+@media print { .hp-root { display: none !important; } }
+
+/* ---------- the button ---------- */
+.hp-fab {
+  position: fixed; right: 20px; bottom: 20px; z-index: 40; width: 48px; height: 48px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  display: grid; place-items: center; color: var(--primary-ink); background: var(--primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 10px 26px -10px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .18);
+  translate: 0 calc(-1 * var(--hp-lift, 0px));
+  transition: transform var(--mid) var(--spring), translate var(--mid) var(--ease), box-shadow var(--mid), opacity var(--mid);
+}
+.hp-fab:hover { transform: translateY(-2px) scale(1.04); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 14px 30px -10px rgba(0, 0, 0, .5), 0 1px 3px rgba(0, 0, 0, .18); }
+.hp-fab:active { transform: scale(.92); }
+.hp-fab:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ink); }
+.hp-fab-i { grid-area: 1 / 1; display: grid; place-items: center; transition: transform var(--mid) var(--spring), opacity var(--fast); }
+.hp-fab-i .i { width: 22px; height: 22px; stroke-width: 2; }
+.hp-fab-i.off { opacity: 0; transform: rotate(-90deg) scale(.6); }
+.hp-root.open .hp-fab-i.on { opacity: 0; transform: rotate(90deg) scale(.6); }
+.hp-root.open .hp-fab-i.off { opacity: 1; transform: none; }
+
+/* ---------- the panel ---------- */
+.hp-panel {
+  position: fixed; right: 20px; bottom: 80px; z-index: 41; width: 380px; height: min(600px, calc(100dvh - 110px - var(--hp-lift, 0px)));
+  display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-solid) 94%, transparent); border: 1px solid var(--line);
+  backdrop-filter: blur(24px) saturate(1.2); -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: inset 0 1px 0 var(--hi), var(--shadow-lg);
+  transform-origin: calc(100% - 24px) calc(100% + 36px);
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(10px) scale(.94);
+  translate: 0 calc(-1 * var(--hp-lift, 0px));
+  transition: opacity var(--mid) var(--ease), transform var(--slow) var(--spring-soft), translate var(--mid) var(--ease), visibility 0s linear var(--mid);
+}
+.hp-root.open .hp-panel { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
+
+.hp-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 14px; border-bottom: 1px solid var(--line-2); flex: none; }
+.hp-titles { flex: 1; min-width: 0; }
+.hp-head h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; line-height: 1.25; }
+.hp-sub { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.hp-icon {
+  width: 32px; height: 32px; border-radius: 9px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; flex: none;
+  transition: background-color var(--fast), color var(--fast), transform var(--mid) var(--spring);
+}
+.hp-icon:hover { background: var(--hover); color: var(--ink); }
+.hp-icon:active { transform: scale(.9); }
+.hp-icon:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--line-strong); }
+.hp-icon .i { width: 17px; height: 17px; }
+.hp-icon[hidden] { display: none; }
+
+.hp-body {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 14px 10px; display: flex; flex-direction: column; gap: 8px;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+}
+.hp-body:focus-visible { outline: none; }
+
+.hp-msg { display: flex; min-width: 0; animation: hp-in var(--slow) var(--spring-soft) backwards; }
+.hp-msg.pilot { justify-content: flex-start; }
+.hp-msg.you { justify-content: flex-end; }
+.hp-msg.you + .hp-msg.pilot, .hp-msg.pilot + .hp-msg.you { margin-top: 6px; }
+@keyframes hp-in { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.97); } }
+.hp-bubble {
+  max-width: 92%; padding: 9px 13px; border-radius: 18px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere;
+  background: var(--bubble); color: var(--ink); border: 1px solid var(--bubble-line); box-shadow: inset 0 1px 0 var(--hi), var(--shadow-sm);
+}
+.hp-msg.pilot .hp-bubble { border-bottom-left-radius: 7px; }
+.hp-msg.you .hp-bubble {
+  max-width: 85%; white-space: pre-wrap; background: var(--primary); color: var(--primary-ink); border-color: transparent; border-bottom-right-radius: 7px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), var(--shadow-sm);
+}
+.hp-bubble p { margin: 0; }
+.hp-bubble p + p, .hp-bubble p + ul, .hp-bubble p + ol, .hp-bubble ul + p, .hp-bubble ol + p { margin-top: 7px; }
+.hp-bubble ul, .hp-bubble ol { margin: 0; padding-left: 19px; }
+.hp-bubble li + li { margin-top: 3px; }
+.hp-bubble li::marker { color: var(--muted); }
+.hp-bubble b { font-weight: 650; }
+.hp-bubble code { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-2); }
+.hp-link { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; text-decoration-thickness: 1.5px; transition: text-decoration-color var(--fast); }
+.hp-link:hover { text-decoration-color: currentColor; }
+.hp-link:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 2px var(--line-strong); }
+.hp-link .i { width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; stroke-width: 2.2; }
+
+.hp-bubble.typing { display: inline-flex; align-items: center; padding: 12px 15px; }
+
+.hp-chips { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 4px; animation: hp-in var(--slow) var(--spring-soft) 80ms backwards; }
+.chip.hp-chip { height: auto; min-height: 32px; padding: 6px 13px; font-size: 12.5px; line-height: 1.35; text-align: left; white-space: normal; max-width: 100%; }
+
+.hp-fail {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45;
+  color: var(--bad); background: var(--bad-soft); border: 1px solid color-mix(in srgb, var(--bad) 22%, transparent);
+}
+.hp-fail span { flex: 1; min-width: 160px; }
+
+.hp-compose { padding: 8px 12px 6px; flex: none; }
+.hp-box {
+  display: flex; align-items: flex-end; gap: 8px; padding: 4px 4px 4px 14px; border-radius: 22px;
+  background: var(--field); border: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--hi), var(--shadow-sm);
+  transition: border-color var(--mid), box-shadow var(--slow) var(--ease);
+}
+.hp-box:focus-within { border-color: var(--line-strong); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-sm); }
+.hp-input {
+  flex: 1; min-width: 0; height: 34px; max-height: 120px; padding: 7px 0; border: 0; border-radius: 0; background: none; box-shadow: none; resize: none; outline: none;
+  font: 14px/1.45 var(--font); color: var(--ink);
+}
+.hp-input::placeholder { color: var(--faint); }
+.hp-input:disabled { cursor: not-allowed; }
+.send.hp-send { width: 32px; height: 32px; }
+.send.hp-send .i { width: 15px; height: 15px; }
+.hp-foot { flex: none; padding: 0 16px 10px; font-size: 11px; line-height: 1.4; color: var(--faint); text-align: center; }
+
+/* ---------- phones: a sheet across the bottom ---------- */
+@media (max-width: 640px) {
+  .hp-fab { right: 14px; bottom: 14px; width: 46px; height: 46px; }
+  .hp-root.open .hp-fab { opacity: 0; pointer-events: none; transform: scale(.8); }
+  .hp-panel {
+    left: 8px; right: 8px; bottom: 8px; width: auto; height: min(78dvh, 620px); border-radius: 20px;
+    transform-origin: 50% 100%; transform: translateY(24px); translate: none;
+  }
+  .hp-bubble { font-size: 14px; }
+}
