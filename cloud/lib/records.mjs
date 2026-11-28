@@ -177,6 +177,8 @@ export class Records {
         ...(run.fix ? { fix: run.fix.map((f) => f.id) } : {}),
         // Pro's weekly check-up (lib/checkups.mjs), paid by Pro.
         ...(run.checkup ? { checkup: true } : {}),
+        // Done for you's every-step run (lib/done.mjs).
+        ...(run.done ? { done: true } : {}),
         // How much of the playbook the run got (lib/playbook.mjs), to see later whether it helps.
         ...(run.given ? { playbook: run.given } : {}),
         budgetUsd: run.budgetUsd ?? null,

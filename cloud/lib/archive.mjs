@@ -222,6 +222,31 @@ function listFiles(root) {
   return out.sort();
 }
 
+// How big an app's own code is: files and lines in the languages apps are
+// written in, without dependencies, build output or assets. Done for you
+// (lib/done.mjs) is offered up to a size, since bigger apps take more tokens.
+const CODE = /\.(m?[jt]sx?|cjs|cts|vue|svelte|astro|py|rb|go|rs|swift|kt|kts|java|dart|php|cs|ex|exs|css|scss|sass|less|html|sql|prisma|graphql|gql)$/i;
+const BUILD_DIRS = new Set(['.next', '.nuxt', '.svelte-kit', '.output', 'dist', 'build', 'out', 'coverage', 'vendor', 'target', '.cache']);
+const MAX_READ = 1048576; // a bigger file is generated, not written: count it, don't read it
+
+export function codeSize(root) {
+  let files = 0;
+  let lines = 0;
+  for (const rel of listFiles(root)) {
+    if (!CODE.test(rel) || rel.split('/').some((p) => BUILD_DIRS.has(p)) || /\.min\.(js|css)$/i.test(rel)) continue;
+    files += 1;
+    try {
+      const abs = path.join(root, rel);
+      if (fs.statSync(abs).size > MAX_READ) continue;
+      const text = fs.readFileSync(abs, 'utf8');
+      lines += text ? text.split('\n').length : 0;
+    } catch {
+      // unreadable: counted as a file
+    }
+  }
+  return { files, lines };
+}
+
 // Zip a folder (Deflate, UTF-8 names), skipping the same folders imports skip.
 export function zipDirectory(root, { prefix = '' } = {}) {
   const locals = [];

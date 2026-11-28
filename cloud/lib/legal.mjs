@@ -91,6 +91,8 @@ function facts(config) {
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
     checkups: config.checkups?.on !== false,
+    // Done for you (lib/done.mjs), when its price is set.
+    done: b.done?.usd ? { usd: esc(usd(b.done.usd)), tokens: esc(tokenWord(toTokens(b.done.claudeUsd, rate))), days: esc(b.done.days) } : null,
   };
 }
 
@@ -146,6 +148,7 @@ function terms(f) {
       `For that app it opens cloud runs with ${f.ai}, Liftoff’s purchase test (for web apps that take payments through Stripe), launch reports and the “Launch certified” badge (for web apps), and ${f.days} days of Liftoff watching the live app. The app’s page lists what its pass includes before you pay.`,
       `It includes ${f.tokens} for runs. Tokens measure ${f.ai}’s work, and each run asks before it uses more than ${f.runTokens}. Tokens have no cash value, belong to that app’s pass, and can’t be moved to another app, account or person. When they’re used up, another pass adds the same again. Removing an app and adding it back doesn’t reset them.`,
       'A pass isn’t a subscription and doesn’t renew.',
+      f.done ? `<b>Done for you</b> is a Launch Pass for a small or medium web app from GitHub at ${f.done.usd}, with ${f.done.tokens} for runs. ${f.ai} does every launch step in one run, without stopping to ask about tokens, and opens a pull request for you to merge. It comes with a guarantee: if the app isn’t Launch certified within ${f.done.days} days of buying it, Liftoff refunds the payment by itself, as the <a href="/refunds#guarantee">Refund Policy</a> explains. It’s offered once per app.` : null,
     ]),
 
     h2('pro', '7. Pro'),
@@ -159,7 +162,7 @@ function terms(f) {
     ]),
 
     h2('refunds', '8. Refunds'),
-    p(`The <a href="/refunds">Refund Policy</a> says when you can get your money back, and what a refund or a payment dispute changes. In short: a Launch Pass you’ve barely used is refunded in full within ${f.refundDays} days, and a refunded or disputed pass is taken back from its app.`),
+    p(`The <a href="/refunds">Refund Policy</a> says when you can get your money back, and what a refund or a payment dispute changes. In short: a Launch Pass you’ve barely used is refunded in full within ${f.refundDays} days, ${f.done ? `Done for you is refunded by itself if the app isn’t Launch certified within ${f.done.days} days, ` : ''}and a refunded or disputed pass is taken back from its app.`),
 
     h2('reports', '9. Launch reports and the badge'),
     ul([
@@ -219,6 +222,15 @@ function refunds(f) {
       'After that, or once it’s been used more, ask anyway. We look at every request, and may refund part of it, for example for the tokens left.',
       'If Liftoff couldn’t do what its page said for your app because of a problem on our side, we refund it.',
     ]),
+
+    f.done ? h2('guarantee', 'The Done for you guarantee') : null,
+    f.done ? ul([
+      `If your app isn’t Launch certified within ${f.done.days} days of buying Done for you, Liftoff refunds the whole payment by itself. You don’t need to ask.`,
+      'Launch certified means every check Liftoff requires was proven on Liftoff’s own server, as its launch report shows. Verify runs every day while Liftoff watches the app, and you can run it yourself at any time. The first time it certifies the app within the days, the guarantee is met.',
+      `${f.ai}’s work has to be in your app for the checks to see it, so merge the last pull request ${f.ai} opens and deploy it. If that pull request is still open or was closed without merging when the days end, the guarantee doesn’t apply. You can still ask for a refund as this policy says.`,
+      'If you remove the app from Liftoff before the days end, the guarantee ends with it.',
+      'A refund under the guarantee takes the pass back from its app, like any refund (see below). The guarantee comes once per app.',
+    ]) : null,
 
     h2('pro', 'Pro'),
     ul([

@@ -993,13 +993,14 @@
           h('div', { class: 'grow' }, h('div', { class: 'name' }, `Pro for ${appLabel(x.slug, x.app)}`), h('div', { class: 'small' }, [`${usd0(x.usd)} a month`, when, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
           h('span', { class: `pill sm${x.on ? ' good' : ''}` }, x.on ? 'On' : 'Ended'));
       }
-      const back = x.back ? (x.back.why === 'dispute' ? (x.back.open ? 'Disputed' : 'Taken back') : 'Refunded') : null;
+      const back = x.back ? (x.back.why === 'dispute' ? (x.back.open ? 'Disputed' : 'Taken back') : x.guarantee ? 'Refunded: guarantee' : 'Refunded') : null;
+      const what = x.plan === 'done' ? 'Done for you' : 'Launch Pass';
       return h('div', { class: 'line', key: `pass-${x.payment || x.at}` },
-        h('span', { class: 'tile' }, icon('rocket')),
-        h('div', { class: 'grow' }, h('div', { class: 'name' }, `Launch Pass for ${appLabel(x.slug, x.app)}`),
+        h('span', { class: 'tile' }, icon(x.plan === 'done' ? 'shield' : 'rocket')),
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, `${what} for ${appLabel(x.slug, x.app)}`),
           h('div', { class: 'small' }, [longDate(x.at), moneyOf(x.amount, x.currency), `${tok(x.tokens)} for runs`, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
         back ? h('span', { class: 'pill sm warn' }, back) : null,
-        x.receipt ? h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Receipt for the Launch Pass for ${appLabel(x.slug, x.app)}`, onclick: receipt(x) }, 'Receipt', icon('external')) : null);
+        x.receipt ? h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Receipt for ${what} for ${appLabel(x.slug, x.app)}`, onclick: receipt(x) }, 'Receipt', icon('external')) : null);
     };
     return h('section', { class: 'card narrow buys', key: 'purchases' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Purchases'), b.items.length ? h('span', { class: 'count' }, b.items.length) : null),
@@ -1243,6 +1244,20 @@
       statTile('Per app', cu.perApp == null ? '–' : usd(cu.perApp), 'Out of each Pro month'))], 'Part of Pro');
   }
 
+  // Done for you (lib/done.mjs): sales, and how the guarantee came out.
+  function doneCard(d) {
+    if (!d || (!d.on && !d.sold)) return null;
+    const settled = d.sold - d.open;
+    const note = h('p', { class: 'small' }, d.on
+      ? `Done for you is ${usd0(d.usd)} per app (LIFTOFF_DONE_USD), with ${usd(d.claudeUsd)} of Claude time, for apps up to ${num(d.maxFiles)} code files. If an app isn’t Launch certified within ${d.days} days, Liftoff refunds it by itself, unless the owner didn’t merge ${ai()}’s last pull request.`
+      : 'Done for you is off (LIFTOFF_DONE_USD isn’t set). What was sold before:');
+    return recCard('Done for you', null, [note, h('section', { class: 'stats', 'aria-label': 'Done for you' },
+      statTile('Sold', String(d.sold), `${d.open} still in their days`),
+      statTile('Certified', String(d.met), settled ? `${rate(d.met, settled)} of the ${settled} settled` : 'None settled yet'),
+      statTile('Refunded', String(d.refunded), d.refunded ? `${usd(d.refundedUsd)} back` : 'Nothing back yet'),
+      statTile('Claude cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
+  }
+
   function recordsView() {
     const r = C.records;
     const head = h('div', { class: 'page-head' },
@@ -1254,7 +1269,7 @@
     if (!C.me.admin) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Run records are only for the admins of this server.'))];
     if (C.recordsError && !r) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.recordsError))];
     if (!r) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Loading the records…'))];
-    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups)];
+    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups), doneCard(r.done)];
 
     const stats = h('section', { class: 'stats', 'aria-label': 'Totals' },
       statTile('Runs', String(r.total), `${Board.plural(r.apps, 'app')} since ${new Date(r.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}`),
@@ -1307,7 +1322,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // ---------- one app ----------
@@ -1367,6 +1382,11 @@
     }
     location.href = url;
   });
+  // Done for you (lib/done.mjs): the same pass at its own price, with a guarantee.
+  const buyDone = (slug) => (e) => busy(e.currentTarget, async () => {
+    const { url } = await post(`/api/apps/${slug}/pass`, { plan: 'done' });
+    location.href = url;
+  });
   const passHint = () => h('span', { class: 'small pass-hint' }, icon('rocket'), 'Part of the Launch Pass');
   // Liftoff's own terms and refund policy (lib/legal.mjs), next to every button that pays.
   const legalLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -1374,6 +1394,7 @@
   // A pass taken back: refunded, or its payment disputed (lib/billing.mjs revoked).
   const passGone = (g) => h('p', { class: 'note-box warn pass-gone' }, icon(g.why === 'dispute' && g.open ? 'clock' : 'lock'), h('span', {},
     g.why === 'dispute' && g.open ? `This app’s Launch Pass is on hold since ${shortDay(g.at)}, because its payment is disputed. Runs, the purchase test and new reports stay locked until the dispute closes, and the badge doesn’t say certified.`
+      : g.guarantee ? `Liftoff refunded Done for you on ${shortDay(g.at)} under its guarantee, because the app wasn’t Launch certified in time. Runs, the purchase test and new reports are locked again. You can still get a Launch Pass: tokens used before still count.`
       : g.why === 'dispute' ? `This app’s Launch Pass was taken back on ${shortDay(g.at)}, after a payment dispute. Runs, the purchase test and new reports are locked, and the badge doesn’t say certified. You can get the pass again.`
         : `This app’s Launch Pass was refunded on ${shortDay(g.at)}. Runs, the purchase test and new reports are locked again, and the badge doesn’t say certified. You can get the pass again: tokens used before the refund still count.`));
 
@@ -1385,6 +1406,43 @@
         h('a', { href: '/results', target: '_blank', rel: 'noopener' }, 'How we count')));
   }
 
+  // What Done for you adds, next to the Launch Pass, for an app that can buy it.
+  function doneOffer(app, o) {
+    return h('div', { class: 'pass-done' },
+      h('div', { class: 'k' }, icon('shield'), h('span', {}, `Or let ${ai()} do it all: Done for you`)),
+      h('ul', { class: 'pass-list' },
+        h('li', { key: 'every' }, icon('check'), h('span', {}, `${ai()} does every step in one run, and opens a pull request for you to merge`)),
+        h('li', { key: 'tokens' }, icon('check'), h('span', {}, `${tok(o.tokens)} for runs included, and everything else in the Launch Pass`)),
+        h('li', { key: 'guarantee' }, icon('check'), h('span', {}, `Launch certified within ${o.days} days, or Liftoff refunds you by itself`))),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: buyDone(app.slug) }, icon('shield'), `Get Done for you · ${usd0(o.usd)}`),
+        h('a', { class: 'small', href: '/refunds#guarantee', target: '_blank', rel: 'noopener' }, 'How the guarantee works')));
+  }
+
+  // Done for you, once bought: the guarantee's date, and the every-step run.
+  function doneBlock(app) {
+    const d = app.cloud?.done;
+    if (!d) return null;
+    const over = Date.now() > Date.parse(d.until);
+    const pull = d.unmerged || d.pull;
+    const prLink = pull ? h('a', { href: pull.url, target: '_blank', rel: 'noopener' }, `pull request #${pull.number}`) : null;
+    let line;
+    if (d.outcome === 'met') line = [`Launch certified on ${shortDay(d.metAt)}, so the guarantee is met.`];
+    else if (d.outcome === 'refunded') line = [`Liftoff refunded ${usd0(d.refund.usd)} on ${shortDay(d.refund.at)} under the guarantee.`];
+    else if (d.outcome === 'lapsed' && d.unmerged) line = [`The days ended on ${shortDay(d.until)} without Launch certified, and ${ai()}’s `, prLink, d.why === 'closed' ? ' was closed without merging, so the guarantee didn’t apply.' : ' wasn’t merged, so the guarantee didn’t apply.'];
+    else if (d.outcome) line = ['The guarantee for this app has ended.'];
+    else if (over) line = [`The days ended on ${shortDay(d.until)}. Liftoff is settling the guarantee${d.waiting ? `: ${d.waiting}` : '.'}`];
+    else line = [`Guaranteed: Launch certified by ${shortDay(d.until)}, or your ${usd0(d.usd)} back. Merge ${ai()}’s `, ...(prLink ? [prLink, ' and deploy it.'] : ['pull request when it comes, and deploy it.'])];
+    const canStart = !d.outcome && !over && !d.busy && !usedUp(app);
+    return h('div', { class: 'pass-done on' },
+      h('div', { class: 'k' }, icon('shield'), h('span', {}, 'Done for you')),
+      h('p', { class: 'small' }, ...line),
+      canStart ? h('div', { class: 'row' },
+        // Once there's a pull request, merging it comes first: running again is the lesser choice.
+        h('button', { class: d.pull ? 'btn' : 'btn primary', onclick: (e) => busy(e.currentTarget, () => startRun(app.slug, { every: true })) }, icon(d.pull ? 'refresh' : 'play'), d.pull ? 'Run every step again' : `Let ${ai()} do every step`),
+        h('span', { class: 'small' }, `One run, with every token left on the pass. Answer ${ai()}’s questions and give it keys when it asks.`)) : null);
+  }
+
   function passCard(app) {
     const p = app.cloud?.pass;
     if (!p?.enabled || p.free) return null;
@@ -1393,7 +1451,7 @@
       // The bar counts what open runs may still spend too, like what's left does.
       const share = t.included ? Math.min(100, Math.round((100 * (t.included - t.left)) / t.included)) : 100;
       return h('section', { class: 'card pass on' },
-        h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'pill sm good' }, 'Active'), h('span', { class: 'end sub' }, `Bought ${ago(p.pass.at)}`)),
+        h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'pill sm good' }, 'Active'), app.cloud?.done ? h('span', { class: 'pill sm' }, 'Done for you') : null, h('span', { class: 'end sub' }, `Bought ${ago(p.pass.at)}`)),
         h('div', { class: 'card-body' },
           h('div', { class: 'pass-meter' },
             h('div', { class: 'small' }, [`${num(t.used)} of ${tok(t.included)} used`, t.held ? `${num(t.held)} held for the run going now` : null, `${num(t.left)} left`].filter(Boolean).join(' · ')),
@@ -1401,7 +1459,8 @@
           t.usedUp ? h('div', { class: 'row' },
             h('span', { class: 'small grow' }, `The tokens on this pass are used up. Another pass adds ${tok(p.price.tokens)}.`),
             h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Add a pass · ${usd0(p.price.usd)}`)) : null,
-          t.usedUp ? agree() : null));
+          t.usedUp ? agree() : null,
+          doneBlock(app)));
     }
     const now = app.cloud?.report?.now;
     const scanIds = new Set((app.cloud?.scan?.failing || []).map((f) => f.id));
@@ -1426,6 +1485,7 @@
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(p.price.usd)}`)),
           agree(),
+          p.done ? doneOffer(app, p.done) : null,
           p.testMode ? h('p', { class: 'small pass-test' }, 'Stripe test mode: pay with 4242 4242 4242 4242, any future date and any CVC.') : null)));
   }
 
@@ -1898,7 +1958,7 @@
 
   // What a run is for: its steps, or what it fixes.
   const fixWord = (title) => String(title).replace(/: stopped passing$/, '');
-  const runTitle = (app, r) => (r.fix?.length ? `Fix ${r.fix.map((f) => f.title).join(', ')}` : r.steps.length ? r.steps.map((id) => stepLabel(app, id)).join(', ') : 'All remaining steps');
+  const runTitle = (app, r) => (r.fix?.length ? `Fix ${r.fix.map((f) => f.title).join(', ')}` : r.done ? 'Done for you: every step' : r.steps.length ? r.steps.map((id) => stepLabel(app, id)).join(', ') : 'All remaining steps');
 
   async function startRun(slug, body) {
     const run = await post(`/api/apps/${slug}/runs`, body);
@@ -2475,7 +2535,7 @@
   const back = new URLSearchParams(location.search).get('pass');
   if (back) {
     history.replaceState(null, '', location.pathname + location.hash);
-    const said = { ok: 'Launch Pass active. Runs, the purchase test and reports are open for this app.', pending: 'Stripe is still confirming the payment. The pass turns on as soon as it does.', error: 'Couldn’t confirm that checkout. If you paid, it turns on once Stripe tells Liftoff.' }[back];
+    const said = { ok: 'Launch Pass active. Runs, the purchase test and reports are open for this app.', done: `Done for you is on. Press “Let ${ai()} do every step” on the Launch Pass card to start.`, pending: 'Stripe is still confirming the payment. The pass turns on as soon as it does.', error: 'Couldn’t confirm that checkout. If you paid, it turns on once Stripe tells Liftoff.' }[back];
     if (said) setTimeout(() => toast(said), 600);
   }
   const backPro = new URLSearchParams(location.search).get('pro');

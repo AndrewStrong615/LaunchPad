@@ -17,6 +17,7 @@ import { Records } from './lib/records.mjs';
 import { Playbook } from './lib/playbook.mjs';
 import { Outcomes } from './lib/outcomes.mjs';
 import { Checkups } from './lib/checkups.mjs';
+import { DoneForYou } from './lib/done.mjs';
 import { Watcher } from './lib/watch.mjs';
 import { PullChecks } from './lib/prs.mjs';
 import { Digests } from './lib/digest.mjs';
@@ -57,6 +58,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.prs = new PullChecks(ctx, { now: watch?.now });
   ctx.digest = new Digests(ctx, { now: watch?.now });
   ctx.checkups = new Checkups(ctx, { now: watch?.now });
+  ctx.done = new DoneForYou(ctx, { now: watch?.now });
   ctx.keylog = new KeyLog(ctx);
   ctx.connect = new Connect(ctx);
   ctx.alerts = new Alerts(ctx);
@@ -86,11 +88,13 @@ export async function startCloud(config = loadConfig(), deps = {}) {
   if (deps.watch?.autostart !== false) {
     ctx.watch.start();
     ctx.checkups.start();
+    ctx.done.start();
   }
   const stop = async () => {
     server.close();
     await ctx.watch.stop();
     await ctx.checkups.stop();
+    await ctx.done.stop();
     await ctx.runs.close();
   };
   return { server, ctx, stop, resumed, url: `http://localhost:${server.address().port}` };

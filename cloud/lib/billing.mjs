@@ -23,6 +23,12 @@
 // the subscription as Stripe's webhook reports it, read again from Stripe each
 // time so events arriving out of order can't leave it wrong.
 //
+// Done for you (lib/done.mjs) is a Launch Pass bought at its own price, with
+// more tokens: Pilot does every step, and if the app isn't Launch certified
+// within its days, Liftoff refunds it by itself. It's off until its price is
+// set (LIFTOFF_DONE_USD), and it's the same pass underneath, so a refund or a
+// dispute does to it what it does to any pass.
+//
 // Money back works the same way: on a refund or a dispute, the charge is read
 // again from Stripe. A Launch Pass whose payment is fully refunded, or
 // disputed, is taken back: its paid parts lock, its watching days end, a Pro
@@ -37,6 +43,7 @@ import crypto from 'node:crypto';
 import { HttpError } from './http.mjs';
 import { toTokens, tokenWord } from './brand.mjs';
 import { stripeConnected } from './accounts.mjs';
+import { codeSize } from './archive.mjs';
 import { sellsWithStripe } from '../../lib/verify.mjs';
 
 const SESSION = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
@@ -71,6 +78,16 @@ const MAX_SKEW_S = 300;
 // with this many days of it, so people see it work before they're asked to pay.
 export const PRO_DAYS_WITH_PASS = 30;
 const DAY = 86_400_000;
+// Why an app can't buy Done for you (Billing.doneFit), as people read it.
+const DONE_WHY = {
+  off: 'Done for you isn’t offered on this server.',
+  free: 'This account’s apps are free, so there’s nothing to buy.',
+  'not-web': 'Done for you is for web apps for now, since only web apps can be Launch certified.',
+  'not-github': 'Done for you needs the app from GitHub, for the pull requests.',
+  used: 'Done for you and its guarantee come once per app, and this app had them.',
+  'has-pass': 'This app already has its Launch Pass.',
+  'too-big': 'Done for you is for small and medium apps for now. The Launch Pass works for this one.',
+};
 
 // What the pass adds for one app. The purchase test runs on web apps that
 // take payments through Stripe, and only web apps can be certified so far,
@@ -146,7 +163,7 @@ export class Billing {
   load(uid) {
     try {
       const b = JSON.parse(fs.readFileSync(this.file(uid), 'utf8'));
-      return { passes: b.passes || {}, sessions: b.sessions || [], pro: b.pro || {}, customer: b.customer || null };
+      return { passes: b.passes || {}, sessions: b.sessions || [], pro: b.pro || {}, customer: b.customer || null, ...(b.held?.length ? { held: b.held } : {}) };
     } catch {
       return { passes: {}, sessions: [], pro: {}, customer: null };
     }
@@ -193,7 +210,7 @@ export class Billing {
     const p = this.load(uid).passes[slug];
     if (!p || passHolds(p)) return null;
     const last = (p.paid || []).map((x) => x.taken).filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1);
-    return last ? { at: last.at, why: last.why, open: !!last.open } : null;
+    return last ? { at: last.at, why: last.why, open: !!last.open, ...(p.done?.refund && last.why === 'refund' ? { guarantee: true } : {}) } : null;
   }
 
   // Whether the paid parts are open for this app.
@@ -283,14 +300,15 @@ export class Billing {
   }
 
   // The budget a new run gets: the usual per-run budget, or what's left of
-  // the pass's Claude time if that's less.
-  runBudget(uid, slug) {
+  // the pass's Claude time if that's less. whole: everything that's left (Done
+  // for you's every-step run, so it doesn't stop to ask about tokens).
+  runBudget(uid, slug, { whole = false } = {}) {
     this.require(uid, slug, 'Running a launch in the cloud');
     const usual = this.ctx.config.runBudgetUsd;
     if (!this.enabled || this.free(uid)) return usual;
     const t = this.claudeTime(uid, slug);
     if (t.left < 1) throw this.usedUpError(t);
-    return Math.min(usual, t.left);
+    return whole ? t.left : Math.min(usual, t.left);
   }
 
   // How much a paused run may add to its budget.
@@ -323,7 +341,44 @@ export class Billing {
       web: (state.platforms || []).includes('web'),
       purchaseTest: sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) }),
       watch: !!this.ctx.config.watch?.on,
+      github: state.source?.type === 'github',
     };
+  }
+
+  // Whether this app can buy Done for you now: { offer, why }. offer is its
+  // price, tokens and days; why says what's missing when there's none.
+  doneFit(uid, state) {
+    const d = this.cfg.done || {};
+    const fit = this.fit(uid, state);
+    const p = this.load(uid).passes[state.slug];
+    let why = null;
+    if (!this.enabled || !d.usd) why = 'off';
+    else if (this.free(uid)) why = 'free';
+    else if (!fit.web) why = 'not-web';
+    else if (!fit.github) why = 'not-github';
+    else if (p?.done) why = 'used'; // the guarantee is once per app
+    else if (passHolds(p)) why = 'has-pass';
+    // Bigger apps take more tokens than it includes: not until real run costs say how many.
+    else if ((this.sizeOf(state)?.files ?? 0) > (d.maxFiles || Infinity)) why = 'too-big';
+    return { offer: why ? null : { usd: d.usd, tokens: toTokens(d.claudeUsd, this.rate), days: d.days }, why };
+  }
+
+  // The app's code size from its import (lib/archive.mjs codeSize). Apps
+  // imported before it was measured are measured once here.
+  sizeOf(state) {
+    if (state.size) return state.size;
+    const key = `${state.root}@${state.source?.importedAt || ''}`;
+    this.sizes ||= new Map();
+    if (!this.sizes.has(key)) {
+      let size = null;
+      try {
+        size = state.root ? codeSize(state.root) : null;
+      } catch {
+        size = null;
+      }
+      this.sizes.set(key, size);
+    }
+    return this.sizes.get(key);
   }
 
   // What the Flight Board shows.
@@ -346,16 +401,19 @@ export class Billing {
       revoked: p ? null : this.revoked(uid, state.slug),
       // Pro: its price, and whether there's a Stripe billing page to send people to.
       pro: { usd: this.cfg.proUsd, billingPage: !!this.load(uid).customer },
+      // Done for you, when this app can buy it (lib/done.mjs).
+      done: this.doneFit(uid, state).offer,
     };
   }
 
   // ---------- Stripe ----------
 
   // missingOk: a 404 (the thing is gone from Stripe) answers null instead of failing.
-  async stripe(method, pathname, form = null, { problem, missingOk = false } = {}) {
+  // idempotencyKey: Stripe does a POST with the same key only once.
+  async stripe(method, pathname, form = null, { problem, missingOk = false, idempotencyKey = null } = {}) {
     const res = await this.fetch(`${this.cfg.api}/v1/${pathname}`, {
       method,
-      headers: { authorization: `Bearer ${this.cfg.secretKey}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+      headers: { authorization: `Bearer ${this.cfg.secretKey}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) },
       body: form ? new URLSearchParams(form).toString() : undefined,
       signal: AbortSignal.timeout(15000),
     });
@@ -378,6 +436,12 @@ export class Billing {
     return `For ${String(state.name).slice(0, 80)}: ${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}.`;
   }
 
+  // Done for you's line on Checkout and the receipt.
+  doneDescription(state) {
+    const d = this.cfg.done;
+    return `For ${String(state.name).slice(0, 80)}: ${this.ctx.config.assistant} does every launch step for you, with ${tokenWord(toTokens(d.claudeUsd, this.rate))}, the purchase test where it applies, the launch report and badge, and ${PRO_DAYS_WITH_PASS} days of watching. If it isn't Launch certified within ${d.days} days, Liftoff refunds this payment.`;
+  }
+
   // The line under Checkout's pay button: where Liftoff's terms and refund
   // policy are (lib/legal.mjs). Stripe shows it as plain text.
   termsLine(pro = false) {
@@ -385,21 +449,28 @@ export class Billing {
     return `${pro ? 'Renews monthly until you cancel. ' : ''}By paying, you agree to Liftoff's terms (${base}/terms) and refund policy (${base}/refunds).`;
   }
 
-  // A Checkout page for this app's pass. Returns where to send the browser.
-  async checkout(uid, slug) {
+  // A Checkout page for this app's pass, or for Done for you (plan 'done').
+  // Returns where to send the browser.
+  async checkout(uid, slug, { plan = 'pass' } = {}) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
     const state = this.ctx.store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
+    const done = plan === 'done';
+    if (done) {
+      const { why } = this.doneFit(uid, state);
+      if (why) throw new HttpError(409, DONE_WHY[why] || DONE_WHY.off);
+    }
     // Once the pass's tokens are used up, another pass adds the same again.
-    if (this.free(uid) || (this.pass(uid, slug) && this.claudeTime(uid, slug).left >= 1)) throw new HttpError(409, 'This app already has its Launch Pass.');
+    else if (this.free(uid) || (this.pass(uid, slug) && this.claudeTime(uid, slug).left >= 1)) throw new HttpError(409, 'This app already has its Launch Pass.');
+    const usd = done ? this.cfg.done.usd : this.cfg.passUsd;
     const base = this.ctx.config.publicUrl;
-    const session = await this.stripe('POST', 'checkout/sessions', {
+    const form = {
       mode: 'payment',
       'line_items[0][quantity]': '1',
       'line_items[0][price_data][currency]': 'usd',
-      'line_items[0][price_data][unit_amount]': String(Math.round(this.cfg.passUsd * 100)),
-      'line_items[0][price_data][product_data][name]': 'Liftoff Launch Pass',
-      'line_items[0][price_data][product_data][description]': this.description(uid, state),
+      'line_items[0][price_data][unit_amount]': cents(usd),
+      'line_items[0][price_data][product_data][name]': done ? 'Liftoff Done for you' : 'Liftoff Launch Pass',
+      'line_items[0][price_data][product_data][description]': done ? this.doneDescription(state) : this.description(uid, state),
       'custom_text[submit][message]': this.termsLine(),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
@@ -411,8 +482,10 @@ export class Billing {
       'payment_intent_data[metadata][slug]': slug,
       success_url: `${base}/billing/done?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/#${encodeURIComponent(slug)}`,
-    });
-    this.log({ event: 'checkout', uid, slug, session: session.id, usd: this.cfg.passUsd });
+    };
+    if (done) form['metadata[plan]'] = form['payment_intent_data[metadata][plan]'] = 'done';
+    const session = await this.stripe('POST', 'checkout/sessions', form);
+    this.log({ event: 'checkout', uid, slug, session: session.id, usd, ...(done ? { plan: 'done' } : {}) });
     if (typeof session.url !== 'string' || !/^https:\/\//.test(session.url)) throw new HttpError(502, "Stripe didn't return a checkout page.");
     return { url: session.url };
   }
@@ -430,7 +503,7 @@ export class Billing {
       return { slug: s.metadata.slug, paid: !!sub && PRO_ON.has(sub.status), kind: PRO };
     }
     this.grantFrom(s, 'return');
-    return { slug: s.metadata.slug, paid: this.isPaid(s), kind: KIND };
+    return { slug: s.metadata.slug, paid: this.isPaid(s), kind: KIND, plan: s.metadata.plan === 'done' ? 'done' : 'pass' };
   }
 
   isPaid(s) {
@@ -446,18 +519,23 @@ export class Billing {
     if (b.sessions.includes(s.id)) return false;
     b.sessions.push(s.id);
     const prev = b.passes[slug];
+    const done = s.metadata.plan === 'done';
+    const claudeUsd = done ? this.cfg.done.claudeUsd : this.cfg.claudeUsd;
+    const at = new Date().toISOString();
     // Bought again after a refund: a new pass with its own 30 days. What runs
     // used before still counts, as it does for a removed app.
     b.passes[slug] = {
-      at: passHolds(prev) ? prev.at : new Date().toISOString(),
-      claudeUsd: money((prev?.claudeUsd || 0) + this.cfg.claudeUsd),
+      at: passHolds(prev) ? prev.at : at,
+      claudeUsd: money((prev?.claudeUsd || 0) + claudeUsd),
       spentBefore: prev?.spentBefore || 0,
-      paid: [...(prev?.paid || []), { session: s.id, payment: idOf(s.payment_intent), amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode, claudeUsd: this.cfg.claudeUsd, at: new Date().toISOString() }],
+      paid: [...(prev?.paid || []), { session: s.id, payment: idOf(s.payment_intent), amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode, claudeUsd, ...(done ? { plan: 'done' } : {}), at }],
+      // Done for you's guarantee, once per app: its days start now (lib/done.mjs).
+      ...(prev?.done ? { done: prev.done } : done ? { done: { at, session: s.id, until: new Date(Date.now() + this.cfg.done.days * DAY).toISOString(), outcome: null } } : {}),
     };
     this.save(uid, b);
-    this.log({ event: 'paid', via, uid, slug, session: s.id, amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode });
+    this.log({ event: 'paid', via, uid, slug, session: s.id, amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode, ...(done ? { plan: 'done' } : {}) });
     if (this.ctx.store.loadApp(uid, slug)) {
-      this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at: new Date().toISOString(), msg: 'Launch Pass bought' }));
+      this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at, msg: done ? 'Done for you bought' : 'Launch Pass bought' }));
     }
     return true;
   }
@@ -586,6 +664,8 @@ export class Billing {
       for (const x of p.paid || []) {
         items.push({
           kind: 'pass', slug, app: name(slug), at: x.at || p.at, amount: x.amount ?? null, currency: x.currency || 'usd', test: !x.livemode,
+          // Done for you (lib/done.mjs) is a Launch Pass at its own price, and says so.
+          ...(x.plan === 'done' ? { plan: 'done', guarantee: !!p.done?.refund && x.session === p.done.session } : {}),
           receipt: PAYMENT.test(String(x.payment || '')), payment: PAYMENT.test(String(x.payment || '')) ? x.payment : null,
           tokens: toTokens(x.claudeUsd ?? this.cfg.claudeUsd, this.rate),
           back: x.taken ? { why: x.taken.why, at: x.taken.at, open: !!x.taken.open } : null,
@@ -698,7 +778,9 @@ export class Billing {
       if (held && !holds) {
         msg = facts.taken === 'dispute'
           ? 'Launch Pass on hold: its payment is disputed. Runs, the purchase test and new reports are locked, and the “Launch certified” badge is withdrawn.'
-          : 'Launch Pass refunded. Runs, the purchase test and new reports are locked again, and the “Launch certified” badge is withdrawn.';
+          : p.done?.refund && pay.plan === 'done'
+            ? 'Done for you refunded under its guarantee. Runs, the purchase test and new reports are locked again.'
+            : 'Launch Pass refunded. Runs, the purchase test and new reports are locked again, and the “Launch certified” badge is withdrawn.';
       } else if (!held && holds) msg = before.startsWith('refund') ? 'Launch Pass back on: the refund didn’t go through.' : 'Launch Pass back on: the payment dispute closed with the payment standing.';
       else if (!holds) msg = facts.taken === 'dispute' && !facts.open ? 'The payment dispute closed, and the Launch Pass stays off for this app.' : null;
       else if (facts.taken === 'refund') msg = `A Launch Pass payment was refunded, so its ${tokens()} came off this app’s pass.`;

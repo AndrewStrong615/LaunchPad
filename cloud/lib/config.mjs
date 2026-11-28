@@ -131,6 +131,16 @@ export function loadConfig(env = process.env) {
       // Pro, the monthly plan per app for watching it (lib/watch.mjs).
       proUsd: positive(env.LIFTOFF_PRO_USD, 29),
       claudeUsd: positive(env.LIFTOFF_PASS_CLAUDE_USD, 50),
+      // Done for you (lib/done.mjs): a Launch Pass where Pilot does every step,
+      // with more tokens, and the money back if the app isn't Launch certified
+      // within its days. Off until LIFTOFF_DONE_USD sets its price.
+      done: {
+        usd: Number(env.LIFTOFF_DONE_USD) > 0 ? Number(env.LIFTOFF_DONE_USD) : null,
+        claudeUsd: positive(env.LIFTOFF_DONE_CLAUDE_USD, 100),
+        days: Math.min(Math.round(positive(env.LIFTOFF_DONE_DAYS, 30)), 90),
+        // Offered for apps up to this many code files, until real run costs say more.
+        maxFiles: Math.round(positive(env.LIFTOFF_DONE_MAX_FILES, 400)),
+      },
       freeLogins: (env.LIFTOFF_FREE_LOGINS || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean),
       api: 'https://api.stripe.com',
     },

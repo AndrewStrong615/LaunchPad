@@ -1066,3 +1066,13 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .connect-setup .copy-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
 .connect-setup code { overflow-wrap: anywhere; }
 .connect-wait { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 16px; color: var(--ink-2); }
+
+/* Done for you (lib/done.mjs): the offer beside the Launch Pass, and its guarantee once bought */
+.pass-done { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.pass-done > .k { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); margin: 0 0 4px; }
+.pass-done > .k > .i { flex: none; width: 15px; height: 15px; color: var(--ink); }
+.pass-done > .small { margin: 4px 0 8px; color: var(--ink-2); }
+.pass-done a { color: var(--ink); }
+.pass-done .row { align-items: center; gap: 12px; flex-wrap: wrap; }
+.pass-done .row > .small { color: var(--muted); flex: 1 1 220px; }
+.pass.on .pass-done .row { padding-top: 0; }

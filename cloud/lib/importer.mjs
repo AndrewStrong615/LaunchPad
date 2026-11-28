@@ -6,7 +6,7 @@ import path from 'node:path';
 import { detectProject, slugify } from '../../lib/detect.mjs';
 import { refreshState, shallowFiles } from '../../lib/state.mjs';
 import { applyScan, scanSecrets, storeScan } from '../../lib/scan.mjs';
-import { extractTarGz, extractZip, ArchiveError } from './archive.mjs';
+import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
 import { parseRepoUrl } from './github.mjs';
 import { HttpError } from './http.mjs';
 
@@ -80,6 +80,7 @@ function finish(store, uid, tmpSrc, source, slug = null) {
   const detected = detectProject(dest);
   const state = refreshState(existing, detected, shallowFiles(dest));
   state.root = dest;
+  state.size = codeSize(dest);
   state.slug = slug;
   if (!existing && slugify(state.name) === 'src') state.name = fallbackName;
   if (source.type === 'github') state.config['github.repo'] ||= source.fullName;
@@ -151,6 +152,7 @@ export async function rescan(ctx, uid, slug, { by = 'you' } = {}) {
   const detected = detectProject(state.root);
   refreshState(state, detected, shallowFiles(state.root));
   state.root = ctx.store.sourceDir(uid, slug);
+  state.size = codeSize(state.root);
   state.slug = slug;
   scanSource(state);
   state.log.push({ at: new Date().toISOString(), msg: 'Rescanned the uploaded code' });

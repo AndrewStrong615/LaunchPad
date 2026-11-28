@@ -125,6 +125,8 @@ export function createApp(ctx) {
         prs: ctx.prs.view(uid, state),
         // Pro's weekly check-up by the assistant (lib/checkups.mjs).
         checkups: ctx.checkups.view(uid, state),
+        // Done for you and its guarantee, once bought (lib/done.mjs).
+        done: ctx.done.view(uid, state),
       },
     };
   }
@@ -409,7 +411,7 @@ export function createApp(ctx) {
     if (parts[0] === 'records' && M === 'GET' && ctx.records.isAdmin(user)) {
       limit(`records:${uid}`, 60, 60000);
       // The numbers, and every note Pilot left for later launches (lib/playbook.mjs).
-      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review() });
+      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review(), done: ctx.done.review() });
       if (parts[1] === 'export' && parts.length === 2) {
         const body = ctx.records.all().map((r) => `${JSON.stringify(r)}\n`).join('');
         res.writeHead(200, {
@@ -543,9 +545,10 @@ export function createApp(ctx) {
         }
       }
       if (rest[0] === 'pass' && rest.length === 1 && M === 'POST') {
-        // Stripe Checkout for this app's Launch Pass (lib/billing.mjs).
+        // Stripe Checkout for this app's Launch Pass, or Done for you (lib/billing.mjs).
         limit(`pass:${uid}`, 20, 3600000);
-        return ok(await ctx.billing.checkout(uid, slug));
+        const body = await readJson(req);
+        return ok(await ctx.billing.checkout(uid, slug, { plan: body.plan === 'done' ? 'done' : 'pass' }));
       }
       if (rest[0] === 'pro' && M === 'POST') {
         // Pro, the monthly plan for watching this app: Checkout to start it,
@@ -648,15 +651,25 @@ export function createApp(ctx) {
         if (rest.length === 1 && M === 'GET') return ok(runs.list(uid, slug).map((r) => ({ ...pub(r), events: undefined })));
         if (rest.length === 1 && M === 'POST') {
           limit(`run:${uid}`, 10, 3600000);
-          const budgetUsd = ctx.billing.runBudget(uid, slug);
           const body = await readJson(req);
+          // Done for you (lib/done.mjs): Pilot does every step in one run, in
+          // Cruise (the tokens go about twice as far as in Boost), with all
+          // the tokens the pass has left.
+          const every = body.every === true;
+          if (every) {
+            const d = ctx.done.record(uid, slug);
+            if (!d || d.outcome === 'refunded') throw new HttpError(409, `Letting ${config.assistant} do every step comes with Done for you.`);
+          }
+          const budgetUsd = ctx.billing.runBudget(uid, slug, { whole: every });
           // "Fix it": a run for what watching found broken, read here, never from the request.
           let fix = null;
-          if (body.fix === true) {
+          if (body.fix === true && !every) {
             fix = fixList(ctx.watch.load(uid, slug));
             if (!fix.length) throw new HttpError(400, 'Nothing Liftoff watches on this app is broken right now.');
           }
-          const run = await runs.start(uid, slug, { steps: fix ? [] : body.steps || [], note: body.note || '', tier: body.tier ? String(body.tier) : null, budgetUsd, fix });
+          const steps = every ? stepsFor(state.platforms, featuresOf(state)).map((x) => x.id) : fix ? [] : body.steps || [];
+          const tier = every ? 'cruise' : body.tier ? String(body.tier) : null;
+          const run = await runs.start(uid, slug, { steps, note: body.note || '', tier, budgetUsd, fix, done: every });
           return ok(pub(run));
         }
         const id = rest[1];
@@ -784,8 +797,8 @@ export function createApp(ctx) {
           if (!me) return redirect(res, '/login');
           try {
             limit(`pass:${me.user.id}`, 20, 3600000);
-            const { slug, paid, kind } = await ctx.billing.confirm(me.user.id, url.searchParams.get('session_id'));
-            return redirect(res, `/?${kind === 'pro' ? 'pro' : 'pass'}=${paid ? 'ok' : 'pending'}#${encodeURIComponent(slug)}`);
+            const { slug, paid, kind, plan } = await ctx.billing.confirm(me.user.id, url.searchParams.get('session_id'));
+            return redirect(res, `/?${kind === 'pro' ? 'pro' : 'pass'}=${paid ? (plan === 'done' ? 'done' : 'ok') : 'pending'}#${encodeURIComponent(slug)}`);
           } catch (e) {
             if (!(e instanceof HttpError)) console.error('[liftoff-cloud] /billing/done:', e?.stack || e);
             return redirect(res, '/?pass=error');
