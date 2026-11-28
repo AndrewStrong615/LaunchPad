@@ -17,7 +17,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **Add an app** from a GitHub link (public, or private once you sign in with GitHub), from a list of your repos, or by uploading a zip. The code is unpacked safely (no `../` paths, no links, size and file limits), read with the plugin's detection, and scanned: App Store pre-scan and leaked keys.
 - **The Flight Board** for every app: launch steps, your tasks, release readiness, deploys, Pulse and "do this next", plus where the code came from, what the scan found, and per-app settings. Each view is a browser history entry (`#<app>`, `#accounts`, `#!<view>`, and each step of the tour), so Back and Forward move around the app instead of leaving it.
 - **An app that's already live**: *Already live?* on the Deployments card takes its address (`myapp.com` means `https://myapp.com`), so the free Verify checks hosting, HTTPS and the legal pages without a run. Pilot's deploys set it too. Saving it empty removes it.
-- **Accounts**: each person adds a key once and all their apps use it. The Accounts page logs every time Liftoff uses a key (what for, on which app, and which hosts it went to), and each service says when its key was last used. Where a service offers a key that can do less, the dialog says which to make, and a connected full-access Stripe or GitHub key is marked *Full access* (see [The key-use log](#the-key-use-log-and-safer-keys)). Every service shows its own logo (served from `dashboard/logos.js`, so nothing loads from other sites, and black marks turn light in dark mode). Keys are encrypted at rest (AES-256-GCM) and never sent back to the browser. A key that can't be right (a Stripe publishable key, text with spaces, a GitHub token without its prefix) is turned away in the dialog with what the right one looks like, instead of showing Connected.
+- **Accounts**: each person adds a key once and all their apps use it. The Accounts page logs every time Liftoff uses a key (what for, on which app, and which hosts it went to), and each service says when its key was last used. Where a service offers a key that can do less, the dialog says which to make, and a connected full-access Stripe or GitHub key is marked *Full access* (see [The key-use log](#the-key-use-log-and-safer-keys)). Vercel, Supabase, Sentry, Netlify and Polar can also connect in one click: sign in there, approve Liftoff, and come back connected, with no key to make (see [One-click connect](#one-click-connect)). Every service shows its own logo (served from `dashboard/logos.js`, so nothing loads from other sites, and black marks turn light in dark mode). Keys are encrypted at rest (AES-256-GCM) and never sent back to the browser. A key that can't be right (a Stripe publishable key, text with spaces, a GitHub token without its prefix) is turned away in the dialog with what the right one looks like, instead of showing Connected.
 - **Account settings** (your picture in the sidebar): profile from GitHub, Light, Dark or Match device (saved to the account and in the browser, so the page never flashes the wrong theme; the sun and moon button in the top bar switches it too), the mode your runs start in, connections, signing out here or on every other device, and deleting the account. Deleting ends the person's Pro plans in Stripe at once (if Stripe can't be reached, nothing is deleted), removes the apps, imported code, run history and keys, deletes the person's Anthropic vault, and takes back Liftoff Cloud's GitHub access. It waits until no run is going. The anonymous run records stay (the dialog says so).
 - **Verify and Pulse** run on the server against the live site and the connected services, through a fetch that refuses private and internal addresses.
 - **Liftoff runs the purchase test itself** for web apps on Stripe: its own browser signs up on the app's test-mode preview, buys Pro with Stripe's test card, checks Pro unlocks, cancels, and checks Pro locks again, with a screenshot of each step. Stripe's records for that checkout decide the result (see [The purchase test](#the-purchase-test)).
@@ -228,7 +228,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 118 tests, no network needed
+npm test                                      # 150 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -254,6 +254,9 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (scopes `repo read:user`, to import private repos, push branches and open pull requests). |
 | `LIFTOFF_DEV_LOGIN=1` | One-click local sign-in. Ignored when `NODE_ENV=production`. |
 | `LIFTOFF_CHECK_KEYS=0` | Don't ask services whether a key works when it's connected (on by default). |
+| `LIFTOFF_CONNECT_<SERVICE>_ID`, `LIFTOFF_CONNECT_<SERVICE>_SECRET` | The OAuth app registered with that service for one-click connect, where `<SERVICE>` is `VERCEL`, `SUPABASE`, `SENTRY`, `NETLIFY` or `POLAR`. Netlify needs only the id. A service without them keeps the paste-a-key dialog. |
+| `LIFTOFF_CONNECT_VERCEL_SLUG` | The Vercel integration's URL slug (Vercel's one-click connect is off without it). |
+| `LIFTOFF_CONNECT_<SERVICE>_SCOPE` | Ask for different scopes than Liftoff's own, space-separated (Sentry and Polar; Vercel and Supabase set them on the app). |
 | `LIFTOFF_RUN_BUDGET_USD` | Spending cap per run, in dollars of model spend (default 15). |
 | `LIFTOFF_RUN_MODEL` | The mode runs use when the person doesn't pick one: `cruise` (default) or `boost` (a model id like `claude-opus-5-5` works too). |
 | `LIFTOFF_ASSISTANT_NAME` | What people call the assistant (default `Pilot`). Letters, digits, spaces and `.'-`, up to 24 characters. |
@@ -303,6 +306,17 @@ Holding someone's keys shouldn't be a black box (roadmap Phase 2), so the Accoun
 - **Safer keys**: where a service offers a key that can do less than full access (Stripe's restricted keys, GitHub's fine-grained tokens, Cloudflare API tokens, Resend's sending-only keys, SendGrid's restricted keys, …), the connect dialog says which to make and what it needs. A connected Stripe `sk_` key or classic GitHub token shows *Full access* with that advice; `rk_` and `github_pat_` keys show *Limited key*. Only that yes or no leaves the server.
 - Each person's log is `keylog.json` beside their user record: 90 days, at most 2,000 lines. Deleting the account deletes it.
 
+## One-click connect
+
+Vercel, Supabase, Sentry, Netlify and Polar can be connected without a key (roadmap Phase 2): *Connect* on the Accounts page sends the person to that service to sign in and approve Liftoff Cloud, and they come back connected. *Use a key* beside it opens the usual dialog, which also offers the one-click way.
+
+- **Setting it up**: Liftoff's owner registers an OAuth app once with each service (free) and puts its client id and secret in `LIFTOFF_CONNECT_<SERVICE>_ID` and `_SECRET`. The callback to register is `<PUBLIC_URL>/connect/<service>/callback`. Admins see a *One-click connect* card in Account settings with each service's state, the exact callback (with a copy button), where to register and the setting names. Each service is on by itself; one without settings keeps the key dialog.
+- **The flow**: `/connect/<service>` sets a signed, 15-minute cookie with a random state (and a PKCE verifier for Supabase and Sentry) and redirects to the service. The callback checks the state and the signed-in person, trades the code for a token on the server and sends them back to where they started. Netlify's documented flow returns the token in the address's `#fragment`, so a small page (`connect.html`, no referrer) drops it from the address and posts it to `/connect/netlify/finish`. Cancelling, an expired sign-in or a service that refuses each end with a plain message on the Accounts page.
+- **Stored like a key**: the token is encrypted and used through the same placeholders as a pasted key, so verify, Pulse, runs and the key-use log don't change. It's checked the same way when it's connected. A Vercel team install also saves `VERCEL_TEAM_ID`, which the hosting step passes as `--scope`.
+- **Renewing**: Vercel (short-lived tokens, renewed for the installation), Supabase, Sentry and Polar (refresh tokens, which may rotate) give access for a while. Liftoff renews a token before verify, Pulse and the start of a run, and the watcher renews it for a run that's still going, a few minutes before it expires, updating the run's vault credential in place. Renewals for one account share a single request, since a refresh token works once. Each renewal is a key-use line. A service that refuses (the person took the access back there) marks the account *Key turned down* with *Connect again*, and Liftoff stops asking until it is.
+- **Disconnecting** deletes the token here and reminds the person to remove Liftoff Cloud in that service's settings too.
+- **Not yet**: Stripe only connects through a Stripe App, which needs building and Stripe's review. The other services have no sign-in for outside apps, so they stay on keys.
+
 ## Security notes
 
 - Sessions are random ids in an `HttpOnly`, `SameSite=Lax` cookie. Every write must come from the site's own origin, and pages send a strict Content-Security-Policy (no inline scripts, no framing).
@@ -347,6 +361,7 @@ cloud/
     checkups.mjs      Pro's weekly check-up: Pilot looks the app over when its code changed or a check broke
     done.mjs          Done for you: Pilot does every step, and the guarantee (certified in time, or refunded)
     keylog.mjs        the key-use log: which key, what for, which app, which hosts
+    connect.mjs       one-click connect: each service's OAuth, storing and renewing its tokens
     store.mjs         file storage
     crypto.mjs, http.mjs, config.mjs
   public/             the web app's pages (the Flight Board itself is ../dashboard)

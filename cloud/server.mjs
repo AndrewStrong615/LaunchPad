@@ -22,6 +22,7 @@ import { Watcher } from './lib/watch.mjs';
 import { PullChecks } from './lib/prs.mjs';
 import { Digests } from './lib/digest.mjs';
 import { KeyLog } from './lib/keylog.mjs';
+import { Connect } from './lib/connect.mjs';
 import { Alerts } from './lib/alerts.mjs';
 import { createApp } from './lib/app.mjs';
 import { provision } from './lib/provision.mjs';
@@ -59,6 +60,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.checkups = new Checkups(ctx, { now: watch?.now });
   ctx.done = new DoneForYou(ctx, { now: watch?.now });
   ctx.keylog = new KeyLog(ctx);
+  ctx.connect = new Connect(ctx);
   ctx.alerts = new Alerts(ctx);
   ctx.watch.on((uid, slug, ev) => ctx.alerts.incident(uid, slug, ev));
   return ctx;
