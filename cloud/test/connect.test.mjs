@@ -16,8 +16,8 @@ const ENV = {
   LIFTOFF_CONNECT_VERCEL_SECRET: 'vc_secret',
   LIFTOFF_CONNECT_VERCEL_SLUG: 'liftoff-cloud',
   LIFTOFF_CONNECT_NETLIFY_ID: 'nf_client',
-  // Sentry has an id but no secret: not on.
-  LIFTOFF_CONNECT_SENTRY_ID: 'st_client',
+  // Polar has an id but no secret: not on.
+  LIFTOFF_CONNECT_POLAR_ID: 'pl_client',
   LIFTOFF_WATCH: '0',
   LIFTOFF_ADMIN_LOGINS: 'you',
 };
@@ -43,6 +43,16 @@ function fakeServices() {
         s.n += 1;
         return json({ access_token: `sbp_oauth_access_${s.n}`, refresh_token: `sb_refresh_${s.n}`, expires_in: 3600 });
       }
+    }
+    // Sentry registered as a public client: the id and PKCE, never a secret.
+    if (u.host === 'sentry.io' && u.pathname === '/oauth/token/') {
+      if (form.client_id !== 'st_client' || 'client_secret' in form || auth) return json({ error: 'invalid_client' }, 401);
+      if (form.grant_type === 'authorization_code') {
+        const ok = form.code === 'st_code' && crypto.createHash('sha256').update(form.code_verifier || '').digest('base64url') === s.challenge;
+        return ok ? json({ access_token: 'sntrys_oauth_1', refresh_token: 'st_refresh_1', expires_in: 2592000 }) : json({ error: 'invalid_grant' }, 400);
+      }
+      if (form.grant_type === 'refresh_token' && form.refresh_token === 'st_refresh_1') return json({ access_token: 'sntrys_oauth_2', refresh_token: 'st_refresh_2', expires_in: 2592000 });
+      return json({ error: 'invalid_grant' }, 400);
     }
     if (u.host === 'api.vercel.com' && u.pathname === '/v2/oauth/access_token') {
       if (form.grant_type === 'client_credentials') {
@@ -143,9 +153,9 @@ test('a service connects in one click, with state and PKCE checked, and comes ba
     // Admins see what's on and what to register for the rest.
     const setupList = (await me.get('/api/me')).body.connectSetup;
     assert.deepEqual(setupList.filter((x) => x.on).map((x) => x.id).sort(), ['netlify', 'supabase', 'vercel']);
-    const sentry = setupList.find((x) => x.id === 'sentry');
-    assert.equal(sentry.callback, `${t.base}/connect/sentry/callback`);
-    assert.deepEqual(sentry.env, ['LIFTOFF_CONNECT_SENTRY_ID', 'LIFTOFF_CONNECT_SENTRY_SECRET']);
+    const polar = setupList.find((x) => x.id === 'polar');
+    assert.equal(polar.callback, `${t.base}/connect/polar/callback`);
+    assert.deepEqual(polar.env, ['LIFTOFF_CONNECT_POLAR_ID', 'LIFTOFF_CONNECT_POLAR_SECRET']);
   } finally {
     await t.stop();
   }
@@ -256,6 +266,31 @@ test('Netlify hands the token back in the address fragment, which only reaches t
     // Writes still need the site's own origin.
     const bad = await fetch(`${t.base}/connect/netlify/finish`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
     assert.equal(bad.status, 403);
+  } finally {
+    await t.stop();
+  }
+});
+
+test('Sentry registered as a public client connects and renews with only its id', async () => {
+  let clock = Date.now();
+  const { t, me, uid, visit, svc } = await setup({ env: { LIFTOFF_CONNECT_SENTRY_ID: 'st_client' } });
+  t.ctx.connect.now = () => clock;
+  try {
+    let r = await visit('/connect/sentry?next=%23accounts');
+    const q = new URL(r.location).searchParams;
+    assert.equal(q.get('client_id'), 'st_client');
+    assert.equal(q.get('code_challenge_method'), 'S256');
+    svc.challenge = q.get('code_challenge');
+    r = await visit(`/connect/sentry/callback?code=st_code&state=${q.get('state')}`);
+    assert.equal(r.location, '/?connected=sentry#accounts');
+    assert.equal(userEnv(t.ctx.store, uid).SENTRY_AUTH_TOKEN, 'sntrys_oauth_1');
+
+    // Near the end of its 30 days, the refresh sends the id alone too.
+    clock += 30 * 24 * 60 * 60_000 - 60_000;
+    assert.deepEqual(await t.ctx.connect.freshen(uid), ['sentry']);
+    assert.equal(userEnv(t.ctx.store, uid).SENTRY_AUTH_TOKEN, 'sntrys_oauth_2');
+    const sentry = (await me.get('/api/me')).body.connectSetup.find((x) => x.id === 'sentry');
+    assert.equal(sentry.on, true);
   } finally {
     await t.stop();
   }
