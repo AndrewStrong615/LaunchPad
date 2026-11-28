@@ -141,12 +141,12 @@ test('Paddle: prices, the notification destination, and a sandbox purchase that 
 
   let by = await run(['pay-products', 'pay-webhook', 'pay-e2e', 'pay-live'], records());
   assert.equal(by['pay-products'].ok, true);
-  assert.match(by['pay-products'].detail, /2 active Paddle price\(s\), 1 recurring/);
+  assert.match(by['pay-products'].detail, /2 active Paddle prices, 1 recurring/);
   assert.equal(by['pay-webhook'].ok, true, by['pay-webhook'].detail);
   assert.equal(by['pay-e2e'].ok, true, by['pay-e2e'].detail);
   assert.match(by['pay-e2e'].detail, /paid, cancelled, and your webhook accepted both/);
-  assert.equal(by['pay-live'].ok, false);
-  assert.match(by['pay-live'].detail, /sandbox key/);
+  assert.equal(by['pay-live'].ok, null, 'a sandbox key is not done yet, not a failure: the purchase test needs it');
+  assert.match(by['pay-live'].detail, /sandbox key for now/);
 
   by = await run(['pay-webhook'], records({ events: ['transaction.completed'] }));
   assert.match(by['pay-webhook'].detail, /missing subscription\.updated, subscription\.canceled/);
@@ -176,7 +176,7 @@ test('Polar: a token that live turns down is a sandbox token; paid and revoked d
   assert.equal(by['pay-products'].ok, true);
   assert.equal(by['pay-webhook'].ok, true, by['pay-webhook'].detail);
   assert.equal(by['pay-e2e'].ok, true, by['pay-e2e'].detail);
-  assert.equal(by['pay-live'].ok, false);
+  assert.equal(by['pay-live'].ok, null);
   assert.equal(calls.filter((c) => c.url.startsWith('https://api.polar.sh')).length, 1, 'live is asked once, then remembered');
   // The key check already said which: no probe.
   const known = await runVerify(s, { env: { POLAR_ACCESS_TOKEN: 'polar_oat_x' }, only: ['pay-live'], modes: { polar: 'live' }, fetch });

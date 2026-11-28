@@ -6,7 +6,7 @@
 // Rendering builds fresh nodes with h() and then patches the live DOM to match
 // (see patch() below) instead of replacing it, so the few-second refresh keeps
 // hover, focus, scroll and running transitions, and only new things animate in.
-const state = { apps: [], accounts: [], view: 'overview', selected: null, open: {}, lastSync: null };
+const state = { apps: [], accounts: [], view: 'overview', selected: null, open: {}, lastSync: null, offline: false, taskLen: {} };
 const HOOKS = {};
 const hook = (name, ...args) => (typeof HOOKS[name] === 'function' ? HOOKS[name](...args) : undefined);
 const $ = (id) => document.getElementById(id);
@@ -151,8 +151,23 @@ function serviceTile(a) {
   return mark ? h('span', { class: 'tile brand' }, mark) : h('span', { class: 'tile' }, initials(a.label));
 }
 
+// A request that never reached the server (offline, server down) says so in
+// words, and the top bar stops saying Synced until one gets through again.
+const OFFLINE = 'Can’t reach the server. Check your connection and try again.';
+function setOffline(on) {
+  if (!!state.offline === on) return;
+  state.offline = on;
+  queueMicrotask(() => repaint());
+}
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
+  let res;
+  try {
+    res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', ...(opts.headers || {}) } });
+  } catch {
+    setOffline(true);
+    throw new Error(OFFLINE);
+  }
+  setOffline(false);
   if (res.status === 401 && HOOKS.unauthorized) return hook('unauthorized');
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || res.statusText);
@@ -212,13 +227,18 @@ function renderNav() {
   const foot = hook('sideFoot');
   if (foot) morph(document.querySelector('.side .foot'), [foot]);
   $('app-count').textContent = state.apps.length || '';
-  morph($('applist'), state.apps.map((a) =>
-    h('button', { class: 'nav' + (state.view === 'app' && state.selected === a.slug ? ' on' : ''), key: a.slug, onclick: () => go('app', a.slug), title: a.name },
-      avatar(a), h('span', {}, a.name),
+  // Two apps with the same name say where each came from.
+  const named = {};
+  for (const a of state.apps) named[a.name] = (named[a.name] || 0) + 1;
+  morph($('applist'), state.apps.map((a) => {
+    const from = named[a.name] > 1 ? hook('appSource', a) || a.root : null;
+    return h('button', { class: 'nav' + (state.view === 'app' && state.selected === a.slug ? ' on' : ''), key: a.slug, onclick: () => go('app', a.slug), title: from ? `${a.name} (${from})` : a.name },
+      avatar(a), h('span', { class: 'nav-nm' }, a.name, from ? h('span', { class: 'nav-src' }, from) : null),
       h('span', { class: 'end' },
         hook('appBadge', a),
         a.blockingTasks ? h('span', { class: 'pill bad sm', title: `${a.blockingTasks} blocking release` }, a.blockingTasks) : null,
-        h('span', { class: 'status-dot' + (a.liveUrl ? ' live' : ''), title: a.liveUrl ? 'Live' : 'Not live' })))));
+        h('span', { class: 'status-dot' + (a.liveUrl ? ' live' : ''), title: a.liveUrl ? 'Live' : 'Not live' })));
+  }));
 }
 
 // The selected-item pill glides to whichever nav item is on.
@@ -270,7 +290,9 @@ function renderTopbar(app) {
   else if (state.view === 'accounts') crumbs.push(sep(), h('b', {}, 'Accounts'));
   else crumbs.push(sep(), h('b', {}, 'Overview'));
   morph($('topbar'), [...crumbs,
-    h('span', { class: 'sync', title: 'Refreshes every few seconds' }, h('span', { class: 'status-dot live' }), state.lastSync ? 'Synced' : 'Connecting…'),
+    state.offline
+      ? h('span', { class: 'sync off', role: 'status', title: state.lastSync ? `Last synced ${ago(new Date(state.lastSync).toISOString())}. Trying again every few seconds.` : 'Trying again every few seconds.' }, h('span', { class: 'status-dot down' }), 'Offline')
+      : h('span', { class: 'sync', title: 'Refreshes every few seconds' }, h('span', { class: 'status-dot live' }), state.lastSync ? 'Synced' : 'Connecting…'),
     themeButton(),
     hook('topbarEnd')]);
 }
@@ -341,18 +363,34 @@ function appCard(a) {
       h('span', { class: 'go' }, 'Open', icon('arrow'))));
 }
 
+// A step's name for its id, from the app's steps or the ones left out of it.
+function stepName(app, id) {
+  return app?.steps.find((s) => s.id === id)?.label || app?.leftOut?.find((s) => s.id === id)?.label || id;
+}
+const STEP_SAID = { done: 'finished', running: 'started', blocked: 'is blocked', skipped: 'was skipped', todo: 'is back to not started' };
+const titleCase = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+
+// One log line in words: step ids become their names ("database → running"
+// is "Database started"), and a deploy says where it went.
+function activityLine(l) {
+  const msg = String(l.msg);
+  let m = msg.match(/^([a-z0-9-]+) → (done|running|blocked|skipped|todo)(?::\s*([\s\S]*))?$/);
+  if (m) return { tone: m[2] === 'done' || m[2] === 'skipped' ? 'good' : m[2] === 'running' ? 'run' : m[2] === 'blocked' ? 'bad' : '', text: [h('span', {}, stepName(l.app, m[1])), ` ${STEP_SAID[m[2]]}${m[3] && m[2] !== 'done' ? `: ${m[3]}` : ''}`] };
+  m = msg.match(/^Started a cloud run \((.*)\)$/);
+  if (m) return { tone: 'run', text: m[1] === 'all remaining steps' ? 'Started a run for all remaining steps' : `Started a run: ${m[1].split(', ').map((id) => stepName(l.app, id)).join(', ')}` };
+  m = msg.match(/^Deployed (\S+)(?: → (\S+))?(?: \((\w+)\))?$/);
+  if (m) return { tone: m[3] === 'failed' ? 'bad' : 'good', text: `Deployed to ${titleCase(m[1])}${m[2] ? ` at ${host(m[2])}` : ''}${m[3] && m[3] !== 'live' ? ` (${m[3]})` : ''}` };
+  return { tone: '', text: msg };
+}
+
 function activity(entries, limit, showApp) {
   const list = entries.slice().sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, limit);
   if (!list.length) return h('div', { class: 'empty-row' }, 'Nothing yet.');
   return h('div', { class: 'timeline' }, list.map((l) => {
-    const [what, rest] = String(l.msg).split(' → ');
-    const tone = /^done|^skipped/.test(rest || '') ? 'good' : /^running/.test(rest || '') ? 'run' : /^blocked/.test(rest || '') ? 'bad' : '';
-    const step = l.app?.steps.find((s) => s.id === what);
+    const line = activityLine(l);
     return h('div', { class: 'ev' },
-      h('span', { class: 'bul ' + tone }),
-      h('div', { class: 'msg' },
-        showApp ? h('b', {}, l.app.name + ' ') : null,
-        rest !== undefined ? [h('span', {}, step ? step.label : what), ` ${rest.split(':')[0] === 'done' ? 'finished' : rest}`] : l.msg),
+      h('span', { class: 'bul ' + line.tone }),
+      h('div', { class: 'msg' }, showApp ? h('b', {}, l.app.name + ' ') : null, line.text),
       h('time', { datetime: l.at, title: l.at ? new Date(l.at).toLocaleString() : '' }, ago(l.at)));
   }));
 }
@@ -367,7 +405,7 @@ const MODE_WORD = { test: 'Test mode', sandbox: 'Sandbox', live: 'Live' };
 // Under a service's name: what it's for, or when it was connected, which
 // mode its key is in, and whether the service has turned the key down.
 function accountSub(a) {
-  if (!a.connected || a.custom) return h('div', { class: 'small' }, a.note);
+  if (!a.connected || a.custom || a.via) return h('div', { class: 'small' }, a.note);
   return h('div', { class: 'small acct-sub' },
     h('span', {}, `Connected ${a.connectedAt ? ago(a.connectedAt) : ''}`.trim()),
     a.mode ? h('span', { class: 'pill sm' + (a.mode === 'live' ? ' warn' : '') }, MODE_WORD[a.mode] || a.mode) : null,
@@ -382,7 +420,7 @@ function accountRows(accounts, { grouped = false } = {}) {
       h('div', { class: 'grow' }, h('div', { class: 'name' }, a.label), accountSub(a)),
       hook('accountAction', a) || (a.connected
         ? h('span', { class: 'pill good' }, icon('check'), 'Connected')
-        : h('button', { class: 'btn', title: 'Copy the command that connects it', onclick: () => copy(`liftoff accounts connect ${a.id}`) }, icon('copy'), 'Connect')),
+        : h('button', { class: 'btn', title: 'Copy the command that connects it', 'aria-label': `Connect ${a.label}`, onclick: () => copy(`liftoff accounts connect ${a.id}`) }, icon('copy'), 'Connect')),
       more.length ? h('div', { class: 'line-more' }, more) : null);
   };
   const list = accounts.filter(Boolean);
@@ -477,14 +515,15 @@ function taskRow(app, t, showApp) {
     h('button', { class: 'tick', 'aria-label': t.done ? `Mark "${t.title}" not done` : `Mark "${t.title}" done`, title: t.done ? 'Undo' : 'Mark done',
       onclick: () => mutate(url, 'POST', { done: !t.done }) }, icon('check')),
     h('div', { class: 't' },
-      h('div', { class: 'title' }, t.title),
-      (showApp || (t.blocksRelease && !t.done) || (t.leadTime && !t.done)) ? h('div', { class: 'meta' },
+      h('div', { class: 'title', title: t.title }, t.title),
+      (showApp || (t.blocksRelease && !t.done) || (t.leadTime && !t.done) || (t.url && !t.done)) ? h('div', { class: 'meta' },
         showApp ? [h('span', { class: 'avatar', style: { width: '14px', height: '14px', fontSize: '9px', borderRadius: '4px', background: colorFor(app.slug) } }, app.name[0]), h('span', {}, app.name)] : null,
         t.blocksRelease && !t.done ? h('span', { class: 'pill bad sm' }, 'Blocks release') : null,
         t.leadTime && !t.done ? h('span', { class: 'pill warn sm' }, `Takes ${t.leadTime}`) : null,
-        t.url && !t.done ? h('a', { href: t.url, target: '_blank', rel: 'noopener' }, 'Start', icon('external')) : null) : null),
+        // Paperwork starts somewhere; anything else with a link (a pull request) opens it.
+        t.url && !t.done ? h('a', { href: t.url, target: '_blank', rel: 'noopener' }, t.leadTime ? 'Start' : 'Open', icon('external')) : null) : null),
     h('div', { class: 'acts' },
-      !t.done ? h('button', { class: 'btn', onclick: () => mutate(url, 'POST', { done: true }) }, 'Mark done') : null,
+      !t.done ? h('button', { class: 'btn', 'aria-label': `Mark "${t.title}" done`, onclick: () => mutate(url, 'POST', { done: true }) }, 'Mark done') : null,
       t.done ? h('button', { class: 'btn quiet icon-only', title: 'Remove', 'aria-label': 'Remove task', onclick: () => mutate(url, 'DELETE') }, icon('trash')) : null));
 }
 
@@ -516,7 +555,7 @@ async function toggleFeature(app, f, btn) {
     const moved = now ? changeWords(before, now) : '';
     toast(`${f.label}: ${f.on ? 'no' : 'yes'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
   } catch (err) {
-    toast(err.message);
+    toast(err.message, { bad: true });
   } finally {
     btn.disabled = false;
   }
@@ -606,12 +645,18 @@ function profileCard(app) {
           : h('button', { class: 'btn', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done'))));
 }
 
+const TASK_MAX = 500;
 const STEP_ICON = { done: 'checkCircle', skipped: 'minus', running: 'spinner', blocked: 'x', todo: 'circle' };
+// Who ticked a readiness check, where it isn't a person.
+const BY_WORD = { verified: 'verified', auto: 'found in code' };
 const STEP_WORD = { done: 'Done', skipped: 'Skipped', running: 'In progress', blocked: 'Blocked', todo: 'Not started' };
 
 function renderApp(app) {
   const cats = [...new Set(app.checklist.map((c) => c.category))];
-  const input = h('input', { type: 'text', name: 'title', placeholder: 'Add a task for yourself…', 'aria-label': 'New task', maxlength: '200' });
+  // A long task isn't cut off without a word: the last 100 characters count down.
+  const leftOf = (n) => (TASK_MAX - n <= 100 ? `${TASK_MAX - n} characters left` : '');
+  const input = h('input', { type: 'text', name: 'title', placeholder: 'Add a task for yourself…', 'aria-label': 'New task', maxlength: String(TASK_MAX), 'aria-describedby': `task-left-${app.slug}`,
+    oninput: (e) => { state.taskLen[app.slug] = e.currentTarget.value.length; const el = document.getElementById(`task-left-${app.slug}`); if (el) el.textContent = leftOf(e.currentTarget.value.length); } });
   const blocks = h('input', { type: 'checkbox', name: 'blocks' });
   const p = pct(app);
   const openKey = (cat) => `${app.slug}:${cat}`;
@@ -630,7 +675,7 @@ function renderApp(app) {
         app.liveUrl ? h('a', { class: 'btn primary', href: app.liveUrl, target: '_blank', rel: 'noopener' }, 'Visit', icon('external')) : null),
       h('div', { class: 'facts' },
         h('div', { class: 'fact' }, h('div', { class: 'ring', style: { '--p': p } }, h('b', {}, `${p}%`)),
-          h('div', {}, h('div', { class: 'label' }, 'Release readiness'), h('div', { class: 'small' }, app.readyForRelease ? 'Ready for users' : `${toDo(app)} things left`))),
+          h('div', {}, h('div', { class: 'label' }, 'Release readiness'), h('div', { class: 'small' }, app.readyForRelease ? 'Ready for users' : `${doneCount(app)} of ${totalCount(app)} steps and checks done`))),
         h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Launch steps'), h('div', { class: 'value' }, app.stepsDone, h('small', {}, ` / ${app.stepsTotal}`))),
         h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Readiness checks'), h('div', { class: 'value' }, app.checksDone, h('small', {}, ` / ${app.checksTotal}`))),
         h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Blocking release'), h('div', { class: 'value' + (app.blockingTasks ? ' bad' : '') }, app.blockingTasks)))),
@@ -664,8 +709,10 @@ function renderApp(app) {
               e.preventDefault();
               const f = e.currentTarget.elements;
               if (!f.title.value.trim()) return;
+              state.taskLen[app.slug] = 0;
               mutate(`/api/apps/${app.slug}/tasks`, 'POST', { title: f.title.value, blocksRelease: f.blocks.checked });
-            } }, input, h('label', {}, blocks, 'Blocks release'), h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add')))),
+            } }, input, h('label', {}, blocks, 'Blocks release'), h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'),
+              h('span', { class: 'small task-left', id: `task-left-${app.slug}`, 'aria-live': 'polite' }, leftOf(state.taskLen[app.slug] || 0))))),
 
         h('section', { class: 'card' },
           h('div', { class: 'card-head' }, h('h2', {}, 'Release readiness'), h('span', { class: 'count' }, `${app.checksDone}/${app.checksTotal}`),
@@ -683,8 +730,8 @@ function renderApp(app) {
                 h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
               h('div', { class: 'items' }, items.map((c) => h('label', { class: 'check' },
                 h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-                h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, c.verify.detail) : null),
-                c.done && c.by ? h('span', { class: 'by' }, c.by === 'verified' ? 'verified' : `by ${hook('whoTicked', c.by) || c.by}`) : null))));
+                h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
+                c.done && c.by ? h('span', { class: 'by' }, BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}`) : null))));
           }),
           leftOutChecks(app)),
         hook('mainBottom', app)),
@@ -746,9 +793,10 @@ let shownView = null;
 let enterTimer;
 
 let toastTimer;
-function toast(msg) {
+// A failure gets a red dot, so it doesn't look like it went through.
+function toast(msg, { bad = false } = {}) {
   for (const t of document.querySelectorAll('.toast')) t.remove();
-  const el = h('div', { class: 'toast', role: 'status' }, msg);
+  const el = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status' }, msg);
   document.body.append(el);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -766,7 +814,11 @@ async function mutate(path, method, body) {
   try {
     await api(path, { method, body: body ? JSON.stringify(body) : undefined });
     await refresh(true);
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    toast(err.message, { bad: true });
+    // Put back buttons that were turned off while it tried.
+    render();
+  }
 }
 
 // The view lives in the address (#<app>, #accounts, #!<view>), and each move
@@ -812,7 +864,7 @@ async function refresh(force) {
     state.accounts = accounts;
     state.lastSync = Date.now();
   } catch (err) {
-    if (force) toast(err.message);
+    if (force) toast(err.message, { bad: true });
     return;
   }
   // A background refresh patches the page but leaves whatever is typed in fields alone.
@@ -841,6 +893,9 @@ function start() {
   addEventListener('resize', placeNavPill, { passive: true });
   // theme.js says when the theme changes (your pick, or the device switching).
   addEventListener('liftoff-theme', () => repaint());
+  // Say so as soon as the device goes offline, and catch up when it's back.
+  addEventListener('offline', () => setOffline(true));
+  addEventListener('online', () => refresh());
   readHash();
   addEventListener('popstate', (e) => {
     readHash();

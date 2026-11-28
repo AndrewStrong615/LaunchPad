@@ -8,8 +8,9 @@
 // checks instead, so it stays true for as long as the app is watched. Items Claude or the owner ticked by hand are listed as
 // reported, never as proven, and a skipped check never counts as a pass.
 // Other checks that fail are listed (without details) and lower the score,
-// but don't block: pay-live, for one, fails on the test key the purchase
-// test needs.
+// but don't block: pay-live, for one, fails until the payment account can
+// take live charges (a test key just leaves it not done: the purchase test
+// needs one).
 import fs from 'node:fs';
 import path from 'node:path';
 import { checklistFor, usesOf } from '../../lib/catalog.mjs';
@@ -103,15 +104,22 @@ export function assess(state, { now = Date.now(), stripeConnected = false, uses 
   // Proven counts fully, reported half, everything else nothing.
   const score = checks.length ? Math.round((100 * (counts.proven + counts.reported / 2)) / checks.length) : 0;
 
+  // missing goes into the report; why says what the check found, for the
+  // owner's eyes only (a failure's details never go on the public page).
   const missing = [];
-  if (!(state.platforms || []).includes('web')) missing.push('Liftoff certifies web apps for now. App Store and Google Play checks come next.');
+  const why = [];
+  const add = (text, found = null) => {
+    missing.push(text);
+    why.push(found ? `${text}: ${found}` : text);
+  };
+  if (!(state.platforms || []).includes('web')) add('Liftoff certifies web apps for now. App Store and Google Play checks come next.');
   for (const c of checks.filter((x) => x.required && x.status !== 'proven')) {
-    if (c.status === 'failed') missing.push(`${c.title}: didn't pass`);
-    else if (c.status === 'stale') missing.push(`${c.title}: last proven ${day(c.at)}, more than ${PROOF_MAX_AGE_DAYS} days ago`);
-    else if (c.status === 'reported') missing.push(`${c.title}: marked done by hand, not proven by Liftoff`);
-    else missing.push(`${c.title}: not proven by Liftoff yet`);
+    if (c.status === 'failed') add(`${c.title}: didn’t pass`, c.detail);
+    else if (c.status === 'stale') add(`${c.title}: last proven ${day(c.at)}, more than ${PROOF_MAX_AGE_DAYS} days ago`);
+    else if (c.status === 'reported') add(`${c.title}: ${c.by === 'auto' ? 'found in the code' : 'marked done by hand'}, not proven by Liftoff`);
+    else add(`${c.title}: not proven by Liftoff yet`);
   }
-  return { certified: missing.length === 0, missing, score, counts, checks };
+  return { certified: missing.length === 0, missing, why, score, counts, checks };
 }
 
 // ---------- storing reports ----------
@@ -272,7 +280,7 @@ export function reportView(ctx, uid, state) {
   const badgeId = state.report?.badgeId || null;
   const history = (state.report?.history || []).map((r) => ({ ...r, url: `${base}/r/${r.id}` }));
   return {
-    now: { certified: a.certified, missing: a.missing, score: a.score, counts: a.counts, unnamed: a.checks.filter(unnamedInPublic).length },
+    now: { certified: a.certified, missing: a.why, score: a.score, counts: { ...a.counts, auto: a.checks.filter((c) => c.status === 'reported' && c.by === 'auto').length }, unnamed: a.checks.filter(unnamedInPublic).length },
     latest: history[0] || null,
     history,
     badge: badgeId ? { url: `${base}/b/${badgeId}`, image: `${base}/b/${badgeId}.svg`, clicks: badgeClicks(ctx, uid, state.slug), says: badgeNow(ctx, uid, state) } : null,
@@ -305,7 +313,7 @@ export function badgeSvg(b) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const longDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 // Who ticked an item by hand. 'claude' is the assistant, shown by its Liftoff name.
-const BY = { you: 'the owner', auto: 'detected in the code', verified: 'Liftoff' };
+const BY = { you: 'the owner', verified: 'Liftoff' };
 const TICK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 7 10 16l-4-4"/></svg>';
 const CROSS = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const DOT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/></svg>';
@@ -331,10 +339,10 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   const checks = r.checks.filter((c) => !unnamedInPublic(c));
   const row = (c, icon, cls, note) => `<li class="${cls}">${icon}<div><div class="t">${esc(c.title)}${c.required ? ' <span class="req">Required</span>' : ''}</div>${note ? `<div class="d">${esc(note)}</div>` : ''}</div></li>`;
   const proven = checks.filter((c) => c.status === 'proven').sort((a, b) => b.required - a.required).map((c) => row(c, TICK, 'ok', [c.detail, c.at && `checked ${day(c.at)}`].filter(Boolean).join(' · ')));
-  const failed = checks.filter((c) => c.status === 'failed').map((c) => row(c, CROSS, 'bad', `didn't pass on ${day(c.at) || day(r.createdAt)}`));
+  const failed = checks.filter((c) => c.status === 'failed').map((c) => row(c, CROSS, 'bad', `didn’t pass on ${day(c.at) || day(r.createdAt)}`));
   const unproven = checks.filter((c) => c.status === 'unproven' || c.status === 'stale').sort((a, b) => b.required - a.required).map((c) => row(c, DOT, 'none', c.status === 'stale' ? `last proven ${day(c.at)}` : c.required ? 'not proven yet' : null));
   if (unnamed) unproven.push(row({ title: `${unnamed} security check${unnamed === 1 ? '' : 's'}` }, DOT, 'none', `Not named on this page until Liftoff proves ${unnamed === 1 ? 'it' : 'them'}, so the page doesn't point at a weakness.`));
-  const reported = checks.filter((c) => c.status === 'reported').map((c) => row(c, DOT, 'rep', `marked done by ${by(c.by) || 'hand'}${c.at ? ` on ${day(c.at)}` : ''}`));
+  const reported = checks.filter((c) => c.status === 'reported').map((c) => row(c, DOT, 'rep', `${c.by === 'auto' ? 'found in the code by Liftoff’s scan' : `marked done by ${by(c.by) || 'hand'}`}${c.at ? ` on ${day(c.at)}` : ''}`));
   const open = checks.filter((c) => c.status === 'open').map((c) => row(c, DOT, 'none', null));
 
   const purchase = r.purchase ? `<section><h2>Purchase test</h2><p class="intro">Liftoff's own browser bought, cancelled and re-checked a subscription on ${esc(longDate(r.purchase.at))}${r.purchase.checkout ? ` (Stripe test checkout ${esc(r.purchase.checkout)})` : ''}. Stripe's records confirmed it.</p><ol class="steps">${r.purchase.steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}">${s.ok ? TICK : CROSS}<div><div class="t">${esc(s.label)}</div><div class="d">${esc(s.detail)}</div></div>${s.shot ? `<a class="shot" href="${esc(`/r/${r.id}/${s.shot}`)}"><img src="${esc(`/r/${r.id}/${s.shot}`)}" alt="${esc(`Screenshot: ${s.label}`)}" loading="lazy"></a>` : ''}</li>`).join('')}</ol></section>` : '';
@@ -386,7 +394,7 @@ ${section('Proven by Liftoff', "Each of these was checked from Liftoff's own ser
 ${purchase}
 ${section("Didn't pass", null, failed)}
 ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed ? 1 : 0) + unnamed })}
-${section('Reported, not proven', `Done according to the team or ${assistant}. Liftoff counts these as half in the score and never certifies on them.`, reported)}
+${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
 <footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
 <p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>

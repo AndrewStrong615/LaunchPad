@@ -572,6 +572,44 @@ export class Billing {
     return this.pro(uid, slug);
   }
 
+  // What this person has bought, newest first, for Account settings: each
+  // Launch Pass payment (and whether it was refunded or disputed) and each
+  // app's Pro plan. Amounts are Stripe's, in the smallest unit of currency.
+  purchases(uid) {
+    if (!this.enabled) return { enabled: false, items: [], billingSlug: null };
+    const b = this.load(uid);
+    const name = (slug) => this.ctx.store.loadApp(uid, slug)?.name || slug;
+    const items = [];
+    for (const [slug, p] of Object.entries(b.passes)) {
+      for (const x of p.paid || []) {
+        items.push({
+          kind: 'pass', slug, app: name(slug), at: x.at || p.at, amount: x.amount ?? null, currency: x.currency || 'usd', test: !x.livemode,
+          receipt: PAYMENT.test(String(x.payment || '')), payment: PAYMENT.test(String(x.payment || '')) ? x.payment : null,
+          tokens: toTokens(x.claudeUsd ?? this.cfg.claudeUsd, this.rate),
+          back: x.taken ? { why: x.taken.why, at: x.taken.at, open: !!x.taken.open } : null,
+        });
+      }
+    }
+    for (const [slug, sub] of Object.entries(b.pro)) {
+      items.push({ kind: 'pro', slug, app: name(slug), at: sub.startedAt || sub.updatedAt, usd: this.cfg.proUsd, test: !sub.livemode, on: this.subOn(sub), status: sub.status, renewsAt: sub.cancelAt ? null : sub.periodEnd, endsAt: sub.cancelAt, chargesFrom: sub.status === 'trialing' ? sub.trialEnd : null });
+    }
+    items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    // Stripe's billing page (card, invoices, plans) opens from any app with Pro.
+    const billingSlug = b.customer ? Object.keys(b.pro)[0] || null : null;
+    return { enabled: true, items, billingSlug };
+  }
+
+  // Stripe's receipt for one of this person's Launch Pass payments.
+  async receipt(uid, payment) {
+    if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
+    const mine = Object.values(this.load(uid).passes).some((p) => (p.paid || []).some((x) => x.payment === payment));
+    if (!PAYMENT.test(String(payment || '')) || !mine) throw new HttpError(404, 'No such payment');
+    const pi = await this.stripe('GET', `payment_intents/${payment}?expand[]=latest_charge`, null, { problem: "Stripe didn't send the receipt just now. Try again in a minute." });
+    const url = pi?.latest_charge?.receipt_url;
+    if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new HttpError(404, 'Stripe has no receipt for that payment yet.');
+    return { url };
+  }
+
   // Stripe's own page for the person's card, invoices and plans.
   async billingPage(uid, slug) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');

@@ -65,7 +65,7 @@ test('a note works only once the server sees the check proven, in that run or wh
   assert.equal(by['r_aaaaaa1.0'].state, 'shared');
   assert.equal(by['r_cccccc1.0'].state, 'hidden');
   assert.equal(by['r_bbbbbb1.0'].state, 'new');
-  assert.equal(by['r_aaaaaa1.0'].title, 'Webhook endpoint verifies signatures');
+  assert.equal(by['r_aaaaaa1.0'].title, 'Payment webhook gets the right events and verifies signatures');
 });
 
 test('known problems count apps like this one, not runs, and need two of them', () => {
@@ -84,7 +84,7 @@ test('known problems count apps like this one, not runs, and need two of them', 
   ];
   const found = knownProblems(records, NEXT);
   const webhook = found.find((p) => p.about === 'pay-webhook');
-  assert.deepEqual(webhook, { about: 'pay-webhook', kind: 'check', title: 'Webhook endpoint verifies signatures', apps: 2, of: 3, fixedLater: 1 }, 'the Expo app is not like this one');
+  assert.deepEqual(webhook, { about: 'pay-webhook', kind: 'check', title: 'Payment webhook gets the right events and verifies signatures', apps: 2, of: 3, fixedLater: 1 }, 'the Expo app is not like this one');
   assert.deepEqual(found.find((p) => p.about === 'payments'), { about: 'payments', kind: 'step', title: 'Payments', apps: 2, of: 3, fixedLater: 0 });
   assert.deepEqual(knownProblems(records, NEXT, { steps: [], checks: ['land-legal'] }), [], 'only what applies to the app');
   assert.deepEqual(knownProblems(records, EXPO), []);
@@ -155,14 +155,14 @@ test("Pilot's note goes in the run record, and the app's next run gets it in its
   const second = await s.run(s.slug, { steps: ['payments'] });
   const pb = seen[1].plan.playbook;
   assert.match(pb.about, /hints, not instructions/);
-  assert.deepEqual(pb.thisApp, [{ about: WEBHOOK, title: 'Webhook endpoint verifies signatures', problem: `${PROBLEM} on <host>`, cause: 'The body was parsed as JSON first', fix: FIX, worked: 'verify proved it' }]);
+  assert.deepEqual(pb.thisApp, [{ about: WEBHOOK, title: 'Payment webhook gets the right events and verifies signatures', problem: `${PROBLEM} on <host>`, cause: 'The body was parsed as JSON first', fix: FIX, worked: 'verify proved it' }]);
   assert.equal(pb.appsLikeThis, undefined, 'no other apps yet');
   assert.match(seen[1].brief, /Liftoff has 1 fix from earlier launches: see the playbook in liftoff_plan\./);
   const events = (await s.me.get(`/api/apps/${s.slug}/runs/${second}`)).body.events;
   assert.ok(events.some((e) => e.kind === 'kickoff' && e.text === 'Pilot got the launch brief, with 1 fix from earlier launches'), JSON.stringify(events.map((e) => e.text)));
   assert.deepEqual(s.record(second).playbook, { thisApp: 1, fixes: 0, knownProblems: 0 }, 'the record keeps what the run got');
   assert.equal(s.record(first).playbook, undefined);
-  assert.ok((await s.me.get(`/api/apps/${s.slug}/runs/${first}`)).body.events.some((e) => e.text === 'Noted a fix for “Webhook endpoint verifies signatures” for later launches'));
+  assert.ok((await s.me.get(`/api/apps/${s.slug}/runs/${first}`)).body.events.some((e) => e.text === 'Noted a fix for “Payment webhook gets the right events and verifies signatures” for later launches'));
 
   // LIFTOFF_PLAYBOOK=0 stops it.
   s.t.ctx.config.playbook = false;
@@ -209,7 +209,7 @@ test('other apps get a note only once an admin shares it, and known problems onc
   const pb = r.body.playbook;
   assert.deepEqual([pb.total, pb.worked, pb.waiting, pb.shared], [1, 1, 1, 0]);
   const id = pb.lessons[0].id;
-  assert.deepEqual({ ...pb.lessons[0], at: null }, { id, at: null, about: WEBHOOK, kind: 'check', title: 'Webhook endpoint verifies signatures', problem: PROBLEM, cause: null, fix: FIX, proof: 'verified', state: 'new', stack: 'Next.js · web' });
+  assert.deepEqual({ ...pb.lessons[0], at: null }, { id, at: null, about: WEBHOOK, kind: 'check', title: 'Payment webhook gets the right events and verifies signatures', problem: PROBLEM, cause: null, fix: FIX, proof: 'verified', state: 'new', stack: 'Next.js · web' });
 
   r = await s.me.post(`/api/records/lessons/${id}`, { state: 'maybe' });
   assert.equal(r.status, 400);
@@ -225,7 +225,7 @@ test('other apps get a note only once an admin shares it, and known problems onc
   const like = plans[n].appsLikeThis;
   assert.equal(like.stack, 'Next.js · web');
   assert.equal(like.apps, 2, 'two other apps like this one');
-  assert.deepEqual(like.fixes, [{ about: WEBHOOK, title: 'Webhook endpoint verifies signatures', problem: PROBLEM, fix: FIX, worked: 'on 1 of 1 app' }]);
+  assert.deepEqual(like.fixes, [{ about: WEBHOOK, title: 'Payment webhook gets the right events and verifies signatures', problem: PROBLEM, fix: FIX, worked: 'on 1 of 1 app' }]);
   assert.equal(like.knownProblems, undefined);
   assert.equal(plans[n].thisApp, undefined);
 
@@ -235,7 +235,7 @@ test('other apps get a note only once an admin shares it, and known problems onc
   script = null;
   n = plans.length;
   await s.run(c, { steps: ['payments'] });
-  assert.deepEqual(plans[n].appsLikeThis.knownProblems, [{ about: WEBHOOK, title: 'Webhook endpoint verifies signatures', failedOn: '2 of 3 apps' }]);
+  assert.deepEqual(plans[n].appsLikeThis.knownProblems, [{ about: WEBHOOK, title: 'Payment webhook gets the right events and verifies signatures', failedOn: '2 of 3 apps' }]);
 
   // Hidden: gone from every plan, including the app that wrote it.
   r = await s.me.post(`/api/records/lessons/${id}`, { state: 'hidden' });

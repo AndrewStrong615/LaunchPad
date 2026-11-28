@@ -63,6 +63,9 @@
   };
 
   const appOf = (slug) => state.apps.find((a) => a.slug === slug);
+  // A readiness check's title is its goal ("No secret keys in the client
+  // bundle"), so a check that didn't pass is named by what's wrong.
+  const problemTitle = (item, id) => (item ? item.fail || `Not passing: ${item.title}` : id);
   const stepLabel = (app, id) => app?.steps.find((s) => s.id === id)?.label || id;
   const runPill = (status, sm) => h('span', { class: `pill ${RUN_TONE[status] || ''}${sm ? ' sm' : ''}` }, status === 'running' || status === 'starting' ? h('span', { class: 'd' }) : null, RUN_WORD[status] || status);
   // Dollars only on the admin run records page; everyone else sees tokens.
@@ -88,7 +91,7 @@
     try {
       return await fn();
     } catch (e) {
-      toast(e.message);
+      toast(e.message, { bad: true });
     } finally {
       C.busy = false;
       if (btn) btn.disabled = false;
@@ -154,8 +157,19 @@
 
   // ---------- adding an app ----------
 
+  // The link box takes what the server does: a full link, owner/repo or a
+  // git@ address, so it's a text box, not type=url.
+  const repoField = () => h('input', { class: 'in', name: 'url', type: 'text', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: 'https://github.com/you/your-app or you/your-app', 'aria-label': 'GitHub repository link', required: true });
+
   // Both resolve to the imported app ({ slug, name, … }) once its scan is done.
+  // An import says whether it updated an app that was already here, or added
+  // one with the same name as another (lib/importer.mjs keeps one app per repo).
   const importRepo = (url, ref) => post('/api/import/github', { url, ref: ref || undefined });
+  function importedSaid(app, before) {
+    if (before.has(app.slug)) return `${app.name} was already here, so Liftoff fetched its code again and rescanned it.`;
+    const twin = state.apps.find((a) => a.slug !== app.slug && a.name === app.name);
+    return twin ? `Imported. You already had an app called ${app.name}, so the sidebar shows where each one came from.` : `Imported ${app.name}`;
+  }
   async function importZip(f) {
     const res = await fetch(`/api/import/zip?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body: f });
     const body = await res.json().catch(() => ({}));
@@ -192,30 +206,32 @@
       const f = e.currentTarget.elements;
       busy(e.submitter, async () => {
         toast('Downloading and scanning the code…');
-        const app = await importRepo(f.url.value, f.ref.value.trim());
+        const before = new Set(state.apps.map((a) => a.slug));
+        const app = await importRepo(f.url.value.trim(), f.ref.value.trim());
         await refresh(true);
-        toast(`Imported ${app.name}`);
+        toast(importedSaid(app, before));
         go('app', app.slug);
       });
     } },
     repoPick,
-    h('label', { class: 'field' }, h('span', {}, 'Repository link'), h('input', { class: 'in', name: 'url', type: 'url', placeholder: 'https://github.com/you/your-app', 'aria-label': 'GitHub repository link', required: true })),
+    h('label', { class: 'field' }, h('span', {}, 'Repository link'), repoField()),
     h('label', { class: 'field' }, h('span', {}, 'Branch ', h('span', { class: 'hint' }, '(optional, default branch if empty)')), h('input', { class: 'in', name: 'ref', type: 'text', placeholder: 'main', 'aria-label': 'Branch (optional)' })),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, icon('github'), 'Import'),
       C.me && !signedIn ? h('span', { class: 'small' }, 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
 
     const upload = (f) => {
       if (!f) return;
-      if (!/\.zip$/i.test(f.name)) return toast('Choose a .zip file');
+      if (!/\.zip$/i.test(f.name)) return toast('Choose a .zip file', { bad: true });
       C.zipName = f.name;
       repaint();
       busy(null, async () => {
         toast('Uploading and scanning…');
+        const before = new Set(state.apps.map((a) => a.slug));
         const body = await importZip(f);
         if (!body) return;
         C.zipName = '';
         await refresh(true);
-        toast(`Imported ${body.name}`);
+        toast(importedSaid(body, before));
         go('app', body.slug);
       });
     };
@@ -314,7 +330,7 @@
       h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('rocket')), h('span', {}, 'Liftoff Cloud')),
       h('ol', { class: 'ob-steps', 'aria-label': `Setup, step ${at + 1} of ${OB_STEPS.length}` }, OB_STEPS.map((label, i) => h('li', {
         key: label, class: i < at ? 'done' : i === at ? 'on' : '', 'aria-current': i === at ? 'step' : false,
-      }, h('span', { class: 'n' }, i < at ? icon('check') : String(i + 1)), h('span', { class: 't' }, label)))),
+      }, h('span', { class: 'n', 'aria-hidden': 'true' }, i < at ? icon('check') : String(i + 1)), h('span', { class: 't' }, label, i < at ? h('span', { class: 'sr' }, ', done') : null)))),
       h('div', { class: 'ob-end' },
         Board.themeButton(),
         h('button', { class: 'btn quiet', type: 'button', title: 'Close the tour. You can start it again from Account settings.', onclick: () => obDone(C.ob.slug) }, 'Finish later')));
@@ -376,9 +392,9 @@
     } },
     title ? h('div', { class: 'ob-or small' }, title) : null,
     h('div', { class: 'ob-link-row' },
-      h('input', { class: 'in', name: 'url', type: 'url', placeholder: 'https://github.com/you/your-app', 'aria-label': 'GitHub repository link', required: true }),
+      repoField(),
       h('input', { class: 'in ref', name: 'ref', type: 'text', placeholder: 'Branch (optional)', 'aria-label': 'Branch (optional)' }),
-      h('button', { class: 'btn primary', type: 'submit' }, 'Import')));
+      h('button', { class: 'btn primary', type: 'submit', 'aria-label': 'Import this repository' }, 'Import')));
   }
 
   function obRepos() {
@@ -405,7 +421,7 @@
           h('div', { class: 'grow' },
             h('div', { class: 'name' }, h('span', { class: 'own' }, `${r.owner}/`), h('b', {}, r.repo), r.private ? h('span', { class: 'pill sm' }, 'Private') : null),
             h('div', { class: 'small' }, [r.pushedAt ? `Updated ${ago(r.pushedAt)}` : null, r.description].filter(Boolean).join(' · '))),
-          h('button', { class: 'btn', type: 'button', onclick: () => obImport(r.repo, () => importRepo(r.url)) }, 'Import')))
+          h('button', { class: 'btn', type: 'button', 'aria-label': `Import ${r.fullName}`, onclick: () => obImport(r.repo, () => importRepo(r.url)) }, 'Import')))
         : h('div', { class: 'empty-row' }, q ? `No repository matches “${ob.q.trim()}”.` : 'No repositories on your GitHub account yet.')),
       hits.length > shown.length ? h('div', { class: 'repo-more small' }, `Showing ${shown.length} of ${hits.length}. Search to find the rest.`) : null,
       h('div', { class: 'ob-link-wrap' }, obLinkForm('Or paste a link to any public repository')));
@@ -414,7 +430,7 @@
   function obZip() {
     const pick = (f) => {
       if (!f) return;
-      if (!/\.zip$/i.test(f.name)) return toast('Choose a .zip file');
+      if (!/\.zip$/i.test(f.name)) return toast('Choose a .zip file', { bad: true });
       obImport(f.name.replace(/\.zip$/i, ''), () => importZip(f));
     };
     return h('section', { class: 'card ob-panel', key: 'zip' }, h('div', { class: 'card-pad' },
@@ -459,7 +475,7 @@
         failing.length
           ? h('ul', { class: 'ob-found' }, failing.slice(0, 3).map((f) => {
             const item = app.checklist.find((c) => c.id === f.id);
-            return h('li', { key: f.id }, icon('x'), h('div', {}, h('b', {}, item ? item.title : f.id), f.detail ? h('div', { class: 'small' }, f.detail) : null));
+            return h('li', { key: f.id }, icon('x'), h('div', {}, h('b', {}, problemTitle(item, f.id)), f.detail ? h('div', { class: 'small' }, f.detail) : null));
           }), failing.length > 3 ? h('li', { class: 'more small', key: 'more' }, `and ${failing.length - 3} more`) : null)
           : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing in the code needs fixing first.'),
         // What the app does: the steps, to-dos and checks above follow it.
@@ -502,7 +518,7 @@
         h('div', { class: 'card-head' }, h('h2', {}, 'Services for this app'), h('span', { class: 'count' }, `${done}/${list.length}`), h('span', { class: 'end sub' }, 'All optional for now')),
         h('div', { class: 'card-body rows' }, list.length ? list.map((a) => h('div', { class: 'line', key: a.id },
           Board.serviceTile(a),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, a.label), h('div', { class: 'small' }, a.connected ? `Connected ${a.connectedAt ? ago(a.connectedAt) : ''}`.trim() : a.note)),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, a.label), h('div', { class: 'small' }, a.connected && !a.via ? `Connected ${a.connectedAt ? ago(a.connectedAt) : ''}`.trim() : a.note)),
           accountAction(a))) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'This app doesn’t need any service keys.'))),
       h('p', { class: 'ob-note small' }, icon('clock'), `No keys handy? Skip this. ${ai()} asks for one when a step needs it, and they all live under Accounts.`),
       h('p', { class: 'ob-note small' }, icon('plus'), `Using something that isn’t listed? `, h('button', { class: 'link', type: 'button', onclick: () => customDialog() }, 'Add your own service'), ` and ${ai()} follows its docs.`),
@@ -732,16 +748,22 @@
 
   function accountAction(a) {
     if (a.custom) return customAction(a);
+    // GitHub through your sign-in: nothing to disconnect here, but a token can take its place.
+    if (a.via === 'signin') {
+      return h('span', { class: 'row' },
+        h('span', { class: 'pill good' }, icon('check'), 'Connected'),
+        h('button', { class: 'btn quiet', title: 'Use a GitHub token instead of your sign-in', 'aria-label': `Use a ${a.label} token instead`, onclick: () => keyDialog(a) }, 'Use a token'));
+    }
     if (a.connected) {
       return h('span', { class: 'row' },
         h('span', { class: 'pill good' }, icon('check'), 'Connected'),
-        h('button', { class: 'btn quiet', title: `Disconnect ${a.label}`, onclick: (e) => busy(e.currentTarget, async () => {
+        h('button', { class: 'btn quiet', title: `Disconnect ${a.label}`, 'aria-label': `Disconnect ${a.label}`, onclick: (e) => busy(e.currentTarget, async () => {
           if (!confirm(`Disconnect ${a.label}? Its key is deleted from Liftoff Cloud.`)) return;
           await api(`/api/accounts/${a.id}`, { method: 'DELETE' });
           await refresh(true);
         }) }, 'Disconnect'));
     }
-    return h('button', { class: 'btn', onclick: () => keyDialog(a) }, icon('key'), 'Connect');
+    return h('button', { class: 'btn', 'aria-label': `Connect ${a.label}`, onclick: () => keyDialog(a) }, icon('key'), 'Connect');
   }
 
   // ---------- account settings ----------
@@ -761,7 +783,7 @@
       if (C.me) Object.assign(C.me, { prefs: r.prefs, tiers: r.tiers });
       if (done) toast(done);
     } catch (e) {
-      toast(e.message);
+      toast(e.message, { bad: true });
     }
     repaint();
   }
@@ -784,7 +806,7 @@
           themePreview(t.id),
           h('span', { class: 'cap' }, icon(t.icon), h('span', {}, t.label), h('span', { class: 'tick', 'aria-hidden': 'true' }))))),
         h('p', { class: 'small tip' }, now === 'system'
-          ? 'Follows your phone or computer: light by day, dark if your device is set to dark.'
+          ? 'Follows your phone or computer: light when it’s set to light, dark when it’s set to dark.'
           : 'The sun and moon button at the top of each page switches it too.')));
   }
 
@@ -819,7 +841,7 @@
         h('dl', { class: 'kv' },
           h('div', {}, h('dt', {}, 'Budget per run'), h('dd', {}, tok(me.limits.runBudgetTokens))),
           h('div', {}, h('dt', {}, 'Runs at once'), h('dd', {}, `Up to ${me.limits.maxRuns}`)),
-          h('div', {}, h('dt', {}, 'Cloud runs on this server'), h('dd', {}, me.claude.ok ? h('span', { class: 'pill good sm' }, 'Ready') : h('span', { class: 'small', title: me.claude.why }, 'Not set up yet')))),
+          h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.claude.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.claude.why }, 'Not available yet')))),
         h('p', { class: 'small powered' }, `${ai()} is Liftoff’s launch assistant. It runs on Claude, an AI model made by Anthropic.`)));
   }
 
@@ -833,7 +855,7 @@
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('github')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'GitHub'),
-            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'Liftoff can import your repos, private ones too, and open pull requests.' : 'Liftoff can read your public repos.'}`
+            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.' : 'Liftoff can read your public repos.'}`
               : gh.token ? 'Using the GitHub token you added under Accounts.' : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.')),
           gh.signedIn ? h('a', { class: 'btn quiet', href: 'https://github.com/settings/applications', target: '_blank', rel: 'noopener', title: 'See or take back the access you gave Liftoff Cloud' }, 'Manage on GitHub', icon('external'))
             : h('span', { class: 'pill sm' + (gh.token ? ' good' : '') }, gh.token ? 'Token' : 'Not connected')),
@@ -908,6 +930,76 @@
           h('p', { class: 'small tip' }, 'In Slack: add the Incoming Webhooks app and pick a channel. In Discord: channel settings, Integrations, New Webhook. Paste the address here; Liftoff sends a first message to check it.'))));
   }
 
+  // Two apps with one name: where each came from (the sidebar and Purchases).
+  function appSource(a) {
+    const src = a.cloud?.source;
+    if (src?.type === 'github') return src.fullName;
+    return src?.importedAt ? `zip, ${new Date(src.importedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : 'zip';
+  }
+  const appLabel = (slug, name) => {
+    const a = appOf(slug);
+    return a && state.apps.some((o) => o.slug !== slug && o.name === a.name) ? `${name} (${appSource(a)})` : name;
+  };
+
+  // What you've bought from Liftoff (lib/billing.mjs purchases): each Launch
+  // Pass and Pro plan, with Stripe's receipt. Fetched when settings open.
+  const moneyOf = (amount, cur = 'usd') => (amount == null ? '' : new Intl.NumberFormat(undefined, { style: 'currency', currency: String(cur).toUpperCase() }).format(amount / 100));
+  function purchasesCard() {
+    const fresh = C.buysAt && Date.now() - C.buysAt < 60_000;
+    if (!fresh && !C.buysLoading) {
+      C.buysLoading = true;
+      api('/api/me/purchases').then((r) => { C.buys = r; }).catch(() => { C.buys = C.buys || null; })
+        .finally(() => { C.buysLoading = false; C.buysAt = Date.now(); repaint(); });
+    }
+    const b = C.buys;
+    if (!b?.enabled) return null;
+    // The tab opens on the click itself, so a pop-up blocker lets it through,
+    // and goes to Stripe's receipt once the server has found it.
+    const receipt = (x) => (e) => {
+      if (C.busy) return;
+      const tab = window.open('about:blank', '_blank');
+      busy(e.currentTarget, async () => {
+        try {
+          const { url } = await post('/api/me/purchases/receipt', { payment: x.payment });
+          if (!tab) return void (location.href = url);
+          tab.opener = null;
+          tab.location.href = url;
+        } catch (err) {
+          tab?.close();
+          throw err;
+        }
+      });
+    };
+    const billing = (e) => busy(e.currentTarget, async () => {
+      const { url } = await post(`/api/apps/${b.billingSlug}/pro/billing`);
+      location.href = url;
+    });
+    const line = (x) => {
+      if (x.kind === 'pro') {
+        const when = !x.on ? `ended${x.endsAt ? ` ${shortDay(x.endsAt)}` : ''}` : x.endsAt ? `ends ${shortDay(x.endsAt)}` : x.chargesFrom ? `first payment ${shortDay(x.chargesFrom)}` : x.renewsAt ? `renews ${shortDay(x.renewsAt)}` : 'monthly';
+        return h('div', { class: 'line', key: `pro-${x.slug}` },
+          h('span', { class: 'tile' }, icon('activity')),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, `Pro for ${appLabel(x.slug, x.app)}`), h('div', { class: 'small' }, [`${usd0(x.usd)} a month`, when, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
+          h('span', { class: `pill sm${x.on ? ' good' : ''}` }, x.on ? 'On' : 'Ended'));
+      }
+      const back = x.back ? (x.back.why === 'dispute' ? (x.back.open ? 'Disputed' : 'Taken back') : 'Refunded') : null;
+      return h('div', { class: 'line', key: `pass-${x.payment || x.at}` },
+        h('span', { class: 'tile' }, icon('rocket')),
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, `Launch Pass for ${appLabel(x.slug, x.app)}`),
+          h('div', { class: 'small' }, [longDate(x.at), moneyOf(x.amount, x.currency), `${tok(x.tokens)} for runs`, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
+        back ? h('span', { class: 'pill sm warn' }, back) : null,
+        x.receipt ? h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Receipt for the Launch Pass for ${appLabel(x.slug, x.app)}`, onclick: receipt(x) }, 'Receipt', icon('external')) : null);
+    };
+    return h('section', { class: 'card narrow buys', key: 'purchases' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Purchases'), b.items.length ? h('span', { class: 'count' }, b.items.length) : null),
+      h('div', { class: 'card-body' },
+        b.items.length ? h('div', { class: 'rows' }, b.items.map(line))
+          : h('div', { class: 'empty-row' }, 'Nothing bought yet. A Launch Pass is paid once per app, and nothing renews unless you add Pro.'),
+        h('div', { class: 'row buys-foot' },
+          h('span', { class: 'small grow' }, `Runs only ever use the tokens on an app’s pass: adding tokens to a paused run never charges your card. Stripe emails a receipt for each payment too.`),
+          b.billingSlug ? h('button', { class: 'btn', type: 'button', onclick: billing }, 'Billing', icon('external')) : null)));
+  }
+
   function sessionsCard() {
     return h('section', { class: 'card narrow' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Signing in')),
@@ -975,7 +1067,7 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
@@ -1181,7 +1273,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'Found in your code'), h('span', { class: 'count' }, scan.failing.length), h('span', { class: 'end sub' }, `Scanned ${ago(scan.at)}`)),
       h('div', { class: 'card-body' }, h('ul', { class: 'list-tight findings' }, scan.failing.map((f) => {
         const item = app.checklist.find((c) => c.id === f.id);
-        return h('li', {}, h('b', {}, item ? item.title : f.id), h('div', { class: 'small' }, f.detail));
+        return h('li', {}, h('b', {}, problemTitle(item, f.id)), h('div', { class: 'small' }, f.detail));
       }))));
   }
 
@@ -1199,8 +1291,13 @@
   // Tokens left on the app's pass (Infinity when payments are off or free).
   const tokensLeft = (app) => app.cloud?.pass?.pass?.tokens?.left ?? Infinity;
   const usedUp = (app) => !!app.cloud?.pass?.pass?.tokens?.usedUp;
+  // Going to Checkout from "Start a run" keeps the steps, mode and note you
+  // picked, and brings you back to them, paid or not.
   const buyPass = (slug) => (e) => busy(e.currentTarget, async () => {
     const { url } = await post(`/api/apps/${slug}/pass`);
+    if (state.view === 'run' && C.slug === slug && !C.run) {
+      try { sessionStorage.setItem('lc-draft', JSON.stringify({ slug, pick: C.pick, note: C.note, tier: C.tier, at: Date.now() })); } catch {}
+    }
     location.href = url;
   });
   const passHint = () => h('span', { class: 'small pass-hint' }, icon('rocket'), 'Part of the Launch Pass');
@@ -1242,7 +1339,7 @@
           now ? h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')), h('div', { class: 'small' }, 'Launch score: what Liftoff has proven so far, free from the scan and verify')) : null,
           problems.length ? [
             h('div', { class: 'k' }, 'Top problems found'),
-            h('ul', { class: 'report-missing' }, problems.map((c) => h('li', { key: c.id }, icon('x'), h('span', {}, c.title)))),
+            h('ul', { class: 'report-missing' }, problems.map((c) => h('li', { key: c.id }, icon('x'), h('span', {}, problemTitle(c, c.id))))),
           ] : null),
         h('div', { class: 'pass-buy' },
           h('div', { class: 'k' }, 'The pass adds'),
@@ -1348,7 +1445,7 @@
         h('p', { class: 'small report-what' }, 'A dated page anyone with the link can open: every check, the evidence and a score. It says “Launch certified” only when every required check ran on Liftoff’s server and passed.'),
         h('div', { class: 'report-score' },
           h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')),
-          h('div', { class: 'small' }, [`${c.proven} proven by Liftoff`, c.reported ? `${c.reported} marked done by hand` : null, c.failed ? `${c.failed} failing` : null, `${c.unproven + c.open} to go`].filter(Boolean).join(' · '))),
+          h('div', { class: 'small' }, [`${c.proven} proven by Liftoff`, c.reported - (c.auto || 0) ? `${c.reported - (c.auto || 0)} marked done by you or ${ai()}` : null, c.auto ? `${c.auto} found in the code` : null, c.failed ? `${c.failed} failing` : null, `${c.unproven + c.open} to go`].filter(Boolean).join(' · '))),
         !now.certified && missing.length ? h('ul', { class: 'report-missing' },
           missing.map((m) => h('li', { key: m }, icon('circle'), h('span', {}, m))),
           now.missing.length > missing.length ? h('li', { key: 'more', class: 'more' }, h('span', {}, `and ${now.missing.length - missing.length} more`)) : null) : null,
@@ -1709,6 +1806,8 @@
 
   // ----- the thread -----
 
+  // What a tool does, for "Pilot asks before …".
+  const TOOL_DOING = { bash: 'running a command', write: 'writing a file', edit: 'changing a file', web_fetch: 'opening a web page', web_search: 'searching the web', liftoff_call: 'calling one of your services' };
   const TOOL_ICON = { bash: 'terminal', read: 'file', write: 'pencil', edit: 'pencil', glob: 'search', grep: 'search', web_fetch: 'globe', web_search: 'globe', open_pull_request: 'pr', github_set_secret: 'key' };
   const toolIcon = (e) => TOOL_ICON[e.tool] || (e.kind === 'liftoff' ? 'rocket' : 'terminal');
 
@@ -1738,13 +1837,23 @@
     return s.charAt(0).toUpperCase() + s.slice(1);
   }
 
+  // A Liftoff update in words: step ids become their names.
+  const STEP_NOW = { done: 'done', running: 'started', blocked: 'blocked', skipped: 'skipped', todo: 'back to not started' };
+  function liftText(e) {
+    const m = e.tool === 'liftoff_step' && String(e.text).match(/^(\S+) → (\w+)(?::\s*([\s\S]*))?$/);
+    if (!m) return e.text || e.tool;
+    const app = appOf(C.slug);
+    const name = app?.steps.find((s) => s.id === m[1])?.label || app?.leftOut?.find((s) => s.id === m[1])?.label || m[1];
+    return `${name}: ${STEP_NOW[m[2]] || m[2]}${m[3] ? ` (${m[3]})` : ''}`;
+  }
+
   function actText(e) {
     if (e.tool === 'bash') return h('code', { class: 'cmd-inline' }, e.text);
     if (['read', 'write', 'edit', 'glob', 'grep'].includes(e.tool)) {
       const [verb, ...rest] = String(e.text).split(' ');
       return [h('span', {}, { read: 'Read', write: 'Wrote', edit: 'Edited', glob: 'Searched', grep: 'Searched for' }[verb] || verb, ' '), h('code', { class: 'cmd-inline' }, rest.join(' '))];
     }
-    return e.text || e.tool;
+    return liftText(e);
   }
 
   function actRow(run, e, working) {
@@ -1766,7 +1875,7 @@
         h('span', { class: 'acts-i' }, working ? icon('spinner') : icon(failed ? 'x' : 'checkCircle')),
         h('span', { class: 'acts-title' },
           h('span', { class: 'acts-sum' }, summarize(g.items)),
-          h('span', { class: 'acts-last' }, last.text || last.tool)),
+          h('span', { class: 'acts-last' }, liftText(last))),
         h('span', { class: 'count' }, g.items.length),
         icon('chevronDown', 'chev')),
       h('ol', { class: 'acts-list' }, g.items.map((e, i) => actRow(run, e, working && i === g.items.length - 1 && !e.out))));
@@ -1806,7 +1915,7 @@
     }
     return h('div', { class: 'ask-card approve', key },
       h('div', { class: 'ask-top' },
-        h('span', { class: 'ask-badge' }, icon(p.kind === 'secret' ? 'key' : 'shield'), p.kind === 'secret' ? 'Copy a key to GitHub' : `${ai()} asks before using ${p.tool}`),
+        h('span', { class: 'ask-badge' }, icon(p.kind === 'secret' ? 'key' : 'shield'), p.kind === 'secret' ? 'Copy a key to GitHub' : `${ai()} asks before ${TOOL_DOING[p.tool] || `using ${p.tool}`}`),
         h('time', {}, ago(p.at))),
       h('div', { class: 'ask-q' }, p.text),
       p.detail && p.kind === 'approval' ? h('pre', { class: 'cmd' }, p.detail) : null,
@@ -1814,6 +1923,15 @@
         h('button', { class: 'btn good', type: 'button', onclick: (e) => decide(run, p, true, e) }, icon('check'), 'Allow'),
         h('button', { class: 'btn', type: 'button', onclick: (e) => decide(run, p, false, e) }, 'Decline'),
         h('input', { class: 'in grow', name: 'reason', type: 'text', placeholder: `Why not? (optional, shown to ${ai()})`, 'aria-label': 'Reason' })));
+  }
+
+  // Where more tokens for a paused run come from: the app's Launch Pass,
+  // never a card. Said in full so nobody thinks the button charges them.
+  function budgetFrom(app) {
+    const left = tokensLeft(app);
+    if (left === Infinity) return ' Adding more doesn’t charge anything.';
+    if (usedUp(app)) return ' The tokens on this app’s Launch Pass are used up, so it can’t go on. Another pass adds more.';
+    return ` More comes out of the ${tok(left)} left on this app’s Launch Pass. Nothing is charged to your card.`;
   }
 
   // Turn the run's events into thread rows: { side, key, node }.
@@ -1889,8 +2007,8 @@
     if (run.status === 'budget') {
       rows.push({ side: 'claude', key: 'budget', card: true, node: h('div', { class: 'ask-card' },
         h('div', { class: 'ask-top' }, h('span', { class: 'ask-badge' }, icon('flag'), 'Paused at budget')),
-        h('div', { class: 'ask-q' }, `This run used its budget of ${tok(run.budgetTokens)} and paused.`),
-        h('div', { class: 'ask-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/budget`, { addTokens: topUp() }); render(); }) }, `Add ${tok(topUp())} and continue`))) });
+        h('div', { class: 'ask-q' }, `This run used its budget of ${tok(run.budgetTokens)} and paused.`, budgetFrom(app)),
+        h('div', { class: 'ask-actions' }, h('button', { class: 'btn primary', type: 'button', disabled: usedUp(app), onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/budget`, { addTokens: topUp() }); render(); }) }, `Add ${tok(Math.min(topUp(), tokensLeft(app)))} and continue`))) });
     }
     // Tool work still going on: the newest group shows a spinner.
     const tail = rows[rows.length - 1];
@@ -2122,6 +2240,9 @@
       run: { get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
     navExtra: () => h('button', { class: 'nav' + (state.view === 'add' ? ' on' : ''), onclick: () => go('add') }, icon('plus'), h('span', {}, 'Add an app')),
+    // On phones the sidebar is a strip, so your picture (Account settings) is up here.
+    topbarEnd: () => (C.me ? h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user)) : null),
+    appSource,
     sideFoot: () => C.me ? h('div', { class: 'side-foot' },
       h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
         meAvatar(C.me.user),
@@ -2202,6 +2323,23 @@
       }
     },
   });
+
+  // Back from Stripe Checkout (paid or not) to the run you were setting up:
+  // the steps, mode and note you picked are still there.
+  try {
+    const draft = JSON.parse(sessionStorage.getItem('lc-draft') || 'null');
+    sessionStorage.removeItem('lc-draft');
+    const fresh = draft && Date.now() - draft.at < 2 * 3600_000 && /^[a-z0-9-]+$/.test(draft.slug || '');
+    if (fresh && (location.hash === `#${draft.slug}` || new URLSearchParams(location.search).get('pass'))) {
+      setTimeout(() => openRun(draft.slug).then(() => {
+        if (C.run || C.slug !== draft.slug) return;
+        C.pick = draft.pick && typeof draft.pick === 'object' ? draft.pick : {};
+        C.note = String(draft.note || '').slice(0, 1000);
+        C.tier = draft.tier || null;
+        render();
+      }), 0);
+    }
+  } catch {}
 
   // Back from Stripe Checkout.
   const back = new URLSearchParams(location.search).get('pass');

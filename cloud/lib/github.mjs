@@ -16,6 +16,15 @@ export function parseRepoUrl(input) {
   return { owner, repo, ref: ref ? decodeURIComponent(ref).replace(/\/+$/, '') : null };
 }
 
+// GitHub answers 404 for a repo that's missing and for one this token can't
+// see, so say what to check: with a token, the link and access; without one,
+// how to give Liftoff access.
+function notFound(token, what = 'that repository') {
+  return token
+    ? `GitHub couldn't find ${what}. Check the link and branch. If it's private, make sure your GitHub account can open it. For an organization's repository, an owner there may need to approve Liftoff Cloud under Settings, Third-party access.`
+    : `GitHub couldn't find ${what}. If it's private, sign in with GitHub, or add a GitHub token under Accounts.`;
+}
+
 export class GitHub {
   constructor(config, fetchImpl = globalThis.fetch) {
     this.cfg = config.github;
@@ -68,7 +77,7 @@ export class GitHub {
     if (!res.ok) {
       const msg = data?.message || `GitHub answered ${res.status}`;
       const status = res.status === 404 ? 404 : res.status === 401 || res.status === 403 ? 403 : 502;
-      throw new HttpError(status, res.status === 404 ? `GitHub couldn't find that (${msg}). For a private repo, sign in with GitHub or connect a GitHub token.` : msg);
+      throw new HttpError(status, res.status === 404 ? notFound(token) : msg);
     }
     return data;
   }
@@ -99,7 +108,7 @@ export class GitHub {
   async downloadTarball(token, owner, repo, ref, maxBytes) {
     const res = await this.api(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tarball/${encodeURIComponent(ref)}`, { raw: true, timeout: 120000 });
     if (!res.ok) {
-      if (res.status === 404) throw new HttpError(404, `GitHub couldn't find ${owner}/${repo}@${ref}. For a private repo, sign in with GitHub or connect a GitHub token.`);
+      if (res.status === 404) throw new HttpError(404, notFound(token, `${owner}/${repo} at ${ref}`));
       throw new HttpError(502, `GitHub answered ${res.status} when downloading the code`);
     }
     const declared = Number(res.headers.get('content-length') || 0);

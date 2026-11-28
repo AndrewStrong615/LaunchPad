@@ -95,7 +95,7 @@ export function createApp(ctx) {
     return {
       ...s,
       root: src.type === 'github' ? `github.com/${src.fullName}@${src.ref}` : src.filename || 'uploaded code',
-      nextAction: nextAction(s),
+      nextAction: nextAction(s, s.pulse, { web: true, assistant: config.assistant }),
       costs: costReport(s),
       cloud: {
         source: { type: src.type, fullName: src.fullName, url: src.url, ref: src.ref, private: src.private, filename: src.filename, importedAt: src.importedAt, commit: src.commit },
@@ -259,6 +259,15 @@ export function createApp(ctx) {
       if (parts.length === 2 && M === 'POST') return ok(await ctx.alerts.set(uid, (await readJson(req)).url));
       if (parts.length === 2 && M === 'DELETE') return ok(ctx.alerts.remove(uid));
       if (parts[2] === 'test' && parts.length === 3 && M === 'POST') return ok(await ctx.alerts.test(uid));
+    }
+
+    // ----- What the person bought (lib/billing.mjs), and Stripe's receipts -----
+    if (parts[0] === 'me' && parts[1] === 'purchases') {
+      if (parts.length === 2 && M === 'GET') return ok(ctx.billing.purchases(uid));
+      if (parts[2] === 'receipt' && parts.length === 3 && M === 'POST') {
+        limit(`receipt:${uid}`, 30, 3600000);
+        return ok(await ctx.billing.receipt(uid, String((await readJson(req)).payment || '')));
+      }
     }
 
     // ----- The key-use log (lib/keylog.mjs): every use of the person's keys -----
@@ -486,7 +495,8 @@ export function createApp(ctx) {
           const body = await readJson(req);
           const title = String(body.title || '').trim();
           if (!title) throw new HttpError(400, 'Title required');
-          return save((s) => addTask(s, title.slice(0, 200), { blocksRelease: !!body.blocksRelease }));
+          if (title.length > 500) throw new HttpError(400, 'Keep a task under 500 characters.');
+          return save((s) => addTask(s, title, { blocksRelease: !!body.blocksRelease }));
         }
         if (M === 'POST' && rest[1]) {
           const body = await readJson(req);
@@ -565,6 +575,7 @@ export function createApp(ctx) {
         const run = runs.must(uid, slug, id);
         if (rest.length === 2 && M === 'GET') {
           runs.ensureFollowing(run);
+          runs.costNow(run);
           return ok(pub(run, Number(url.searchParams.get('after') || 0)));
         }
         if (M === 'POST' && rest.length === 3) {
