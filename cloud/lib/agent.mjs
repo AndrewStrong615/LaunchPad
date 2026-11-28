@@ -226,7 +226,7 @@ export function environmentDefinition(extraHosts = []) {
 
 // The first message of a run: what to launch, where the code is, which keys exist.
 // learned: what the playbook holds for this run, in a few words (lib/playbook.mjs learnedLine).
-export function kickoff({ state, steps, mode, branch, envPlan, note, custom = [], fix = null, checkup = null, learned = '' }) {
+export function kickoff({ state, steps, mode, branch, envPlan, note, custom = [], fix = null, checkup = null, done = false, learned = '' }) {
   const list = steps.length ? steps.join(', ') : 'every step that is not done yet';
   const where =
     mode === 'github'
@@ -254,6 +254,10 @@ export function kickoff({ state, steps, mode, branch, envPlan, note, custom = []
     : [
         `Launch ${state.name} (${state.framework} · ${state.platforms.join(', ')}).`,
         `Steps to run: ${list}.`,
+        // Done for you (lib/done.mjs): the owner paid for the whole launch, with a guarantee.
+        ...(done
+          ? ['The owner bought Done for you: do every step, end to end, in this one run, and get every required check proven with liftoff_verify. Put all the work in one pull request, and ask the owner only for what you can\'t find or decide yourself: keys, payments, and settings only they can change.']
+          : []),
         where,
       ];
   lines.push(envPlan.vaulted.length ? `Keys in the sandbox (placeholders, swapped at each service's API host): ${envPlan.vaulted.map((v) => v.name).join(', ')}.` : 'No service keys are connected yet.');

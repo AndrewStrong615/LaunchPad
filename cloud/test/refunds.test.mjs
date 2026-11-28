@@ -323,7 +323,7 @@ test('if Stripe is down when a pass is refunded, the retried event finishes the 
   }
 });
 
-test("a pass refunded before it was granted isn't granted later", async () => {
+test("a pass refunded before it was granted isn't granted later, unless the refund fails", async () => {
   const { t, me, stripe, slug, app, back, hook } = await setup();
   try {
     await me.post(`/api/apps/${slug}/pass`);
@@ -335,6 +335,10 @@ test("a pass refunded before it was granted isn't granted later", async () => {
     await back(id);
     await hook('checkout.session.completed', stripe.sessions.get(id));
     assert.equal((await app()).cloud.pass.unlocked, false);
+    // The refund didn't go through after all: the pass is granted now.
+    Object.assign(stripe.charges.get(ch), { refunded: false, amount_refunded: 0 });
+    await hook('charge.refund.updated', { object: 'refund', charge: ch });
+    assert.equal((await app()).cloud.pass.unlocked, true);
   } finally {
     await t.stop();
   }
