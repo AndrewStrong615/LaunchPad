@@ -1176,6 +1176,28 @@
     return recCard('Playbook', pb.total, body, pb.total ? `${pb.waiting} waiting · ${pb.shared} shared · ${pb.worked} worked` : null);
   }
 
+  // ---------- launch results per stack (lib/outcomes.mjs) ----------
+
+  function resultsCard(res) {
+    if (!res) return null;
+    const hours = (h) => (h === null || h === undefined ? '–' : h < 1 ? 'under an hour' : h < 48 ? `${Math.round(h)} h` : `${Math.round((h / 24) * 10) / 10} days`);
+    const share = (n, of) => (of ? `${n} of ${of} (${Math.round((100 * n) / of)}%)` : '–');
+    const rows = res.stacks.length > 1 ? [...res.stacks, { ...res.all, label: 'Every stack', published: res.all.published }] : res.stacks;
+    const note = h('p', { class: 'small' }, `What /results publishes: per web stack, launches certified within ${res.windowDays} days of their first run and after one run, and the median time to certified. A stack goes public once ${res.min} launches count (LIFTOFF_RESULTS_MIN_APPS). Admins’ and free logins’ apps are left out${res.staffApps ? ` (${Board.plural(res.staffApps, 'app')} here)` : ''}, and so are apps certified before their first run.`);
+    const body = rows.length
+      ? [note, recTable('Launch results by stack', [
+        { label: 'Stack', cell: (x) => h('b', {}, x.label) },
+        { label: 'Launches', num: true, cell: (x) => x.launches },
+        { label: 'Still in their 30 days', num: true, cell: (x) => x.waiting || '–' },
+        { label: 'Certified', num: true, cell: (x) => share(x.certified, x.launches) },
+        { label: 'After one run', num: true, cell: (x) => share(x.afterOneRun, x.launches) },
+        { label: 'Median time', num: true, cell: (x) => hours(x.medianHours) },
+        { label: 'Public', cell: (x) => h('span', { class: 'pill sm' + (x.published ? ' good' : '') }, x.published ? 'Published' : `Needs ${res.min - x.launches} more`) },
+      ], rows), h('div', { class: 'row' }, h('a', { class: 'btn sm', href: '/results', target: '_blank', rel: 'noopener' }, 'Open the public page', icon('arrow')))]
+      : [note, h('p', { class: 'small' }, 'No launches yet. An app counts from its first cloud run.')];
+    return recCard('Launch results', null, body, 'Public at /results');
+  }
+
   function recordsView() {
     const r = C.records;
     const head = h('div', { class: 'page-head' },
@@ -1240,7 +1262,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, resultsCard(r.results), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // ---------- one app ----------
@@ -1310,6 +1332,14 @@
       : g.why === 'dispute' ? `This app’s Launch Pass was taken back on ${shortDay(g.at)}, after a payment dispute. Runs, the purchase test and new reports are locked, and the badge doesn’t say certified. You can get the pass again.`
         : `This app’s Launch Pass was refunded on ${shortDay(g.at)}. Runs, the purchase test and new reports are locked again, and the badge doesn’t say certified. You can get the pass again: tokens used before the refund still count.`));
 
+  // How apps like this one did (lib/outcomes.mjs), once Liftoff publishes their stack.
+  function resultsLine(r) {
+    if (!r) return null;
+    return h('p', { class: 'small pass-results' }, icon('check'),
+      h('span', {}, `Apps like yours (${r.label}): ${r.certified} of ${r.launches} launch certified within 30 days, ${r.afterOneRun} after one run. Median ${r.median}. `,
+        h('a', { href: '/results', target: '_blank', rel: 'noopener' }, 'How we count')));
+  }
+
   function passCard(app) {
     const p = app.cloud?.pass;
     if (!p?.enabled || p.free) return null;
@@ -1347,6 +1377,7 @@
             p.includes.map((x) => h('li', { key: x }, icon('check'), h('span', {}, x))),
             h('li', { key: 'tokens' }, icon('check'), h('span', {}, passTokens(p.price)))),
           p.later ? h('p', { class: 'small pass-later' }, p.later) : null,
+          resultsLine(app.cloud?.results),
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(p.price.usd)}`)),
           agree(),

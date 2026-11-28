@@ -27,6 +27,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **Pro**: $29 a month per app for watching it once the Launch Pass days are over, as a Stripe subscription on the same account, which also keeps the "Launch certified" badge live for as long as every required check passes. Added during those days, nothing is charged until they end. Cancel, keep and the card are on the app's page (see [Pro](#pro)).
 - **Run records**: every cloud run leaves an anonymous record of the stack, how each step ended, the checklist before and after, the cost and the errors, so Liftoff can learn what works for which stack. Admins see success rates by stack, step, mode and model, and what a step really costs in dollars (see [Run records](#run-records)).
 - **Playbooks**: when Pilot gets past a problem, it leaves a short note on what went wrong and what fixed it. Liftoff marks a note as working only when its own checks see the fix hold. The app's next runs get its notes, and runs on apps with the same stack get the ones an admin shares, plus the checks and steps that often go wrong for that stack (see [Playbooks](#playbooks)).
+- **Launch results**: a public page, `/results`, with how many apps launched with Liftoff get certified within 30 days, how many after one run, and the median time it took, per stack, from real launches. A stack shows once it has enough of them, and the Launch Pass card shows the line for the app's own stack (see [Launch results](#launch-results)).
 - **Cloud runs with Pilot.** Pick steps (or all that are left), pick a mode, add a note, start. Pilot works in its own sandbox with a copy of the code and follows the plugin's skills. The run page shows what it's doing live; questions and approval requests appear as cards. GitHub apps get a branch and a draft pull request. Zips get a patch and an updated zip to download.
 
 ## What people see: Pilot, modes and tokens
@@ -178,6 +179,15 @@ Roadmap Phase 3 ("Learn"): every launch should make the next one more likely to 
 - **Reviewing.** The *Run records* page has a *Playbook* card: every note with its stack, what went wrong, why and the fix, whether it worked, and *Share* or *Hide* (then *Stop sharing* or *Show again*). Notes that worked and wait for a decision come first. Hiding takes a note out of every run, the app's own too. The choices are in `<data>/records/playbook.json` (`POST /api/records/lessons/<id>` with `state` new, shared or hidden, admins only).
 - `LIFTOFF_PLAYBOOK=0` stops giving playbooks to runs. Notes are still kept.
 
+## Launch results
+
+Roadmap Phase 3 ("Learn"): the success rates per stack, published. `lib/outcomes.mjs` keeps one small record per app that had a cloud run, `<data>/records/apps/<app key>.json`: when its first run started, how many runs it has had, when Liftoff first certified it and after how many runs, and its stack. Like run records, there's no person, app name or repo in it, and it stays when the app or account is deleted.
+
+- **Certified** is what the launch report says: every required check (the live site, HTTPS, legal pages, no keys in the code, plus the webhook and the purchase test when it sells, and row-level security with Supabase) proven by verify on this server in the last 30 days. Every verify goes through `verifyApp`, so an app certified by the Flight Board's *Verify*, the daily checks, a run or the purchase test counts, including after the owner merges Pilot's pull request and deploys.
+- **The numbers, per stack** (framework and platforms, as the scan saw them): launches, the share certified within 30 days of the first run, the share certified after one run, and the median time from the first run starting to certified.
+- **Fair counting.** An app counts once it's certified or has had its 30 days, so new apps don't skew the numbers. Runs by admins and free logins (`LIFTOFF_ADMIN_LOGINS`, `LIFTOFF_FREE_LOGINS`) are marked staff and left out, as are apps that were already certified when their first run started. Only web apps, since only they can be certified.
+- **Where they show.** `/results` is public, has no scripts and is cached for 5 minutes; a stack shows once `LIFTOFF_RESULTS_MIN_APPS` launches count (default 10), and *All web apps* once the total does. The Launch Pass card on an app's page adds the line for its stack when that stack is published ("Apps like yours: 35 of 42 launch certified within 30 days, 24 after one run"). The sign-in page links to `/results`. Admins see every stack on the *Run records* page, with how many launches each still needs to show, and the staff and already-certified counts.
+
 ## Run it locally
 
 ```
@@ -243,6 +253,7 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_DAILY_CHECK_HOURS` | Hours between runs of every check on a watched app (default 24). |
 | `LIFTOFF_ADMIN_LOGINS` | GitHub logins that can see the run records and share or hide playbook notes, comma-separated. If an admin renames their GitHub account, update this. |
 | `LIFTOFF_PLAYBOOK` | `0` stops runs getting what earlier runs learned ([Playbooks](#playbooks)). |
+| `LIFTOFF_RESULTS_MIN_APPS` | Launches a stack needs before `/results` shows it (default 10, [Launch results](#launch-results)). |
 
 ## The key-use log and safer keys
 
@@ -293,6 +304,7 @@ cloud/
     legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
     playbook.mjs      playbooks: Pilot's notes, checked against the records, and what a run gets
+    outcomes.mjs      launch results: each app's first run and certification, and /results
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes
     prs.mjs           pull request checks: secret keys and broken launch checks, as a GitHub commit status

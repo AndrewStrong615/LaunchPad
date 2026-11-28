@@ -191,6 +191,8 @@ export class RunManager {
     }
     this.live.set(run.id, run);
     this.ctx.records?.begin(run, state);
+    // The app's launch outcome: its first run, and how many it has had (lib/outcomes.mjs).
+    this.ctx.outcomes?.started(run, state);
     this.push(run, { kind: 'status', text: run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
     this.save(run);
     store.updateApp(uid, slug, (s) => {

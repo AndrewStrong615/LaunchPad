@@ -15,6 +15,7 @@ import { ProofRunner } from './lib/proof.mjs';
 import { Billing } from './lib/billing.mjs';
 import { Records } from './lib/records.mjs';
 import { Playbook } from './lib/playbook.mjs';
+import { Outcomes } from './lib/outcomes.mjs';
 import { Watcher } from './lib/watch.mjs';
 import { PullChecks } from './lib/prs.mjs';
 import { Digests } from './lib/digest.mjs';
@@ -46,6 +47,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   };
   ctx.records = new Records(ctx);
   ctx.playbook = new Playbook(ctx);
+  ctx.outcomes = new Outcomes(ctx);
   ctx.runs = new RunManager(ctx);
   ctx.proof = new ProofRunner(ctx, proof);
   ctx.billing = new Billing(ctx, fetch || globalThis.fetch);

@@ -199,6 +199,8 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     modes: accountModes(ctx.store, uid),
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
   const state = ctx.store.updateApp(uid, slug, (s) => applyVerify(s, results));
+  // The first time an app that had a run is certified (lib/outcomes.mjs).
+  ctx.outcomes?.checked(uid, slug, state);
   return { state, results };
 }
 
