@@ -147,8 +147,8 @@ export class ProofRunner {
     return out;
   }
 
-  async stripe(key, method, pathname) {
-    const res = await this.ctx.safeFetch(`https://api.stripe.com/v1/${pathname}`, { method, headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15000) });
+  async stripe(key, method, pathname, fetch = this.ctx.safeFetch) {
+    const res = await fetch(`https://api.stripe.com/v1/${pathname}`, { method, headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15000) });
     const out = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`Stripe answered ${res.status}${out.error?.message ? `: ${out.error.message}` : ''}`);
     return out;
@@ -156,13 +156,21 @@ export class ProofRunner {
 
   // Cancel the test subscription, as the Billing Portal would. The answer goes
   // to the browser: { cancelled, detail } or { error }.
-  async cancel(uid, sessionId) {
+  async cancel(uid, sessionId, slug = null) {
     const key = userEnv(this.ctx.store, uid, ['stripe']).STRIPE_SECRET_KEY;
     if (!isTestKey(key)) return { error: 'The connected Stripe key is no longer a test-mode key, so Liftoff stopped before cancelling.' };
     if (!/^cs_test_[A-Za-z0-9]{1,200}$/.test(sessionId || '')) return { error: 'The browser reported a checkout that is not in test mode.' };
+    // In the key-use log (lib/keylog.mjs), with whether it cancelled.
+    const keys = this.ctx.keylog?.trackValues(uid, [{ account: 'stripe', name: 'STRIPE_SECRET_KEY', value: key }]);
+    const out = await this.cancelWith(key, sessionId, keys?.fetch);
+    keys?.done({ use: 'cancel', app: slug, by: 'purchase test', detail: out.cancelled ? 'cancelled' : 'read' });
+    return out;
+  }
+
+  async cancelWith(key, sessionId, fetch) {
     let sess;
     try {
-      sess = await this.stripe(key, 'GET', `checkout/sessions/${sessionId}`);
+      sess = await this.stripe(key, 'GET', `checkout/sessions/${sessionId}`, fetch);
     } catch (e) {
       return { error: `Couldn't read the checkout from Stripe: ${e.message}` };
     }
@@ -171,7 +179,7 @@ export class ProofRunner {
     const sub = typeof sess.subscription === 'string' ? sess.subscription : sess.subscription?.id;
     if (!/^sub_[A-Za-z0-9]{1,200}$/.test(sub || '')) return { error: 'Stripe shows no subscription for this checkout' };
     try {
-      await this.stripe(key, 'DELETE', `subscriptions/${sub}`);
+      await this.stripe(key, 'DELETE', `subscriptions/${sub}`, fetch);
     } catch (e) {
       return { error: `Stripe wouldn't cancel ${short(sub)}: ${e.message}` };
     }
@@ -209,7 +217,7 @@ export class ProofRunner {
         rec.steps = (cur.steps || []).filter((s) => STEP_NAMES.has(s?.name)).slice(0, 10).map((s) => ({ name: s.name, ok: s.ok === true, detail: String(s.detail || '').slice(0, 400) }));
         if (cur.phase === 'waiting' && !answered) {
           answered = true;
-          const answer = await this.cancel(uid, cur.sessionId);
+          const answer = await this.cancel(uid, cur.sessionId, slug);
           await this.call('POST', `/jobs/${jobId}/continue`, answer);
         }
         if (cur.phase === 'done') break;
@@ -232,7 +240,7 @@ export class ProofRunner {
       let v = null;
       for (let i = 0; i < 4; i++) {
         if (i) await sleep(this.settleMs); // webhooks can take a moment to settle
-        const { results } = await verifyApp(this.ctx, uid, slug, ['pay-e2e'], { checkout: r.sessionId });
+        const { results } = await verifyApp(this.ctx, uid, slug, ['pay-e2e'], { checkout: r.sessionId, by: 'purchase test' });
         v = results.find((x) => x.id === 'pay-e2e') || null;
         if (!v || v.ok !== false) break;
       }

@@ -361,6 +361,8 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 
 .line { display: flex; align-items: center; gap: 12px; padding: 11px 0; min-height: 50px; }
 .line .grow { flex: 1; min-width: 0; }
+.line.has-more { flex-wrap: wrap; row-gap: 6px; }
+.line-more { flex-basis: 100%; padding-left: 44px; display: grid; gap: 4px; }
 .line .name { font-weight: 550; }
 /* Accounts: services grouped by what they're for, and a key's mode under its name. */
 .rows > .group-head { padding: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }

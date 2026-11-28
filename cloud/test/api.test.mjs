@@ -482,6 +482,24 @@ test('GitHub runs push a branch, open a pull request and copy keys to CI after a
   });
   r = await call('GET', '/api/apps/invoicely');
   assert.ok(r.body.tasks.some((x) => x.url === 'https://github.com/acme/shop/pull/7'));
+
+  // The key-use log has the run's clone and push with the GitHub sign-in, the
+  // pull request, and the secret: the Stripe key copied, and the token that saved it.
+  const used = (await call('GET', '/api/me/keylog')).body.entries.filter((e) => e.run === run.id);
+  assert.deepEqual(used.map((e) => [e.label, e.key, e.use, e.hosts.join(' ')]), [
+    ['Stripe', 'STRIPE_SECRET_KEY', 'github-secret', 'api.github.com'],
+    ['GitHub sign-in', 'OAuth token', 'github', 'api.github.com'],
+    ['GitHub sign-in', 'OAuth token', 'github', 'api.github.com'],
+    ['GitHub sign-in', 'OAuth token', 'repo', 'github.com'],
+    ['Vercel', 'VERCEL_TOKEN', 'run', 'api.vercel.com'],
+    ['Stripe', 'STRIPE_SECRET_KEY', 'run', 'api.stripe.com'],
+  ]);
+  assert.deepEqual(used.slice(1, 4).map((e) => e.said), [
+    'Saved the Actions secret STRIPE_SECRET_KEY on Invoicely, in Pilot’s run',
+    'Opened a draft pull request on Invoicely, in Pilot’s run',
+    'Let Pilot’s run clone acme/shop and push its branch',
+  ]);
+  assert.ok(!JSON.stringify(used).includes('gho_testtoken'));
 });
 
 test('runs pick up where they left off after a restart', async (t) => {

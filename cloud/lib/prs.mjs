@@ -156,8 +156,18 @@ export class PullChecks {
     const { ctx } = this;
     const state = ctx.store.loadApp(uid, slug);
     if (!state || !this.status(uid, state).checking) return null;
-    const { owner, repo } = this.repo(state);
     const token = githubToken(ctx.store, uid);
+    try {
+      return await this.pass(uid, slug, state, token);
+    } finally {
+      // Every 10 minutes: the key-use log keeps it to one line a day (lib/keylog.mjs).
+      if (token) ctx.keylog?.github(uid, { app: slug, detail: 'Checked pull requests' });
+    }
+  }
+
+  async pass(uid, slug, state, token) {
+    const { ctx } = this;
+    const { owner, repo } = this.repo(state);
     const at = new Date(this.now()).toISOString();
     let open;
     try {

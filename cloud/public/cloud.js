@@ -596,6 +596,7 @@
       big(f) ? h('textarea', { name: f, class: 'in', required: true, spellcheck: 'false', placeholder: a.hints?.[f] || '' })
         : h('input', { name: f, type: /ACCOUNT_ID|KEY_ID|ISSUER_ID/.test(f) ? 'text' : 'password', autocomplete: 'off', spellcheck: 'false', required: true, placeholder: a.hints?.[f] || '' }))),
     err,
+    a.safer ? h('p', { class: 'small safer' }, icon('shield'), h('span', {}, a.safer)) : null,
     a.url ? h('p', { class: 'small' }, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, `Get a key from ${a.label}`, ' ', icon('external'))) : null,
     h('div', { class: 'acts' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save')));
     dlg.append(form);
@@ -687,6 +688,35 @@
         await api(`/api/accounts/${a.id}`, { method: 'DELETE' });
         await refresh(true);
       }) }, 'Remove'));
+  }
+
+  // The key-use log (lib/keylog.mjs): every time Liftoff used one of your
+  // keys, what for and where it went. Fetched when the Accounts page shows,
+  // and again after half a minute.
+  function keyLogCard() {
+    const fresh = C.keylogAt && Date.now() - C.keylogAt < 30_000;
+    if (!fresh && !C.keylogLoading) {
+      C.keylogLoading = true;
+      api('/api/me/keylog').then((r) => { C.keylog = r; }).catch(() => { C.keylog = C.keylog || { entries: [], total: 0 }; })
+        .finally(() => { C.keylogLoading = false; C.keylogAt = Date.now(); repaint(); });
+    }
+    const list = C.keylog?.entries || [];
+    const shown = C.keylogAll ? list : list.slice(0, 12);
+    const byId = Object.fromEntries(state.accounts.map((a) => [a.id, a]));
+    return h('section', { class: 'card keylog', key: 'key-use' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Key use'), C.keylog?.total ? h('span', { class: 'count' }, C.keylog.total) : null,
+        h('span', { class: 'end sub' }, 'Last 90 days')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small own-intro' }, `Every time Liftoff used one of your keys: what for, and the only places it went. In ${ai()}’s runs the sandbox gets a placeholder, and the key itself is added only on the way to that service.`),
+        !C.keylog ? h('div', { class: 'empty-row' }, 'Loading…')
+          : !list.length ? h('div', { class: 'empty-row' }, 'Nothing yet. Each use shows here, starting with the check when you connect a key.')
+            : h('div', { class: 'rows' }, shown.map((e, i) => h('div', { class: 'line', key: `${e.at}-${e.account}-${e.key}-${i}` },
+              byId[e.account === 'github-signin' ? 'github' : e.account] ? Board.serviceTile(byId[e.account === 'github-signin' ? 'github' : e.account]) : h('span', { class: 'tile' }, icon('key')),
+              h('div', { class: 'grow' },
+                h('div', { class: 'name' }, e.label, h('code', { class: 'key-name' }, e.key)),
+                h('div', { class: 'small' }, e.said, e.count > 1 ? ` · ${e.count} times` : null, e.hosts?.length ? [' · ', h('span', { class: 'mono' }, e.hosts.join(', '))] : null)),
+              h('span', { class: 'small when', title: e.count > 1 ? `${new Date(e.first).toLocaleString()} to ${new Date(e.at).toLocaleString()}` : new Date(e.at).toLocaleString() }, ago(e.at))))),
+        list.length > shown.length ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { C.keylogAll = true; repaint(); } }, `Show all ${list.length}`) : null));
   }
 
   // The Accounts page's card for services Liftoff doesn't list.
@@ -2046,7 +2076,15 @@
     overviewIntro: (apps) => `${Board.plural(apps.length, 'app')} in Liftoff Cloud. Here is what needs you first.`,
     overviewActions: () => h('button', { class: 'btn primary', onclick: () => go('add') }, icon('plus'), 'Add an app'),
     accountAction,
-    accountsMore: customCard,
+    accountsMore: () => [customCard(), keyLogCard()],
+    // Under a connected account: whether its key is a limited one, and when
+    // Liftoff last used it (lib/keylog.mjs).
+    accountRowMore: (a) => [
+      a.limited === false ? h('div', { class: 'small acct-safer' }, h('span', { class: 'pill sm warn', title: a.safer || '' }, 'Full access'),
+        a.custom ? null : h('button', { class: 'linkish', type: 'button', onclick: () => keyDialog(a) }, `Swap it for ${a.saferKind}`))
+        : a.limited === true ? h('div', { class: 'small acct-safer' }, h('span', { class: 'pill sm good' }, 'Limited key')) : null,
+      a.lastUse ? h('div', { class: 'small acct-used' }, `Last used ${ago(a.lastUse.at)}: ${a.lastUse.said}`) : null,
+    ],
     accountsIntro: () => `Add a key once and all your apps can use it. Keys are encrypted on the server, and ${ai()}’s sandbox only sees placeholders that turn into the real key on the way to that service.`,
     // Checklist items the assistant ticked say so by its name.
     whoTicked: (by) => (by === 'claude' ? ai() : null),
