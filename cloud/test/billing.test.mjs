@@ -56,7 +56,7 @@ async function setup({ env = PAID.env, anthropic } = {}) {
 test('with billing off, nothing is locked', async () => {
   const { t, me, slug, pass } = await setup({ env: {} });
   try {
-    assert.deepEqual(await pass(), { enabled: false, unlocked: true });
+    assert.deepEqual(await pass(), { enabled: false, unlocked: true, off: { passUsd: 149, proUsd: 29, doneUsd: null } });
     assert.equal((await me.post(`/api/apps/${slug}/pass`)).status, 404);
     assert.equal((await me.post(`/api/apps/${slug}/report`)).status, 200);
   } finally {
@@ -102,7 +102,7 @@ test('the paid parts need a Launch Pass, and Checkout grants it', async () => {
     assert.equal(form['metadata[slug]'], slug);
     assert.equal(form['payment_intent_data[metadata][slug]'], slug);
     assert.equal(form.success_url, `${t.base}/billing/done?session_id={CHECKOUT_SESSION_ID}`);
-    assert.equal(form.cancel_url, `${t.base}/#${slug}`);
+    assert.equal(form.cancel_url, `${t.base}/#${slug}/plan`);
     assert.deepEqual([...stripe.auth], [`Bearer ${KEY}`]);
     const id = stripe.last().id;
 

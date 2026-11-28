@@ -6,7 +6,7 @@
 // Rendering builds fresh nodes with h() and then patches the live DOM to match
 // (see patch() below) instead of replacing it, so the few-second refresh keeps
 // hover, focus, scroll and running transitions, and only new things animate in.
-const state = { apps: [], accounts: [], view: 'overview', selected: null, open: {}, lastSync: null, offline: false, taskLen: {} };
+const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {} };
 const HOOKS = {};
 const hook = (name, ...args) => (typeof HOOKS[name] === 'function' ? HOOKS[name](...args) : undefined);
 const $ = (id) => document.getElementById(id);
@@ -580,7 +580,9 @@ function featureSwitches(app) {
 // for several things opens the switches instead.
 function openProfile(app) {
   state.open[`profile:${app.slug}`] = true;
-  render();
+  // It sits on the Launch tab, above the steps it decides.
+  if (state.tab !== 'launch') setTab('launch');
+  else render();
   document.querySelector('.does')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -656,116 +658,228 @@ const STEP_ICON = { done: 'checkCircle', skipped: 'minus', running: 'spinner', b
 const BY_WORD = { verified: 'verified', auto: 'found in code' };
 const STEP_WORD = { done: 'Done', skipped: 'Skipped', running: 'In progress', blocked: 'Blocked', todo: 'Not started' };
 
-function renderApp(app) {
-  const cats = [...new Set(app.checklist.map((c) => c.category))];
+// ---------- one app: the header, then a tab for each part of the launch ----------
+// The header (name, actions, readiness numbers and anything urgent) stays on
+// every tab. The tabs split the rest by what you came to do: launch it, check
+// it, keep it live, set it up. A host adds tabs and fills slots in them with
+// hooks (Liftoff Cloud adds Report and Plan).
+
+function heroCard(app) {
+  const p = pct(app);
+  return h('section', { class: 'card hero', key: 'hero', style: { '--c': colorFor(app.slug) } },
+    h('div', { class: 'id' }, avatar(app, true),
+      h('div', { style: { minWidth: 0 } },
+        h('h1', {}, app.name, appStatus(app)),
+        h('div', { class: 'meta' },
+          h('span', {}, icon('layers'), app.framework),
+          h('span', {}, icon(app.platforms.includes('web') && app.platforms.length === 1 ? 'globe' : 'phone'), app.platforms.map((x) => PLATFORM[x] || x).join(', ')),
+          hook('heroMeta', app) || h('span', { title: app.root, style: { maxWidth: '100%' } }, icon('folder'), h('span', { class: 'path' }, app.root))))),
+    h('div', { class: 'cta' },
+      hook('heroActions', app),
+      app.liveUrl ? h('a', { class: 'btn primary', href: app.liveUrl, target: '_blank', rel: 'noopener' }, 'Visit', icon('external')) : null),
+    h('div', { class: 'facts' },
+      h('div', { class: 'fact' }, h('div', { class: 'ring', style: { '--p': p } }, h('b', {}, `${p}%`)),
+        h('div', {}, h('div', { class: 'label' }, 'Release readiness'), h('div', { class: 'small' }, app.readyForRelease ? 'Ready for users' : `${doneCount(app)} of ${totalCount(app)} steps and checks done`))),
+      factLink(app, 'launch', 'Launch steps', h('div', { class: 'value' }, app.stepsDone, h('small', {}, ` / ${app.stepsTotal}`))),
+      factLink(app, 'checks', 'Readiness checks', h('div', { class: 'value' }, app.checksDone, h('small', {}, ` / ${app.checksTotal}`))),
+      factLink(app, 'launch', 'Blocking release', h('div', { class: 'value' + (app.blockingTasks ? ' bad' : '') }, app.blockingTasks))));
+}
+// A number in the header opens the tab it counts.
+function factLink(app, tab, label, value) {
+  return h('button', { class: 'fact fact-link', type: 'button', title: `Open ${tabLabel(app, tab)}`, onclick: () => setTab(tab) }, h('div', { class: 'label' }, label), value);
+}
+
+function stepsCard(app) {
+  return h('section', { class: 'card', key: 'steps' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Launch steps'), h('span', { class: 'count' }, `${app.stepsDone}/${app.stepsTotal}`),
+      h('span', { class: 'end' }, hook('stepsHeadEnd', app) || h('span', { class: 'sub' }, 'Claude works through these in order'))),
+    h('div', { class: 'roadmap' }, app.steps.map((s) => {
+      const st = s.status || 'todo';
+      return h('div', { class: 'step ' + st, key: s.id, title: s.note || STEP_WORD[st] },
+        h('div', { class: 'lbl' }, icon(STEP_ICON[st]), h('span', {}, s.label)),
+        h('div', { class: 'note' }, s.stale ? 'Stalled: run it again'
+          : st === 'todo' && s.waitingOn?.length ? `Waits on ${s.waitingOn.map((id) => app.steps.find((x) => x.id === id)?.label || id).join(', ')}`
+          : s.note || (s.provider ? `${STEP_WORD[st]} · ${s.provider}` : STEP_WORD[st])));
+    })),
+    leftOutSteps(app));
+}
+
+function needsYouCard(app) {
   // A long task isn't cut off without a word: the last 100 characters count down.
   const leftOf = (n) => (TASK_MAX - n <= 100 ? `${TASK_MAX - n} characters left` : '');
   const input = h('input', { type: 'text', name: 'title', placeholder: 'Add a task for yourself…', 'aria-label': 'New task', maxlength: String(TASK_MAX), 'aria-describedby': `task-left-${app.slug}`,
     oninput: (e) => { state.taskLen[app.slug] = e.currentTarget.value.length; const el = document.getElementById(`task-left-${app.slug}`); if (el) el.textContent = leftOf(e.currentTarget.value.length); } });
   const blocks = h('input', { type: 'checkbox', name: 'blocks' });
-  const p = pct(app);
+  return h('section', { class: 'card', key: 'needs' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, app.openTasks),
+      h('span', { class: 'end sub' }, 'Blockers on top')),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'rows' }, app.tasks.length ? app.tasks.map((t) => taskRow(app, t)) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.')),
+      h('form', { class: 'add', onsubmit: (e) => {
+        e.preventDefault();
+        const f = e.currentTarget.elements;
+        if (!f.title.value.trim()) return;
+        state.taskLen[app.slug] = 0;
+        mutate(`/api/apps/${app.slug}/tasks`, 'POST', { title: f.title.value, blocksRelease: f.blocks.checked });
+      } }, input, h('label', {}, blocks, 'Blocks release'), h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'),
+        h('span', { class: 'small task-left', id: `task-left-${app.slug}`, 'aria-live': 'polite' }, leftOf(state.taskLen[app.slug] || 0)))));
+}
+
+function readinessCard(app) {
+  const cats = [...new Set(app.checklist.map((c) => c.category))];
   const openKey = (cat) => `${app.slug}:${cat}`;
+  return h('section', { class: 'card', key: 'readiness' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Release readiness'), h('span', { class: 'count' }, `${app.checksDone}/${app.checksTotal}`),
+      h('span', { class: 'end' },
+        h('span', { class: 'sub' }, app.lastVerifiedAt ? `Verified ${ago(app.lastVerifiedAt)}` : 'Not verified yet'),
+        h('button', { class: 'btn', title: 'Check against the live site and connected services', onclick: (e) => { e.currentTarget.disabled = true; toast('Checking the live site and services…'); mutate(`/api/apps/${app.slug}/verify`, 'POST'); } }, icon('checkCircle'), 'Verify'))),
+    cats.map((cat) => {
+      const items = app.checklist.filter((c) => c.category === cat);
+      const done = items.filter((c) => c.done).length;
+      const key = openKey(cat);
+      const isOpen = key in state.open ? state.open[key] : done < items.length && cats.indexOf(cat) < 2;
+      return h('details', { class: 'cat', key: `cat-${cat}`, open: isOpen, ontoggle: (e) => { state.open[key] = e.target.open; } },
+        h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
+          h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
+          h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
+        h('div', { class: 'items' }, items.map((c) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
+          h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
+          c.done && c.by ? h('span', { class: 'by' }, BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}`) : null))));
+    }),
+    leftOutChecks(app));
+}
 
-  return [
-    h('section', { class: 'card hero', style: { '--c': colorFor(app.slug) } },
-      h('div', { class: 'id' }, avatar(app, true),
-        h('div', { style: { minWidth: 0 } },
-          h('h1', {}, app.name, appStatus(app)),
-          h('div', { class: 'meta' },
-            h('span', {}, icon('layers'), app.framework),
-            h('span', {}, icon(app.platforms.includes('web') && app.platforms.length === 1 ? 'globe' : 'phone'), app.platforms.map((x) => PLATFORM[x] || x).join(', ')),
-            hook('heroMeta', app) || h('span', { title: app.root, style: { maxWidth: '100%' } }, icon('folder'), h('span', { class: 'path' }, app.root))))),
-      h('div', { class: 'cta' },
-        hook('heroActions', app),
-        app.liveUrl ? h('a', { class: 'btn primary', href: app.liveUrl, target: '_blank', rel: 'noopener' }, 'Visit', icon('external')) : null),
-      h('div', { class: 'facts' },
-        h('div', { class: 'fact' }, h('div', { class: 'ring', style: { '--p': p } }, h('b', {}, `${p}%`)),
-          h('div', {}, h('div', { class: 'label' }, 'Release readiness'), h('div', { class: 'small' }, app.readyForRelease ? 'Ready for users' : `${doneCount(app)} of ${totalCount(app)} steps and checks done`))),
-        h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Launch steps'), h('div', { class: 'value' }, app.stepsDone, h('small', {}, ` / ${app.stepsTotal}`))),
-        h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Readiness checks'), h('div', { class: 'value' }, app.checksDone, h('small', {}, ` / ${app.checksTotal}`))),
-        h('div', { class: 'fact' }, h('div', { class: 'label' }, 'Blocking release'), h('div', { class: 'value' + (app.blockingTasks ? ' bad' : '') }, app.blockingTasks)))),
+function deploysCard(app) {
+  return h('section', { class: 'card', key: 'deploys' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Deployments')),
+    h('div', { class: 'card-body' },
+      app.liveUrl ? h('a', { class: 'live-link', href: app.liveUrl, target: '_blank', rel: 'noopener' },
+        h('span', { class: 'status-dot live' }), h('span', { class: 'host' }, host(app.liveUrl)), icon('external')) : null,
+      app.deploys.length ? h('div', { class: 'rows' }, app.deploys.map((d) => h('div', { class: 'deploy' },
+        h('span', { class: 'tile' }, icon(d.platform === 'web' ? 'globe' : 'phone')),
+        h('div', { class: 'grow' }, h('div', { style: { fontWeight: 500 } }, d.target),
+          h('div', { class: 'small' }, d.platform === 'web' ? 'Web' : `${PLATFORM[d.platform] || d.platform} beta`, d.at ? ` · ${ago(d.at)}` : '')),
+        h('div', { style: { textAlign: 'right' } },
+          h('span', { class: 'pill sm ' + (d.status === 'live' ? 'good' : d.status === 'failed' ? 'bad' : 'run') }, h('span', { class: 'd' }), d.status === 'live' ? 'Live' : d.status),
+          d.version ? h('div', { class: 'v', style: { marginTop: '3px' } }, d.version) : null))))
+        : app.liveUrl ? null : h('div', { class: 'empty-row' }, 'Nothing deployed yet.'),
+      hook('deploysFoot', app)));
+}
 
-    app.profile && !app.profile.confirmedAt ? profileCard(app) : null,
-    hook('afterHero', app),
-    nextCard(app),
-    app.profile?.confirmedAt ? profileCard(app) : null,
+function appAccountsCard(app) {
+  return h('section', { class: 'card', key: 'accounts' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Accounts this app uses'),
+      h('span', { class: 'end' }, h('button', { class: 'btn quiet', onclick: () => go('accounts') }, 'All accounts', icon('arrow')))),
+    h('div', { class: 'card-body' }, accountRows(app.accounts)));
+}
 
-    h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Launch steps'), h('span', { class: 'count' }, `${app.stepsDone}/${app.stepsTotal}`),
-        h('span', { class: 'end' }, hook('stepsHeadEnd', app) || h('span', { class: 'sub' }, 'Claude works through these in order'))),
-      h('div', { class: 'roadmap' }, app.steps.map((s) => {
-        const st = s.status || 'todo';
-        return h('div', { class: 'step ' + st, title: s.note || STEP_WORD[st] },
-          h('div', { class: 'lbl' }, icon(STEP_ICON[st]), h('span', {}, s.label)),
-          h('div', { class: 'note' }, s.stale ? 'Stalled: run it again'
-            : st === 'todo' && s.waitingOn?.length ? `Waits on ${s.waitingOn.map((id) => app.steps.find((x) => x.id === id)?.label || id).join(', ')}`
-            : s.note || (s.provider ? `${STEP_WORD[st]} · ${s.provider}` : STEP_WORD[st])));
-      })),
-      leftOutSteps(app)),
+function activityCard(app) {
+  return h('section', { class: 'card', key: 'activity' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Activity')),
+    h('div', { class: 'card-body' }, activity(app.log.map((l) => ({ ...l, app })), 8, false)));
+}
 
-    h('div', { class: 'cols' },
-      h('div', { class: 'stack' },
-        h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, app.openTasks),
-            h('span', { class: 'end sub' }, 'Blockers on top')),
-          h('div', { class: 'card-body' },
-            h('div', { class: 'rows' }, app.tasks.length ? app.tasks.map((t) => taskRow(app, t)) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.')),
-            h('form', { class: 'add', onsubmit: (e) => {
-              e.preventDefault();
-              const f = e.currentTarget.elements;
-              if (!f.title.value.trim()) return;
-              state.taskLen[app.slug] = 0;
-              mutate(`/api/apps/${app.slug}/tasks`, 'POST', { title: f.title.value, blocksRelease: f.blocks.checked });
-            } }, input, h('label', {}, blocks, 'Blocks release'), h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'),
-              h('span', { class: 'small task-left', id: `task-left-${app.slug}`, 'aria-live': 'polite' }, leftOf(state.taskLen[app.slug] || 0))))),
+// Two columns when there's a side, else one. Slots are hook answers: a node,
+// a list or nothing.
+const slot = (...parts) => parts.flat(Infinity).filter(Boolean);
+function twoCols(main, side, cls = '') {
+  const m = slot(main);
+  const s = slot(side);
+  if (!s.length) return h('div', { class: 'stack' + (cls ? ` ${cls}` : '') }, m);
+  return h('div', { class: 'cols' + (cls ? ` ${cls}` : '') }, h('div', { class: 'stack' }, m), h('div', { class: 'stack' }, s));
+}
 
-        h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', {}, 'Release readiness'), h('span', { class: 'count' }, `${app.checksDone}/${app.checksTotal}`),
-            h('span', { class: 'end' },
-              h('span', { class: 'sub' }, app.lastVerifiedAt ? `Verified ${ago(app.lastVerifiedAt)}` : 'Not verified yet'),
-              h('button', { class: 'btn', title: 'Check against the live site and connected services', onclick: (e) => { e.currentTarget.disabled = true; toast('Checking the live site and services…'); mutate(`/api/apps/${app.slug}/verify`, 'POST'); } }, icon('checkCircle'), 'Verify'))),
-          cats.map((cat) => {
-            const items = app.checklist.filter((c) => c.category === cat);
-            const done = items.filter((c) => c.done).length;
-            const key = openKey(cat);
-            const isOpen = key in state.open ? state.open[key] : done < items.length && cats.indexOf(cat) < 2;
-            return h('details', { class: 'cat', open: isOpen, ontoggle: (e) => { state.open[key] = e.target.open; } },
-              h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
-                h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
-                h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
-              h('div', { class: 'items' }, items.map((c) => h('label', { class: 'check' },
-                h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-                h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
-                c.done && c.by ? h('span', { class: 'by' }, BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}`) : null))));
-          }),
-          leftOutChecks(app)),
-        hook('mainBottom', app)),
-
-      h('div', { class: 'stack' },
-        hook('sideTop', app),
-        pulseCard(app),
-        h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', {}, 'Deployments')),
-          h('div', { class: 'card-body' },
-            app.liveUrl ? h('a', { class: 'live-link', href: app.liveUrl, target: '_blank', rel: 'noopener' },
-              h('span', { class: 'status-dot live' }), h('span', { class: 'host' }, host(app.liveUrl)), icon('external')) : null,
-            app.deploys.length ? h('div', { class: 'rows' }, app.deploys.map((d) => h('div', { class: 'deploy' },
-              h('span', { class: 'tile' }, icon(d.platform === 'web' ? 'globe' : 'phone')),
-              h('div', { class: 'grow' }, h('div', { style: { fontWeight: 500 } }, d.target),
-                h('div', { class: 'small' }, d.platform === 'web' ? 'Web' : `${PLATFORM[d.platform] || d.platform} beta`, d.at ? ` · ${ago(d.at)}` : '')),
-              h('div', { style: { textAlign: 'right' } },
-                h('span', { class: 'pill sm ' + (d.status === 'live' ? 'good' : d.status === 'failed' ? 'bad' : 'run') }, h('span', { class: 'd' }), d.status === 'live' ? 'Live' : d.status),
-                d.version ? h('div', { class: 'v', style: { marginTop: '3px' } }, d.version) : null))))
-              : app.liveUrl ? null : h('div', { class: 'empty-row' }, 'Nothing deployed yet.'),
-            hook('deploysFoot', app))),
-        h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', {}, 'Accounts this app uses'),
-            h('span', { class: 'end' }, h('button', { class: 'btn quiet', onclick: () => go('accounts') }, 'All accounts', icon('arrow')))),
-          h('div', { class: 'card-body' }, accountRows(app.accounts))),
-        h('section', { class: 'card' },
-          h('div', { class: 'card-head' }, h('h2', {}, 'Activity')),
-          h('div', { class: 'card-body' }, activity(app.log.map((l) => ({ ...l, app })), 8, false))))),
+// Each tab: id (in the address, #<app>/<id>), label, and a count, a tone
+// ('bad', 'warn', 'good') or a status dot beside the label.
+function appTabs(app) {
+  const failing = app.checklist.filter((c) => c.verify?.ok === false).length;
+  const tabs = [
+    // A red dot: something on that tab needs fixing.
+    { id: 'launch', label: 'Launch', count: `${app.stepsDone}/${app.stepsTotal}`, dot: app.blockingTasks ? 'down' : '', hint: app.blockingTasks ? `${plural(app.blockingTasks, 'thing')} blocking release` : '' },
+    { id: 'checks', label: 'Checks', count: `${app.checksDone}/${app.checksTotal}`, dot: failing ? 'down' : '', hint: failing ? `${plural(failing, 'check')} didn’t pass` : '' },
+    { id: 'live', label: 'Live', dot: app.liveUrl ? 'live' : '' },
+    { id: 'settings', label: 'Settings' },
   ];
+  return hook('appTabs', app, tabs) || tabs;
+}
+function tabLabel(app, id) {
+  return appTabs(app).find((t) => t.id === id)?.label || id;
+}
+
+function tabPanel(app, id) {
+  if (id === 'launch') {
+    return [
+      // Until you confirm what the app does, it's the first thing to check.
+      app.profile && !app.profile.confirmedAt ? profileCard(app) : null,
+      nextCard(app),
+      app.profile?.confirmedAt ? profileCard(app) : null,
+      // What only you can do comes first, then the steps Claude works through.
+      twoCols([needsYouCard(app), stepsCard(app)], [hook('launchSide', app), activityCard(app)]),
+    ];
+  }
+  if (id === 'checks') return twoCols([hook('checksTop', app), readinessCard(app)], hook('checksSide', app));
+  if (id === 'live') {
+    const main = slot(hook('liveMain', app));
+    return main.length ? twoCols(main, [deploysCard(app), pulseCard(app)]) : twoCols(deploysCard(app), pulseCard(app));
+  }
+  if (id === 'settings') return twoCols([appAccountsCard(app), hook('settingsMain', app)], hook('settingsSide', app));
+  return hook('appTab', app, id);
+}
+
+// Tabs follow the ARIA tabs pattern: arrows, Home and End move between them.
+function tabKeys(e) {
+  const keys = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
+  if (!(e.key in keys)) return;
+  const all = [...e.currentTarget.closest('[role="tablist"]').querySelectorAll('[role="tab"]')];
+  const at = all.indexOf(e.currentTarget);
+  const k = keys[e.key];
+  const next = k === 'first' ? all[0] : k === 'last' ? all.at(-1) : all[(at + k + all.length) % all.length];
+  e.preventDefault();
+  next.focus();
+  next.click();
+}
+
+function tabBar(app, tabs, on) {
+  return h('nav', { class: 'tabs', key: 'tabs', role: 'tablist', 'aria-label': `${app.name} sections` },
+    tabs.map((t) => h('button', {
+      class: 'tab' + (t.id === on ? ' on' : ''), key: `tab-${t.id}`, type: 'button', role: 'tab', id: `tab-${t.id}`,
+      'aria-selected': String(t.id === on), 'aria-controls': 'tab-panel', tabindex: t.id === on ? '0' : '-1', title: t.hint || null,
+      onclick: () => setTab(t.id), onkeydown: tabKeys,
+    },
+    h('span', {}, t.label),
+    t.count !== undefined && t.count !== null && t.count !== '' ? h('span', { class: 'count' + (t.tone ? ` ${t.tone}` : '') }, t.count) : null,
+    t.dot ? h('span', { class: `status-dot ${t.dot}`, 'aria-hidden': 'true' }) : null,
+    t.hint ? h('span', { class: 'sr' }, `: ${t.hint}`) : null)));
+}
+
+function renderApp(app) {
+  const tabs = appTabs(app);
+  if (!tabs.some((t) => t.id === state.tab)) state.tab = 'launch';
+  return [
+    heroCard(app),
+    // What can't wait goes above the tabs (Liftoff Cloud: the assistant needs you, the site is down).
+    slot(hook('heroAlerts', app)),
+    tabBar(app, tabs, state.tab),
+    h('div', { class: 'tab-panel stack', key: `panel-${state.tab}`, id: 'tab-panel', role: 'tabpanel', 'aria-labelledby': `tab-${state.tab}` }, tabPanel(app, state.tab)),
+  ];
+}
+
+// Opens a tab of the app on screen. Each tab is a history entry, so Back
+// returns to the tab you were on.
+function setTab(tab) {
+  if (state.view !== 'app') return;
+  const was = state.tab;
+  state.tab = tab;
+  const hash = hashFor('app', state.selected, tab);
+  if (hash !== location.hash) history.pushState(null, '', hash);
+  render();
+  if (was === tab) return;
+  // On a phone the tab row scrolls sideways: keep the open tab in it.
+  document.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Keep the tab bar in sight: a tab opened from far down starts at its top.
+  const bar = document.querySelector('.tabs');
+  if (bar && bar.getBoundingClientRect().top < 0) bar.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 // ---------- plumbing ----------
@@ -828,26 +942,35 @@ async function mutate(path, method, body) {
   }
 }
 
-// The view lives in the address (#<app>, #accounts, #!<view>), and each move
-// to a new view is a history entry, so the browser's Back and Forward (and a
-// phone's back gesture) move between views instead of leaving the page.
-function hashFor(view, slug) {
-  return view === 'app' ? `#${encodeURIComponent(slug)}` : view === 'accounts' ? '#accounts' : HOOKS.views?.[view] ? `#!${view}` : '#';
+// The view lives in the address (#<app>, #<app>/<tab>, #accounts, #!<view>),
+// and each move to a new view or tab is a history entry, so the browser's Back
+// and Forward (and a phone's back gesture) move between them instead of
+// leaving the page. An app's first tab, Launch, is just #<app>.
+function hashFor(view, slug, tab = 'launch') {
+  if (view === 'app') return `#${encodeURIComponent(slug)}${tab && tab !== 'launch' ? `/${encodeURIComponent(tab)}` : ''}`;
+  return view === 'accounts' ? '#accounts' : HOOKS.views?.[view] ? `#!${view}` : '#';
 }
 
 function readHash() {
   const hash = decodeURIComponent(location.hash.slice(1));
   state.selected = null;
+  state.tab = 'launch';
   if (hash === 'accounts') state.view = 'accounts';
   else if (hash.startsWith('!') && HOOKS.views?.[hash.slice(1)]) state.view = hash.slice(1);
-  else if (hash && !hash.startsWith('!')) { state.view = 'app'; state.selected = hash; }
-  else state.view = 'overview';
+  else if (hash && !hash.startsWith('!')) {
+    // App slugs never hold a slash, so what follows one is the tab.
+    const [slug, tab] = hash.split('/');
+    state.view = 'app';
+    state.selected = slug;
+    state.tab = tab || 'launch';
+  } else state.view = 'overview';
 }
 
-function go(view, slug = null) {
+function go(view, slug = null, tab = 'launch') {
   state.view = view;
   state.selected = slug;
-  const hash = hashFor(view, slug);
+  state.tab = view === 'app' ? tab || 'launch' : 'launch';
+  const hash = hashFor(view, slug, state.tab);
   if (hash !== (location.hash || '#')) history.pushState(null, '', hash);
   render();
   window.scrollTo(0, 0);
@@ -919,5 +1042,5 @@ function start() {
   setTimeout(tick, hook('pollMs') || 4000);
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, money, morph, repaint, setTheme, themeButton, featureSwitches, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, money, morph, repaint, setTheme, themeButton, featureSwitches, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

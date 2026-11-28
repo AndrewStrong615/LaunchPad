@@ -1082,3 +1082,65 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .gh-notice > svg { flex: none; }
 .gh-notice .btn { flex: none; }
 @media (max-width: 640px) { .gh-notice { flex-wrap: wrap; } .gh-notice .grow { flex-basis: calc(100% - 30px); } }
+
+/* ---------- the app page's tabs (board.js renderApp) ---------- */
+/* "Part of the Launch Pass" under a locked button opens the Plan tab. */
+button.pass-hint { appearance: none; border: 0; background: none; padding: 0; font-family: inherit; cursor: pointer; }
+button.pass-hint:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Above the tabs: the live site is down. */
+.run-card.down-alert { border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
+.run-card.down-alert::before { background: radial-gradient(500px 160px at 0% 0%, var(--bad-soft), transparent 70%); }
+.run-card.down-alert .tile { background: var(--bad); color: #fff; }
+
+/* Launch tab: where the pass stands. */
+.pass-mini .card-body { padding-top: 12px; }
+.pass-mini .card-body > .small { margin: 0; color: var(--ink-2); }
+.pass-mini .row { padding-top: 12px; }
+
+/* Report tab: the report itself, as anyone with the link sees it. */
+.report-view .card-head { flex-wrap: wrap; }
+.report-view .card-head .end { flex-wrap: wrap; justify-content: flex-end; }
+.report-view-what { margin: 0; padding: 12px 18px 0; color: var(--muted); }
+.report-frame { display: block; width: 100%; height: 900px; border: 0; background: transparent; color-scheme: normal; opacity: 0; transition: opacity var(--mid) var(--ease); }
+.report-frame.ready { opacity: 1; }
+.report .linkish.grow { text-align: left; color: var(--ink-2); text-decoration: none; }
+.report .linkish.grow:hover, .report .linkish.grow[aria-pressed="true"] { color: var(--ink); text-decoration: underline; }
+
+/* Plan tab */
+.plan-off .card-body, .pro-card .card-body, .plan-more .card-body { padding-top: 14px; }
+.plan-off .note-box { margin-bottom: 16px; }
+.plan-off .k { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+.plan-sells { margin-bottom: 8px; }
+.plan-sells .line { align-items: flex-start; }
+.plan-sells .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.plan-price { color: var(--muted); font-weight: 500; }
+.plan-setup { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.plan-steps { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: var(--ink-2); }
+.plan-steps li { padding: 4px 0; overflow-wrap: anywhere; }
+.plan-steps li::marker { color: var(--faint); }
+.plan-steps code { font-size: 12px; background: var(--hover); padding: 1px 5px; border-radius: 5px; }
+.plan-steps .copy-row { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.plan-steps .copy-row code { overflow-wrap: anywhere; }
+.plan-events { margin-top: 4px; }
+.plan-events summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.plan-events .mono { margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: var(--muted); }
+.pro-card .pass-list { margin-bottom: 8px; }
+.pro-card .card-body > .small { margin: 0 0 10px; color: var(--ink-2); }
+.pro-card .row, .plan-more .row { padding-top: 2px; }
+.pro-card .agree { margin-top: 8px; }
+.pro-note { color: var(--muted); }
+.plan-more .card-body > .small { margin: 0 0 10px; color: var(--ink-2); }
+.watch-plan-line { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line-2); color: var(--ink-2); }
+.watch-plan-line.bad { padding: 10px 12px; border: 0; border-radius: 12px; background: var(--bad-soft); color: var(--ink); }
+
+/* Settings tab: service ids, folded until opened. */
+.svc > summary { list-style: none; cursor: pointer; user-select: none; border-bottom: 0; transition: background-color var(--fast); border-radius: inherit; }
+.svc > summary::-webkit-details-marker { display: none; }
+.svc > summary:hover { background: var(--hover); }
+.svc > summary .chev { width: 16px; height: 16px; color: var(--muted); transition: transform var(--mid) var(--ease); }
+.svc[open] > summary { border-bottom: 1px solid var(--line-2); border-radius: 0; }
+.svc[open] > summary .chev { transform: rotate(90deg); }
+.svc-what { margin: 10px 0 4px; color: var(--muted); }
+.remove-card .danger-zone { margin-top: 0; border-top: 0; }
+.svc .set:first-of-type { border-top: 0; }

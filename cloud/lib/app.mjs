@@ -10,7 +10,7 @@ import { nextAction } from '../../lib/advice.mjs';
 import { costReport } from '../../lib/costs.mjs';
 import { ACCOUNTS, stepsFor } from '../../lib/catalog.mjs';
 import { ASSETS } from '../../lib/server.mjs';
-import { HttpError, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
+import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
 import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
 import { cleanCustomService, listCustomServices, removeCustomService, saveCustomService, testCustomKey } from './custom.mjs';
@@ -49,7 +49,8 @@ const STATE_COOKIE = 'lc_oauth';
 // state and PKCE verifier, until the service sends them back.
 const CONNECT_COOKIE = 'lc_connect';
 const CONNECT_PATH = /^\/connect\/([a-z]{1,20})(\/callback|\/finish)?$/;
-const NEXT = /^#[A-Za-z0-9!_.~%-]{0,120}$/;
+// Where to land after signing in or connecting: a view of this page (#<app>/<tab> too).
+const NEXT = /^#[A-Za-z0-9!_.~%/-]{0,120}$/;
 const THEMES = ['system', 'light', 'dark'];
 
 // Account settings kept on the user: how the app looks, the model runs
@@ -768,8 +769,10 @@ export function createApp(ctx) {
       const newest = latest?.id === report.id;
       // A refunded or disputed Launch Pass withdraws the certificate on every report of the app.
       const withdrawn = state ? ctx.billing.revoked(ref.uid, ref.slug)?.at || null : null;
-      const opts = { assistant: config.assistant, now: newest ? badgeNow(ctx, ref.uid, state) : null, newer: !newest && latest ? latest.id : null, withdrawn };
-      return send(res, 200, renderReport(report, opts), 'text/html; charset=utf-8', PUBLIC_CACHE);
+      // ?embed=1: the same page for the owner's Report tab, framed by Liftoff Cloud itself.
+      const embed = url.searchParams.get('embed') === '1';
+      const opts = { assistant: config.assistant, now: newest ? badgeNow(ctx, ref.uid, state) : null, newer: !newest && latest ? latest.id : null, withdrawn, embed };
+      return send(res, 200, renderReport(report, opts), 'text/html; charset=utf-8', embed ? { ...PUBLIC_CACHE, ...SAME_ORIGIN_FRAME } : PUBLIC_CACHE);
     }
     if ((m = BADGE_PATH.exec(url.pathname))) {
       const ref = store.published(m[1]);
