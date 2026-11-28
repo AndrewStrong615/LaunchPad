@@ -944,6 +944,9 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .ob-plan .plan-price { margin-left: auto; font-size: 13px; color: var(--muted); }
 .ob-plan .plan-price b { font-size: 18px; font-weight: 660; color: var(--ink); letter-spacing: -.02em; }
 .pass-later { margin: 0 0 10px; color: var(--muted); }
+.pass-results { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; color: var(--ink-2); }
+.pass-results > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--good-dot); }
+.pass-results a { color: inherit; }
 
 /* Watching (lib/watch.mjs): uptime bars, incidents and the daily check */
 .watch-what { margin: 10px 0 4px; color: var(--muted); }
