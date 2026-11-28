@@ -44,6 +44,8 @@ export function publicRun(run, after = 0, rate = DEFAULT_TOKENS_PER_USD) {
     status: run.status,
     steps: run.steps,
     fix: run.fix ? run.fix.map((f) => ({ id: f.id, title: fixLabel(f) })) : null,
+    // Done for you's every-step run (lib/done.mjs).
+    done: !!run.done,
     mode: run.mode,
     branch: run.branch || null,
     note: run.note || null,
@@ -142,7 +144,8 @@ export class RunManager {
   // run has no launch steps: it finds the cause of each and proves the fix.
   // checkup: Pro's weekly check-up (lib/checkups.mjs), { from, to, changed }:
   // what broke is in fix, and Pro pays for it, not the Launch Pass's tokens.
-  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null, checkup = null } = {}) {
+  // done: Done for you's run (lib/done.mjs), every step, end to end.
+  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null, checkup = null, done = false } = {}) {
     const ready = this.readiness();
     if (!ready.ok) throw new HttpError(503, ready.why);
     const { store, config } = this.ctx;
@@ -179,6 +182,7 @@ export class RunManager {
       budgetUsd: Math.round((budgetUsd ?? config.runBudgetUsd) * 100) / 100,
       cost: null,
       ...(checkup ? { checkup: { from: checkup.from || null, to: checkup.to || null, changed: !!checkup.changed } } : {}),
+      ...(done && !checkup && !fix?.length ? { done: true } : {}),
       pending: [],
       events: [],
       seq: 0,
@@ -196,12 +200,12 @@ export class RunManager {
     this.ctx.records?.begin(run, state);
     // The app's launch outcome: its first run, and how many it has had (lib/outcomes.mjs).
     this.ctx.outcomes?.started(run, state);
-    this.push(run, { kind: 'status', text: run.checkup ? 'Starting the weekly check-up' : run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
+    this.push(run, { kind: 'status', text: run.checkup ? 'Starting the weekly check-up' : run.done ? 'Starting Done for you: every step, end to end' : run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
     this.save(run);
     store.updateApp(uid, slug, (s) => {
       // Starting a run on the steps shown means the plan, and what the app does, looks right.
       if (!s.profile?.confirmedAt) confirmProfile(s);
-      s.log.push({ at: run.createdAt, msg: run.checkup ? 'Started the weekly check-up' : run.fix ? `Started a cloud run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
+      s.log.push({ at: run.createdAt, msg: run.checkup ? 'Started the weekly check-up' : run.done ? 'Started Done for you: every step, end to end' : run.fix ? `Started a cloud run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
     });
 
     // The slow part (vault, upload, session) happens after the response.
@@ -234,7 +238,7 @@ export class RunManager {
       run.uploadFileId = file.id;
       resources.push({ type: 'file', file_id: file.id, mount_path: '/app.zip' });
     }
-    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix, checkup: run.checkup, learned: run.learned });
+    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix, checkup: run.checkup, done: run.done, learned: run.learned });
     const session = await client.beta.sessions.create({
       // The agent's prompt and tools, on the model picked for this run.
       agent: { type: 'agent_with_overrides', id: config.anthropic.agentId, model: { id: run.model || DEFAULT_MODEL, effort: EFFORT } },
