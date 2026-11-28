@@ -24,9 +24,10 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **Launch reports and the "Launch certified" badge**: a dated page anyone with the link can open, with every check, the evidence and a score, and a badge for the app's own site that links to it. It says "Launch certified" only when every required check ran on Liftoff's server and passed (see [Launch reports](#launch-reports-and-the-badge)).
 - **Watching and alerts**: once an app is live, Liftoff checks the site every 5 minutes and runs every check again each day (plus the HTTPS certificate and the domain's expiry), opens an incident when something breaks and closes it when it's fixed, and tells the owner in Slack or Discord. For apps from GitHub it can also check each pull request before it merges. Once a week a digest sums up each watched app, and *Fix it* starts a run for Pilot on whatever broke (see [Watching and alerts](#watching-and-alerts)).
 - **The Launch Pass**: one payment per app, through Liftoff's own Stripe account, opens cloud runs (with tokens included), the purchase test and launch reports, and comes with 30 days of watching. Importing, the scan, verify, Pulse and the launch score stay free. The tour's last step shows the price. Off until a Stripe key is set (see [The Launch Pass](#the-launch-pass)).
-- **Pro**: $29 a month per app for watching it once the Launch Pass days are over, as a Stripe subscription on the same account, which also keeps the "Launch certified" badge live for as long as every required check passes. Added during those days, nothing is charged until they end. Cancel, keep and the card are on the app's page (see [Pro](#pro)).
+- **Pro**: $29 a month per app for watching it once the Launch Pass days are over, as a Stripe subscription on the same account, which also keeps the "Launch certified" badge live for as long as every required check passes, and, for apps from GitHub, gets a weekly check-up by Pilot that fixes what broke in a draft pull request (see [Weekly check-ups](#weekly-check-ups)). Added during those days, nothing is charged until they end. Cancel, keep and the card are on the app's page (see [Pro](#pro)).
 - **Run records**: every cloud run leaves an anonymous record of the stack, how each step ended, the checklist before and after, the cost and the errors, so Liftoff can learn what works for which stack. Admins see success rates by stack, step, mode and model, and what a step really costs in dollars (see [Run records](#run-records)).
 - **Playbooks**: when Pilot gets past a problem, it leaves a short note on what went wrong and what fixed it. Liftoff marks a note as working only when its own checks see the fix hold. The app's next runs get its notes, and runs on apps with the same stack get the ones an admin shares, plus the checks and steps that often go wrong for that stack (see [Playbooks](#playbooks)).
+- **Launch results**: a public page, `/results`, with how many apps launched with Liftoff get certified within 30 days, how many after one run, and the median time it took, per stack, from real launches. A stack shows once it has enough of them, and the Launch Pass card shows the line for the app's own stack (see [Launch results](#launch-results)).
 - **Cloud runs with Pilot.** Pick steps (or all that are left), pick a mode, add a note, start. Pilot works in its own sandbox with a copy of the code and follows the plugin's skills. The run page shows what it's doing live; questions and approval requests appear as cards. GitHub apps get a branch and a draft pull request. Zips get a patch and an updated zip to download.
 
 ## What people see: Pilot, modes and tokens
@@ -110,11 +111,25 @@ Pro is the monthly plan for [watching](#watching-and-alerts) one app: `LIFTOFF_P
 - **Cancelling**: *Cancel Pro* stops it renewing; watching carries on until the month paid for ends, and *Keep Pro* undoes it until then. *Billing* (and *Update the card* when a payment failed) opens Stripe's own customer portal for the card and invoices. Removing an app stops its plan renewing first, and if Stripe can't be reached the app isn't removed.
 - **The badge**: while the app is watched, the "Launch certified" badge follows the daily checks instead of expiring 30 days after the report (see [the badge](#launch-reports-and-the-badge)).
 - **Refunds and disputes**: a full refund of the Pro month the app is in, or a dispute of any Pro payment, cancels the subscription in Stripe at once and watching stops (see [Refunds and disputes](#refunds-and-disputes)). Deleting the account ends every Pro plan on it the same way.
-- **What it doesn't do**: Pro is watching only. The Launch Pass parts (runs, the purchase test, reports) still need a pass. A second plan for the same app (two Checkout tabs) isn't used: it's written to the billing log as `pro-duplicate` to refund and cancel in Stripe.
+- **The weekly check-up**: for apps from GitHub, Pro includes a check-up by Pilot each week the code changed or a check broke (see [Weekly check-ups](#weekly-check-ups)).
+- **What it doesn't do**: Pro is watching and the weekly check-up. The Launch Pass parts (runs, the purchase test, reports) still need a pass. A second plan for the same app (two Checkout tabs) isn't used: it's written to the billing log as `pro-duplicate` to refund and cancel in Stripe.
 - **Records**: the plan sits in `users/<uid>/billing.json` under `pro`, and every change goes to `<data>/billing/log.jsonl`.
 - **Stripe's fees**: on top of the usual card fee (2.9% + 30¢ a payment in the US), Stripe Billing takes 0.7% of subscription payments on its pay-as-you-go plan, with no monthly fee. The customer portal is free (unless it's given a custom domain, $10 a month, which Liftoff doesn't use).
 
 To turn it on, besides the webhook events above: in the Stripe Dashboard, open Settings → Billing → Customer portal and save it once (in test mode and again in live mode), or *Billing* won't open.
+
+## Weekly check-ups
+
+Roadmap Phase 3's test launches, as something each Pro customer gets: once a week, when an app's code changed or a check broke, Pilot looks it over with nobody watching, fixes what broke, proves each fix with verify and opens a draft pull request. `lib/checkups.mjs` runs it inside this server, next to watching.
+
+- **Who gets them**: apps on [Pro](#pro) that come from GitHub (for the pull request) while Liftoff watches them, on unless the owner turns them off on the *Watching* card. Apps of `LIFTOFF_FREE_LOGINS` can turn them on; they're off there by default, since Liftoff pays. Apps in the Launch Pass's included days don't get them until they're on Pro.
+- **When**: each app's first check-up lands at a fixed spot within its first week (spread by a hash of the app), then every 7 days. A week where the code is the same commit as last time (the daily check fetches new commits) and watching has nothing open is skipped and costs nothing. If a run is going on the app, it looks again an hour later; if a run can't start, it tries the next day.
+- **What Pilot gets**: the list of what broke (as *Fix it* would), and when the code changed, the commits to compare (`abc1234` to `def5678`) and what to check they didn't break: payments and the webhook, sign-in, the legal pages, keys out of the code, hosting settings and environment variables. If nothing broke, it changes nothing and opens no pull request.
+- **Nobody watching**: questions get "pick the safest choice and say which"; approvals and keys are declined with "skip it and add a task for the owner". The run stops at its cap (`LIFTOFF_CHECKUP_USD`, default $3, the session budget that Anthropic enforces) or after `LIFTOFF_CHECKUP_MINUTES` (default 120).
+- **Paid by Pro**: check-up runs don't count against the Launch Pass's tokens, and people never see what one cost. With Sonnet 5.5 at $2 / $10 per million tokens plus $0.08 a session-hour, a check-up should be about $1–3; at most 5 a month at the cap, that's at most $15 of each $29 Pro month (Stripe takes about $1.34 of it).
+- **What the owner sees**: the *Watching* card's *Weekly check-up* section, with the next date, the last three (with the pull request), and *Open the check-up* while one runs. A pull request is also sent to their Slack or Discord.
+- **What admins see**: the *Weekly check-ups* card on the Run records page, for the last 30 days: apps with check-ups on, how many ran or were skipped, pull requests opened, how many hit the cap, the cost and the cost per app. Run records mark check-up runs with `checkup: true`.
+- **Records**: `<app>/checkups.json` keeps the owner's choice, when the next one is due, the commit it starts from, the one going and the last 10.
 
 ## Refunds and disputes
 
@@ -178,6 +193,15 @@ Roadmap Phase 3 ("Learn"): every launch should make the next one more likely to 
 - **Reviewing.** The *Run records* page has a *Playbook* card: every note with its stack, what went wrong, why and the fix, whether it worked, and *Share* or *Hide* (then *Stop sharing* or *Show again*). Notes that worked and wait for a decision come first. Hiding takes a note out of every run, the app's own too. The choices are in `<data>/records/playbook.json` (`POST /api/records/lessons/<id>` with `state` new, shared or hidden, admins only).
 - `LIFTOFF_PLAYBOOK=0` stops giving playbooks to runs. Notes are still kept.
 
+## Launch results
+
+Roadmap Phase 3 ("Learn"): the success rates per stack, published. `lib/outcomes.mjs` keeps one small record per app that had a cloud run, `<data>/records/apps/<app key>.json`: when its first run started, how many runs it has had, when Liftoff first certified it and after how many runs, and its stack. Like run records, there's no person, app name or repo in it, and it stays when the app or account is deleted.
+
+- **Certified** is what the launch report says: every required check (the live site, HTTPS, legal pages, no keys in the code, plus the webhook and the purchase test when it sells, and row-level security with Supabase) proven by verify on this server in the last 30 days. Every verify goes through `verifyApp`, so an app certified by the Flight Board's *Verify*, the daily checks, a run or the purchase test counts, including after the owner merges Pilot's pull request and deploys.
+- **The numbers, per stack** (framework and platforms, as the scan saw them): launches, the share certified within 30 days of the first run, the share certified after one run, and the median time from the first run starting to certified.
+- **Fair counting.** An app counts once it's certified or has had its 30 days, so new apps don't skew the numbers. Runs by admins and free logins (`LIFTOFF_ADMIN_LOGINS`, `LIFTOFF_FREE_LOGINS`) are marked staff and left out, as are apps that were already certified when their first run started. Only web apps, since only they can be certified.
+- **Where they show.** `/results` is public, has no scripts and is cached for 5 minutes; a stack shows once `LIFTOFF_RESULTS_MIN_APPS` launches count (default 10), and *All web apps* once the total does. The Launch Pass card on an app's page adds the line for its stack when that stack is published ("Apps like yours: 35 of 42 launch certified within 30 days, 24 after one run"). The sign-in page links to `/results`. Admins see every stack on the *Run records* page, with how many launches each still needs to show, and the staff and already-certified counts.
+
 ## Run it locally
 
 ```
@@ -190,7 +214,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 139 tests, no network needed
+npm test                                      # 146 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -246,6 +270,10 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_DAILY_CHECK_HOURS` | Hours between runs of every check on a watched app (default 24). |
 | `LIFTOFF_ADMIN_LOGINS` | GitHub logins that can see the run records and share or hide playbook notes, comma-separated. If an admin renames their GitHub account, update this. |
 | `LIFTOFF_PLAYBOOK` | `0` stops runs getting what earlier runs learned ([Playbooks](#playbooks)). |
+| `LIFTOFF_CHECKUPS` | `0` turns Pro's weekly check-ups off ([Weekly check-ups](#weekly-check-ups)). |
+| `LIFTOFF_CHECKUP_USD` | What one weekly check-up may spend, in dollars (default 3, at most 25). Liftoff pays it. |
+| `LIFTOFF_CHECKUP_MINUTES` | Minutes before a weekly check-up that's still going is stopped (default 120). |
+| `LIFTOFF_RESULTS_MIN_APPS` | Launches a stack needs before `/results` shows it (default 10, [Launch results](#launch-results)). |
 
 ## The key-use log and safer keys
 
@@ -307,10 +335,12 @@ cloud/
     legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
     playbook.mjs      playbooks: Pilot's notes, checked against the records, and what a run gets
+    outcomes.mjs      launch results: each app's first run and certification, and /results
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes
     prs.mjs           pull request checks: secret keys and broken launch checks, as a GitHub commit status
     digest.mjs        the weekly digest to Slack or Discord, and what "Fix it" fixes
+    checkups.mjs      Pro's weekly check-up: Pilot looks the app over when its code changed or a check broke
     keylog.mjs        the key-use log: which key, what for, which app, which hosts
     connect.mjs       one-click connect: each service's OAuth, storing and renewing its tokens
     store.mjs         file storage

@@ -93,6 +93,17 @@ export function loadConfig(env = process.env) {
     proof: { url: proofProblem ? null : proofUrl, secret: proofProblem || !proofUrl ? null : proofSecret, problem: proofProblem },
     // What earlier runs learned goes to new runs (lib/playbook.mjs). LIFTOFF_PLAYBOOK=0 stops that.
     playbook: env.LIFTOFF_PLAYBOOK !== '0',
+    // Launches a stack needs before /results publishes its numbers (lib/outcomes.mjs).
+    resultsMinApps: positive(env.LIFTOFF_RESULTS_MIN_APPS, 10),
+    // Weekly check-ups for Pro apps (lib/checkups.mjs): once a week, when the
+    // code changed or a check broke, Pilot looks the app over and fixes what
+    // broke in a draft pull request. Liftoff pays for it out of Pro, so each
+    // one is capped (the session budget). LIFTOFF_CHECKUPS=0 turns them off.
+    checkups: {
+      on: env.LIFTOFF_CHECKUPS !== '0',
+      capUsd: Math.min(positive(env.LIFTOFF_CHECKUP_USD, 3), 25),
+      maxMinutes: positive(env.LIFTOFF_CHECKUP_MINUTES, 120),
+    },
     // GitHub logins that can read the run records (lib/records.mjs).
     adminLogins: (env.LIFTOFF_ADMIN_LOGINS || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean),
     extraHosts: (env.LIFTOFF_EXTRA_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),

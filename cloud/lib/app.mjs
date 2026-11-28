@@ -24,6 +24,7 @@ import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
 import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
 import { PROVIDERS } from './connect.mjs';
+import { renderResults } from './outcomes.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -118,8 +119,12 @@ export function createApp(ctx) {
         proof: ctx.proof.view(uid, state),
         report: reportView(ctx, uid, state),
         pass: ctx.billing.view(uid, state),
+        // How apps like this one did, once their stack is published (lib/outcomes.mjs).
+        results: ctx.outcomes.forApp(state),
         watch: ctx.watch.view(uid, state),
         prs: ctx.prs.view(uid, state),
+        // Pro's weekly check-up by the assistant (lib/checkups.mjs).
+        checkups: ctx.checkups.view(uid, state),
       },
     };
   }
@@ -404,7 +409,7 @@ export function createApp(ctx) {
     if (parts[0] === 'records' && M === 'GET' && ctx.records.isAdmin(user)) {
       limit(`records:${uid}`, 60, 60000);
       // The numbers, and every note Pilot left for later launches (lib/playbook.mjs).
-      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review() });
+      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review() });
       if (parts[1] === 'export' && parts.length === 2) {
         const body = ctx.records.all().map((r) => `${JSON.stringify(r)}\n`).join('');
         res.writeHead(200, {
@@ -615,6 +620,14 @@ export function createApp(ctx) {
           await ctx.watch.checkNow(uid, slug);
           return ok(view(uid, store.loadApp(uid, slug)));
         }
+        if (rest[1] === 'checkups' && rest.length === 2) {
+          // Pro's weekly check-ups (lib/checkups.mjs): on or off.
+          const body = await readJson(req);
+          if (typeof body.on !== 'boolean') throw new HttpError(400, 'on is true or false.');
+          limit(`watch:${uid}`, 10, 60000);
+          ctx.checkups.setOn(uid, slug, body.on);
+          return ok(view(uid, store.loadApp(uid, slug)));
+        }
         if (rest[1] === 'prs' && rest.length === 2) {
           // Checking pull requests on GitHub (lib/prs.mjs): on or off.
           const body = await readJson(req);
@@ -755,6 +768,10 @@ export function createApp(ctx) {
         if (LEGAL_PATHS[url.pathname]) {
           // Liftoff's own privacy, terms and refund pages (lib/legal.mjs): public, no sign-in.
           return send(res, 200, renderLegal(LEGAL_PATHS[url.pathname], config), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
+        }
+        if (url.pathname === '/results') {
+          // The success rates per stack (lib/outcomes.mjs): public, no sign-in.
+          return send(res, 200, renderResults(ctx.outcomes.published()), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
         }
         if (url.pathname === '/login') {
           if (signedIn(req)) return redirect(res, '/');

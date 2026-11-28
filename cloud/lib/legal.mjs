@@ -90,6 +90,7 @@ function facts(config) {
     tokens: esc(tokenWord(toTokens(b.claudeUsd, rate))),
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
+    checkups: config.checkups?.on !== false,
   };
 }
 
@@ -150,6 +151,7 @@ function terms(f) {
     h2('pro', '7. Pro'),
     ul([
       `Pro is ${f.pro} a month per app, for Liftoff watching it once it’s live: its site every few minutes, every launch check again each day, and an alert when something breaks.`,
+      f.checkups ? `For apps from GitHub, Pro also includes a weekly check-up: when the app’s code changed or a check broke that week, ${f.ai} looks it over, fixes what it can and opens a draft pull request for you to review. Nothing changes in your app until you merge it. It doesn’t use the Launch Pass’s tokens, and you can turn it off on the app’s page.` : null,
       'It renews each month until you cancel. Cancel any time on the app’s page or on Stripe’s billing page. Watching carries on until the end of the month you’ve paid for, and nothing more is charged.',
       `Added during the ${f.days} days that come with a Launch Pass, Pro charges nothing until those days end. Cancel before then and you pay nothing.`,
       'If a payment fails, Stripe tries again for a while and watching carries on. If it keeps failing, Pro ends.',
@@ -255,7 +257,7 @@ function privacy(f) {
       item('Your apps', 'The code you import from GitHub or a zip, what the scan and checks find, the Flight Board’s steps, tasks, notes and settings, and your app’s live address.'),
       item('Keys for the services you connect', `Encrypted on our server (AES-256-GCM) and never sent back to your browser. For the services Liftoff lists, a copy goes into a vault of your own at Anthropic so runs can use them: the sandbox only sees a placeholder, and the real key is added on the way to that service. Keys for services you add yourself stay on our server.`),
       item(`Runs with ${f.ai}`, `What you write to ${f.ai} and what it does: its messages, questions, the steps you approve, the changes it makes and the files it hands back.`),
-      item('Run records', `For every run we keep a record without you in it: the stack, how each step went, which checks passed, the cost, the errors, and short notes ${f.ai} writes about what went wrong and what fixed it. It has no name, app name, repository, code, keys or chat, and links, emails, addresses and key-like text are taken out of its error messages and notes. The app appears only as a code that can’t be traced back once your account is gone. We use these records to make Liftoff better: ${f.ai} gets the notes from your app’s earlier runs, and a note we have read and approved can help runs on other apps built the same way, without anything that points to you or your app.`),
+      item('Run records', `For every run we keep a record without you in it: the stack, how each step went, which checks passed, the cost, the errors, short notes ${f.ai} writes about what went wrong and what fixed it, and when the app was first certified. It has no name, app name, repository, code, keys or chat, and links, emails, addresses and key-like text are taken out of its error messages and notes. The app appears only as a code that can’t be traced back once your account is gone. We use these records to make Liftoff better: ${f.ai} gets the notes from your app’s earlier runs, and a note we have read and approved can help runs on other apps built the same way, without anything that points to you or your app.`),
       item('The purchase test', 'Liftoff’s test browser signs up on your app’s test deploy with a made-up address (liftoff+…@example.com), pays with Stripe’s test card, and takes a screenshot of each step. We keep the last 5 tests.'),
       item('Watching', 'Your live site’s answers to uptime checks, the results of the daily checks, incidents, your site’s HTTPS certificate and your domain’s public registration details, and, if you turn it on, what Liftoff found in your pull requests.'),
       item('Alerts', 'The Slack or Discord webhook address you give us (encrypted), and whether you get the weekly digest.'),
