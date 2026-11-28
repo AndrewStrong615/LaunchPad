@@ -7,7 +7,7 @@ import {
   addDeploy, addTask, recordChange, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
 } from '../../lib/state.mjs';
 import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
-import { STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
+import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
 import { nextAction } from '../../lib/advice.mjs';
 import { renderScaffold, SCAFFOLDS } from '../../lib/scaffold.mjs';
 import { applyVerify, canProve, runVerify } from '../../lib/verify.mjs';
@@ -19,6 +19,8 @@ import { githubToken } from './importer.mjs';
 import { keysOf } from './keylog.mjs';
 import { ROOT, SKILLS } from './agent.mjs';
 import { HttpError } from './http.mjs';
+import { MAX_LESSONS, lessonFrom } from './playbook.mjs';
+import { namesOf } from './records.mjs';
 
 // Items the server can prove are ticked only by verify or the pre-scan. Which
 // ones it can prove depends on the services the app uses (canProve): an item
@@ -215,7 +217,26 @@ const str = (v, n = 500) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 const HANDLERS = {
   liftoff_plan(ctx, run) {
     const state = ctx.store.loadApp(run.uid, run.slug);
-    return planFor(state, listUserAccounts(ctx.store, run.uid), sandboxEnvPlan(ctx.store, run.uid));
+    const plan = planFor(state, listUserAccounts(ctx.store, run.uid), sandboxEnvPlan(ctx.store, run.uid));
+    // What earlier launches learned, for this app and apps like it (lib/playbook.mjs).
+    const playbook = ctx.playbook?.forApp(run.uid, run.slug, state);
+    return playbook ? { ...plan, playbook } : plan;
+  },
+
+  // Pilot got past a problem: a note for later launches (lib/playbook.mjs). It
+  // goes in the run record, scrubbed, and counts as working once the server
+  // sees the check proven or the step done.
+  liftoff_lesson(ctx, run, input) {
+    const state = ctx.store.loadApp(run.uid, run.slug);
+    const lesson = lessonFrom(input, namesOf(state, ctx.store.getUser(run.uid)));
+    run.lessons ||= [];
+    if (run.lessons.some((l) => l.about === lesson.about && l.fix === lesson.fix)) return { noted: 'Already noted.' };
+    if (run.lessons.length >= MAX_LESSONS) throw new Error(`A run keeps up to ${MAX_LESSONS} notes. Note only problems a later launch could hit too.`);
+    run.lessons.push({ ...lesson, at: new Date().toISOString() });
+    return {
+      noted: lesson,
+      next: lesson.kind === 'check' ? `It counts as working once liftoff_verify proves ${lesson.about}.` : `It counts as working once ${lesson.about} is done.`,
+    };
   },
 
   liftoff_docs(ctx, run, input) {
@@ -456,6 +477,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_deploy': return `Recorded a ${i.platform} deploy${i.url ? ` at ${i.url}` : ''}`;
     case 'liftoff_set': return `Set ${i.key}`;
     case 'liftoff_prove_purchase': return "Ran the purchase test in Liftoff's browser";
+    case 'liftoff_lesson': return `Noted a fix for “${STEPS.find((x) => x.id === i.about)?.label || CHECKLIST.find((x) => x.id === i.about)?.title || i.about}” for later launches`;
     case 'liftoff_verify': return `Verified ${Array.isArray(i.only) && i.only.length ? i.only.join(', ') : 'the checklist'} against the live services`;
     case 'open_pull_request': return `Opened a pull request from ${i.branch}`;
     case 'github_set_secret': return `Set GitHub secret ${i.name}`;

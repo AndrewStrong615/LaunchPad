@@ -318,7 +318,8 @@ export function createApp(ctx) {
     // ----- Run records (lib/records.mjs): only for the logins in LIFTOFF_ADMIN_LOGINS -----
     if (parts[0] === 'records' && M === 'GET' && ctx.records.isAdmin(user)) {
       limit(`records:${uid}`, 60, 60000);
-      if (parts.length === 1) return ok(ctx.records.summary());
+      // The numbers, and every note Pilot left for later launches (lib/playbook.mjs).
+      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review() });
       if (parts[1] === 'export' && parts.length === 2) {
         const body = ctx.records.all().map((r) => `${JSON.stringify(r)}\n`).join('');
         res.writeHead(200, {
@@ -329,6 +330,15 @@ export function createApp(ctx) {
         });
         return res.end(body);
       }
+    }
+
+    // An admin shares a note with apps like it, hides it, or puts it back to new.
+    if (parts[0] === 'records' && parts[1] === 'lessons' && parts.length === 3 && M === 'POST' && ctx.records.isAdmin(user)) {
+      limit(`records:${uid}`, 60, 60000);
+      const body = await readJson(req);
+      const lesson = ctx.playbook.decide(parts[2], String(body.state || ''));
+      if (!lesson) throw new HttpError(400, 'No such note, or state is not new, shared or hidden.');
+      return ok({ lesson: { id: lesson.id, state: lesson.state }, playbook: ctx.playbook.review() });
     }
 
     if (parts[0] === 'accounts') {

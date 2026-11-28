@@ -86,8 +86,8 @@ function snapshot(state) {
   };
 }
 
-// The app's own names, to take out of error texts.
-function namesOf(state, user) {
+// The app's own names, to take out of error texts (and Pilot's notes, lib/playbook.mjs).
+export function namesOf(state, user) {
   const full = state?.source?.fullName || '';
   return [state?.name, state?.slug, full, ...full.split('/'), user?.login, user?.name].filter(Boolean);
 }
@@ -131,6 +131,7 @@ export class Records {
     this.ctx = ctx;
     this.dir = path.join(ctx.config.dataDir, 'records', 'runs');
     this.seen = new Map(); // run id → the state last written, so saves that change nothing don't rewrite it
+    this.cached = null; // every record, until this server writes one (it's the only writer)
   }
 
   // Groups runs of one app without saying whose app it is.
@@ -160,6 +161,7 @@ export class Records {
     try {
       // The user's own services count by what they're for, never by name.
       const accounts = listUserAccounts(this.ctx.store, run.uid).filter((a) => a.connected).map((a) => (a.custom ? `custom:${a.category}` : a.id)).sort();
+      this.cached = null;
       writeJson(this.file(run.id), {
         v: VERSION,
         id: run.id,
@@ -173,6 +175,8 @@ export class Records {
         mode: run.mode || null,
         asked: [...(run.steps || [])],
         ...(run.fix ? { fix: run.fix.map((f) => f.id) } : {}),
+        // How much of the playbook the run got (lib/playbook.mjs), to see later whether it helps.
+        ...(run.given ? { playbook: run.given } : {}),
         budgetUsd: run.budgetUsd ?? null,
         before: snapshot(state),
       });
@@ -218,24 +222,30 @@ export class Records {
       rec.budgetUsd = run.budgetUsd ?? rec.budgetUsd;
       rec.pr = !!run.pr;
       rec.errors = errorsOf(run, words);
+      // What Pilot noted got it past a problem (liftoff_lesson), scrubbed when it was noted.
+      if (run.lessons?.length) rec.lessons = run.lessons.slice(0, 10);
       rec.counts = countsOf(run);
       rec.settled = (rec.settled || 0) + 1;
       rec.updatedAt = new Date().toISOString();
+      this.cached = null;
       writeJson(this.file(run.id), rec);
     } catch (e) {
       console.error(`[liftoff-cloud] run record for ${run.id}:`, e?.message || e);
     }
   }
 
-  // Every record, oldest first.
+  // Every record, oldest first. Kept in memory until a record is written, since
+  // each run's plan reads them all for its playbook (lib/playbook.mjs).
   all() {
+    if (this.cached) return this.cached;
     let files = [];
     try {
       files = fs.readdirSync(this.dir).filter((f) => RUN.test(f.slice(0, -5)) && f.endsWith('.json'));
     } catch {
       return [];
     }
-    return files.map((f) => readJson(path.join(this.dir, f))).filter((r) => r?.v).sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+    this.cached = files.map((f) => readJson(path.join(this.dir, f))).filter((r) => r?.v).sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+    return this.cached;
   }
 
   summary() {
