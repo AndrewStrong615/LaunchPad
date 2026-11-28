@@ -988,13 +988,13 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
   .watch .row .end { margin-left: 0; width: 100%; }
 }
 .watch-alerts { margin: 2px 0 8px; color: var(--muted); }
-.watch-prs { margin: 4px 0 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
-.watch-prs > .k { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
-.watch-prs > .small { margin: 4px 0 8px; color: var(--ink-2); }
-.watch-prs .watch-lines a { color: var(--ink); text-decoration: none; font-weight: 550; }
-.watch-prs .watch-lines a:hover { text-decoration: underline; }
-.watch-prs .watch-lines li span { overflow-wrap: anywhere; }
-.watch-prs > .row > .btn.quiet:only-child { margin-left: -15px; }
+.watch-prs, .watch-checkup { margin: 4px 0 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.watch-prs > .k, .watch-checkup > .k { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.watch-prs > .small, .watch-checkup > .small { margin: 4px 0 8px; color: var(--ink-2); }
+.watch-prs .watch-lines a, .watch-checkup .watch-lines a { color: var(--ink); text-decoration: none; font-weight: 550; }
+.watch-prs .watch-lines a:hover, .watch-checkup .watch-lines a:hover { text-decoration: underline; }
+.watch-prs .watch-lines li span, .watch-checkup .watch-lines li span { overflow-wrap: anywhere; }
+.watch-prs > .row > .btn.quiet:only-child, .watch-checkup > .row > .btn.quiet:only-child { margin-left: -15px; }
 .watch-fix { margin: 2px 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 .watch-fix > .small { margin: 0 0 10px; color: var(--ink-2); }
 .watch-fix.flash { animation: fix-flash 1.6s ease-out 1; }

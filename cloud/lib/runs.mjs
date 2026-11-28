@@ -140,7 +140,9 @@ export class RunManager {
   // budgetUsd: what this run may spend (the Launch Pass can lower it).
   // fix: what watching found broken ("Fix it", lib/digest.mjs fixList). A fix
   // run has no launch steps: it finds the cause of each and proves the fix.
-  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null } = {}) {
+  // checkup: Pro's weekly check-up (lib/checkups.mjs), { from, to, changed }:
+  // what broke is in fix, and Pro pays for it, not the Launch Pass's tokens.
+  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null, checkup = null } = {}) {
     const ready = this.readiness();
     if (!ready.ok) throw new HttpError(503, ready.why);
     const { store, config } = this.ctx;
@@ -170,12 +172,13 @@ export class RunManager {
       status: 'starting',
       steps: ordered,
       mode,
-      branch: mode === 'github' ? `liftoff/${fix ? 'fix' : 'launch'}-${day}-${crypto.randomBytes(2).toString('hex')}` : null,
+      branch: mode === 'github' ? `liftoff/${checkup ? 'checkup' : fix ? 'fix' : 'launch'}-${day}-${crypto.randomBytes(2).toString('hex')}` : null,
       note: String(note || '').trim().slice(0, 1000) || null,
       model: model || this.defaultModel(uid),
       createdAt: new Date().toISOString(),
       budgetUsd: Math.round((budgetUsd ?? config.runBudgetUsd) * 100) / 100,
       cost: null,
+      ...(checkup ? { checkup: { from: checkup.from || null, to: checkup.to || null, changed: !!checkup.changed } } : {}),
       pending: [],
       events: [],
       seq: 0,
@@ -193,12 +196,12 @@ export class RunManager {
     this.ctx.records?.begin(run, state);
     // The app's launch outcome: its first run, and how many it has had (lib/outcomes.mjs).
     this.ctx.outcomes?.started(run, state);
-    this.push(run, { kind: 'status', text: run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
+    this.push(run, { kind: 'status', text: run.checkup ? 'Starting the weekly check-up' : run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
     this.save(run);
     store.updateApp(uid, slug, (s) => {
       // Starting a run on the steps shown means the plan, and what the app does, looks right.
       if (!s.profile?.confirmedAt) confirmProfile(s);
-      s.log.push({ at: run.createdAt, msg: run.fix ? `Started a cloud run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
+      s.log.push({ at: run.createdAt, msg: run.checkup ? 'Started the weekly check-up' : run.fix ? `Started a cloud run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
     });
 
     // The slow part (vault, upload, session) happens after the response.
@@ -231,7 +234,7 @@ export class RunManager {
       run.uploadFileId = file.id;
       resources.push({ type: 'file', file_id: file.id, mount_path: '/app.zip' });
     }
-    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix, learned: run.learned });
+    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix, checkup: run.checkup, learned: run.learned });
     const session = await client.beta.sessions.create({
       // The agent's prompt and tools, on the model picked for this run.
       agent: { type: 'agent_with_overrides', id: config.anthropic.agentId, model: { id: run.model || DEFAULT_MODEL, effort: EFFORT } },
@@ -388,7 +391,7 @@ export class RunManager {
     switch (ev.type) {
       case 'user.message': {
         const text = textOf(ev.content);
-        if (!run.events.some((e) => e.kind === 'kickoff')) this.push(run, { id: ev.id, at, kind: 'kickoff', text: `${this.name} got the ${run.fix ? 'list of what broke' : 'launch brief'}${run.learned ? `, with ${run.learned}` : ''}`, detail: clip(text, 4000) });
+        if (!run.events.some((e) => e.kind === 'kickoff')) this.push(run, { id: ev.id, at, kind: 'kickoff', text: `${this.name} got the ${run.checkup ? 'check-up brief' : run.fix ? 'list of what broke' : 'launch brief'}${run.learned ? `, with ${run.learned}` : ''}`, detail: clip(text, 4000) });
         else if (!run.events.some((e) => e.id === ev.id) && !run.events.some((e) => e.kind === 'you' && e.text === text && !e.id)) this.push(run, { id: ev.id, at, kind: 'you', text: clip(text, 4000) });
         break;
       }

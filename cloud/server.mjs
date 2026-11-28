@@ -16,6 +16,7 @@ import { Billing } from './lib/billing.mjs';
 import { Records } from './lib/records.mjs';
 import { Playbook } from './lib/playbook.mjs';
 import { Outcomes } from './lib/outcomes.mjs';
+import { Checkups } from './lib/checkups.mjs';
 import { Watcher } from './lib/watch.mjs';
 import { PullChecks } from './lib/prs.mjs';
 import { Digests } from './lib/digest.mjs';
@@ -54,6 +55,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.watch = new Watcher(ctx, watch);
   ctx.prs = new PullChecks(ctx, { now: watch?.now });
   ctx.digest = new Digests(ctx, { now: watch?.now });
+  ctx.checkups = new Checkups(ctx, { now: watch?.now });
   ctx.keylog = new KeyLog(ctx);
   ctx.alerts = new Alerts(ctx);
   ctx.watch.on((uid, slug, ev) => ctx.alerts.incident(uid, slug, ev));
@@ -79,10 +81,14 @@ export async function startCloud(config = loadConfig(), deps = {}) {
   const missing = legalMissing(config);
   if (config.billing.secretKey && missing.length) console.warn(`[liftoff-cloud] Payments are on, but /privacy, /terms and /refunds still show placeholders. Set ${missing.map((m) => m.env).join(', ')}.`);
   const resumed = ctx.runs.resumeAll();
-  if (deps.watch?.autostart !== false) ctx.watch.start();
+  if (deps.watch?.autostart !== false) {
+    ctx.watch.start();
+    ctx.checkups.start();
+  }
   const stop = async () => {
     server.close();
     await ctx.watch.stop();
+    await ctx.checkups.stop();
     await ctx.runs.close();
   };
   return { server, ctx, stop, resumed, url: `http://localhost:${server.address().port}` };

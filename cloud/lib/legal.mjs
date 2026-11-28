@@ -90,6 +90,7 @@ function facts(config) {
     tokens: esc(tokenWord(toTokens(b.claudeUsd, rate))),
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
+    checkups: config.checkups?.on !== false,
   };
 }
 
@@ -150,6 +151,7 @@ function terms(f) {
     h2('pro', '7. Pro'),
     ul([
       `Pro is ${f.pro} a month per app, for Liftoff watching it once it’s live: its site every few minutes, every launch check again each day, and an alert when something breaks.`,
+      f.checkups ? `For apps from GitHub, Pro also includes a weekly check-up: when the app’s code changed or a check broke that week, ${f.ai} looks it over, fixes what it can and opens a draft pull request for you to review. Nothing changes in your app until you merge it. It doesn’t use the Launch Pass’s tokens, and you can turn it off on the app’s page.` : null,
       'It renews each month until you cancel. Cancel any time on the app’s page or on Stripe’s billing page. Watching carries on until the end of the month you’ve paid for, and nothing more is charged.',
       `Added during the ${f.days} days that come with a Launch Pass, Pro charges nothing until those days end. Cancel before then and you pay nothing.`,
       'If a payment fails, Stripe tries again for a while and watching carries on. If it keeps failing, Pro ends.',
