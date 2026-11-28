@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { assistantName, tokensPerUsd } from './brand.mjs';
 import { legalConfig } from './legal.mjs';
 import { connectConfig } from './connect.mjs';
+import { liteSteps } from './engine.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -12,6 +13,9 @@ const whole = (v, max, fallback) => (v !== undefined && v !== '' && Number.isInt
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const dayOfWeek = (v, fallback) => (DAYS.includes(String(v ?? '').toLowerCase()) ? DAYS.indexOf(String(v).toLowerCase()) : whole(v, 6, fallback));
 const hourOfDay = (v, fallback) => whole(v, 23, fallback);
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const effortOf = (v, fallback) => (EFFORTS.includes(String(v ?? '').toLowerCase()) ? String(v).toLowerCase() : fallback);
+const yes = (v) => ['1', 'true', 'yes', 'on'].includes(String(v ?? '').toLowerCase());
 
 export function loadConfig(env = process.env) {
   const port = Number(env.PORT || 8787);
@@ -77,6 +81,15 @@ export function loadConfig(env = process.env) {
     // The model runs use unless the person picks another: a model id or a mode
     // (see MODELS in lib/agent.mjs).
     runModel: env.LIFTOFF_RUN_MODEL || null,
+    // What does the work behind each mode (ENGINES in lib/agent.mjs, routing
+    // in lib/engine.mjs). LIFTOFF_LITE=1 lets Cruise hand light work (quiet
+    // check-ups, runs of light steps only) to Lite, a much cheaper model.
+    // Effort per engine: low, medium, high (the default), xhigh or max.
+    engines: {
+      lite: { on: yes(env.LIFTOFF_LITE), effort: effortOf(env.LIFTOFF_LITE_EFFORT, 'high'), steps: liteSteps(env.LIFTOFF_LITE_STEPS) },
+      cruise: { effort: effortOf(env.LIFTOFF_CRUISE_EFFORT, 'high') },
+      boost: { effort: effortOf(env.LIFTOFF_BOOST_EFFORT, 'high') },
+    },
     // What people see (lib/brand.mjs): the assistant's name, and how many
     // tokens make a dollar of model spend.
     assistant: assistantName(env.LIFTOFF_ASSISTANT_NAME),

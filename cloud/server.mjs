@@ -111,7 +111,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`  Launch Pass: ${ctx.billing.enabled ? `$${pay.passUsd} with $${pay.claudeUsd} of Claude time, shown as ${tokenWord(toTokens(pay.claudeUsd, config.tokensPerUsd))} (Stripe ${/^(sk|rk)_live_/.test(pay.secretKey) ? 'live' : 'test'} mode${pay.webhookSecret ? '' : ', no webhook secret'})` : 'off, everything is free (set LIFTOFF_STRIPE_SECRET_KEY)'}`);
   console.log(`  watching: ${config.watch.on ? `live sites every ${config.watch.uptimeMinutes} min, every check again every ${config.watch.dailyHours} h` : 'off (LIFTOFF_WATCH=0)'}`);
   console.log(`  assistant: ${config.assistant}, ${config.tokensPerUsd} tokens to the dollar of Claude time`);
-  console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
+  console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${config.engines?.lite?.on ? ', with Lite for light work' : ''}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
   if (config.runModel && !modelFor(config.runModel)) console.log(`  LIFTOFF_RUN_MODEL=${config.runModel} isn't one of the modes or models runs can use, so runs default to ${ctx.runs.defaultModel()}`);
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, async () => {

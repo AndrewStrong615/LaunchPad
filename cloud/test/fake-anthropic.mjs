@@ -96,10 +96,17 @@ export function fakeAnthropic(scenario = async () => {}) {
               return res.result;
             },
             waitFor: (pred, timeout) => waitFor(s, pred, timeout),
-            // Finish the turn. The cost (in cents) is on the session, not in an event.
-            end: (cents = '125') => {
+            // Finish the turn. The cost (in cents) is on the session, not in an event,
+            // and so are the token counts, when a test gives them (the API's usage shape).
+            end: (cents = '125', usage = null) => {
               s.cost = cents;
+              if (usage) s.usage = usage;
               emit(s, { type: 'session.status_idle', stop_reason: { type: 'end_turn' } });
+            },
+            // What the session has spent so far, as the session reads it while it waits on a tool.
+            spend: (cents, usage = null) => {
+              s.cost = cents;
+              if (usage) s.usage = usage;
             },
           };
           // Spend reaches the budget: pause until the server raises it.
@@ -121,7 +128,7 @@ export function fakeAnthropic(scenario = async () => {}) {
         async retrieve(sid) {
           const s = sessions.get(sid);
           if (!s) throw Object.assign(new Error('not found'), { status: 404, headers: {} });
-          return { id: sid, status: 'idle', budget: s.budget, usage: s.cost == null ? {} : { list_cost: { amount: s.cost, currency: 'USD' } } };
+          return { id: sid, status: 'idle', budget: s.budget, usage: { ...(s.usage || {}), ...(s.cost == null ? {} : { list_cost: { amount: s.cost, currency: 'USD' } }) } };
         },
         async update(sid, params) {
           calls.push(['sessions.update', sid, params]);

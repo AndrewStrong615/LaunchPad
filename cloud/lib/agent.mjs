@@ -31,7 +31,23 @@ export const tierOf = (model) => MODELS.find((m) => m.id === model)?.tier || nul
 export const modelFor = (value) => MODELS.find((m) => m.tier === value || m.id === value)?.id || null;
 export const tierLabel = (tier) => MODELS.find((m) => m.tier === tier)?.label || tier;
 export const EFFORT = 'high';
-export const PROMPT_VERSION = '5';
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// What does a run's work, on the server's side of a mode. Boost runs on its
+// model. Cruise runs on its own, or hands light work to Lite when
+// LIFTOFF_LITE is on (lib/engine.mjs). Lite's model costs about a twentieth
+// of Cruise's per token while a request's prompt stays under 100,000 tokens,
+// and a fifth past that. Only the admin run records name the engine.
+export const ENGINES = [
+  { id: 'lite', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', label: 'Lite' },
+  ...MODELS.map((m) => ({ id: m.tier, model: m.id, name: m.name, label: m.label })),
+];
+export const engineOf = (model) => ENGINES.find((e) => e.model === model)?.id || null;
+// The engine's model and effort on this server (config.engines, lib/config.mjs).
+export function engineSpec(id, engines = {}) {
+  const e = ENGINES.find((x) => x.id === id) || ENGINES.find((x) => x.id === 'cruise');
+  return { id: e.id, model: e.model, name: e.name, label: e.label, effort: engines[e.id]?.effort || EFFORT };
+}
+export const PROMPT_VERSION = '6';
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -158,6 +174,9 @@ The user can add services Liftoff doesn't list (customServices in liftoff_plan: 
 
 ## Network
 The sandbox reaches package registries, GitHub and the built-in services' APIs, and nothing else (the user's own services go through liftoff_call). You can't open the user's live site from the sandbox: liftoff_verify checks it from the Liftoff server, and liftoff_prove_purchase drives it in Liftoff's own browser.
+
+## Command output
+Everything a command prints stays in this conversation and is read again on every later turn, so keep it short: install packages quietly (\`npm install --silent\`, \`--no-progress\`), pipe long output like build logs and test runs through \`tail -n 40\`, and read large files in parts. Look at more of the output when a command fails.
 
 ## Order and safety
 - Run the steps you were given in the order liftoff_plan lists them. liftoff_step refuses a step whose needs aren't finished: finish or skip those first.
