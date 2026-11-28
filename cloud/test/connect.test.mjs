@@ -143,6 +143,13 @@ test('a service connects in one click, with state and PKCE checked, and comes ba
     assert.equal(r.location, '/?connect=expired&service=supabase#accounts');
     assert.equal(svc.calls.length, before);
 
+    // From a tab of an app's page (Settings), back to that tab.
+    r = await visit('/connect/supabase?next=%23greenrow%2Fsettings');
+    st = new URL(r.location).searchParams;
+    svc.challenge = st.get('code_challenge');
+    r = await visit(`/connect/supabase/callback?code=sb_code&state=${st.get('state')}`);
+    assert.equal(r.location, '/?connected=supabase#greenrow/settings');
+
     // A next that isn't a place in the app falls back to Accounts.
     r = await visit('/connect/supabase?next=https%3A%2F%2Fevil.example');
     st = new URL(r.location).searchParams;

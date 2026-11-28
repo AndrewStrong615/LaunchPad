@@ -383,7 +383,8 @@ export class Billing {
 
   // What the Flight Board shows.
   view(uid, state) {
-    if (!this.enabled) return { enabled: false, unlocked: true };
+    // Off, everything is free; the Plan tab still says what's for sale, and at what price.
+    if (!this.enabled) return { enabled: false, unlocked: true, off: { passUsd: this.cfg.passUsd, proUsd: this.cfg.proUsd, doneUsd: this.cfg.done?.usd || null } };
     const free = this.free(uid);
     const p = this.pass(uid, state.slug);
     const fit = this.fit(uid, state);
@@ -481,7 +482,7 @@ export class Billing {
       'payment_intent_data[metadata][uid]': uid,
       'payment_intent_data[metadata][slug]': slug,
       success_url: `${base}/billing/done?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}/#${encodeURIComponent(slug)}`,
+      cancel_url: `${base}/#${encodeURIComponent(slug)}/plan`,
     };
     if (done) form['metadata[plan]'] = form['payment_intent_data[metadata][plan]'] = 'done';
     const session = await this.stripe('POST', 'checkout/sessions', form);
@@ -570,7 +571,7 @@ export class Billing {
       'subscription_data[metadata][uid]': uid,
       'subscription_data[metadata][slug]': slug,
       success_url: `${base}/billing/done?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}/#${encodeURIComponent(slug)}`,
+      cancel_url: `${base}/#${encodeURIComponent(slug)}/plan`,
     };
     const trialEnd = cur.via === 'pass' ? Math.floor(Date.parse(cur.until) / 1000) : 0;
     if (trialEnd - now / 1000 >= MIN_TRIAL_S) form['subscription_data[trial_end]'] = String(trialEnd);
@@ -697,7 +698,7 @@ export class Billing {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
     const customer = this.load(uid).customer;
     if (!customer) throw new HttpError(404, 'Nothing billed by Liftoff yet.');
-    const s = await this.stripe('POST', 'billing_portal/sessions', { customer, return_url: `${this.ctx.config.publicUrl}/#${encodeURIComponent(slug)}` }, { problem: "Stripe's billing page didn't open just now. Try again in a minute." });
+    const s = await this.stripe('POST', 'billing_portal/sessions', { customer, return_url: `${this.ctx.config.publicUrl}/#${encodeURIComponent(slug)}/plan` }, { problem: "Stripe's billing page didn't open just now. Try again in a minute." });
     if (typeof s.url !== 'string' || !/^https:\/\//.test(s.url)) throw new HttpError(502, "Stripe didn't return a billing page.");
     return { url: s.url };
   }

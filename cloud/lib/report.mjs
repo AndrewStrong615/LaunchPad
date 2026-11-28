@@ -331,8 +331,10 @@ function section(title, intro, rows, { folded = false, count = rows.length } = {
 // now: badgeNow() for the app, when this is its newest report; newer: the
 // newest report's id, when this one isn't; withdrawn: when Liftoff withdrew
 // the app's certificate (its Launch Pass was refunded or disputed), for every
-// report of the app. Why is never said.
-export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null, withdrawn = null } = {}) {
+// report of the app. Why is never said. embed: the owner sees the same page
+// on the app's Report tab, framed by Liftoff Cloud: without the top bar and
+// the sign-up button, in the app's light or dark, and links open a new tab.
+export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null, withdrawn = null, embed = false } = {}) {
   const r = report;
   const by = (who) => (who === 'claude' ? assistant : BY[who]);
   const unnamed = r.checks.filter(unnamedInPublic).length;
@@ -381,10 +383,10 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   else if (now?.live) since = `<p class="since">${DOT}<span>Liftoff is watching ${esc(r.app.name)} and checks it again every day. Not every required check passes right now, so the badge doesn't say certified until they do.</span></p>`;
   else if (r.certified && now && !now.certified) since = `<p class="since">${DOT}<span>Liftoff certifies a launch for ${PROOF_MAX_AGE_DAYS} days after its report, or for as long as Liftoff keeps watching the app. This certificate ended on ${esc(longDate(now.until))}.</span></p>`;
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html lang="en"${embed ? ' class="embed"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(r.app.name)}: launch report · Liftoff</title>
-<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head><body><main>
-<header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>Launch report</span></header>
+${embed ? '<base target="_blank"><script src="/theme.js"></script>' : ''}<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head><body><main>
+${embed ? '' : `<header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>Launch report</span></header>`}
 <h1>${esc(r.app.name)}</h1><p class="meta">${[esc(r.app.framework), esc((r.app.platforms || []).join(', ')), live].filter(Boolean).join(' · ')}</p>
 ${verdict}
 ${since}
@@ -397,7 +399,7 @@ ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed 
 ${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
 <footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
-<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>
+${embed ? '' : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`}
 ${legalLinks()}</footer>
 </main></body></html>`;
 }

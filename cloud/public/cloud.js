@@ -49,7 +49,7 @@
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Cloud-only state.
-  const C = { me: null, slug: null, run: null, runs: null, pick: {}, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, open: {}, sent: null, zipName: '', autoScroll: 0 };
+  const C = { me: null, slug: null, run: null, runs: null, pick: {}, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, open: {}, sent: null, zipName: '', autoScroll: 0, reportShown: {}, frameH: {} };
   const ai = () => C.me?.assistant?.name || 'Pilot';
   const tiers = () => C.me?.tiers?.choices || [];
   const tierLabel = (id) => tiers().find((t) => t.id === id)?.label || id;
@@ -1432,7 +1432,7 @@
     const { url } = await post(`/api/apps/${slug}/pass`, { plan: 'done' });
     location.href = url;
   });
-  const passHint = () => h('span', { class: 'small pass-hint' }, icon('rocket'), 'Part of the Launch Pass');
+  const passHint = () => h('button', { class: 'small pass-hint', type: 'button', title: 'Open the Plan tab', onclick: () => Board.setTab('plan') }, icon('rocket'), 'Part of the Launch Pass');
   // Liftoff's own terms and refund policy (lib/legal.mjs), next to every button that pays.
   const legalLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
   const agree = (lead = 'Paying through Stripe, you agree to') => h('p', { class: 'small agree' }, `${lead} Liftoff’s `, legalLink('/terms', 'Terms'), ' and ', legalLink('/refunds', 'Refund Policy'), '.');
@@ -1541,6 +1541,14 @@
   const PROOF_NEXT = ['Opening the app', 'Signing up', 'Paying with the test card', 'Waiting for Pro to unlock', 'Cancelling in Stripe', 'Waiting for Pro to lock', "Checking Stripe's records"];
   const hostOf = (u) => { try { return new URL(u).host; } catch { return null; } };
 
+  // Where to fix what a card says is missing, now that the page has tabs.
+  function fixWhere(app, text) {
+    const to = /preview\.url|signup\.path/.test(text) ? ['Open Service details', () => { C.open[`svc:${app.slug}`] = true; Board.setTab('settings'); }]
+      : /under Deployments/.test(text) ? ['Open the Live tab', () => Board.setTab('live')]
+      : /Accounts page/.test(text) ? ['Open Accounts', () => go('accounts')] : null;
+    return to ? [' ', h('button', { class: 'link', type: 'button', onclick: to[1] }, to[0])] : null;
+  }
+
   function proofCard(app) {
     const p = app.cloud?.proof;
     if (!p || !p.applies) return null;
@@ -1559,7 +1567,7 @@
         h('span', { class: 'end sub' }, when)),
       h('div', { class: 'card-body' },
         h('p', { class: 'small proof-what' }, `Liftoff opens ${hostOf(p.url) || 'your test-mode deploy'} in its own browser, signs up as a new user, buys Pro with Stripe’s test card, cancels, and checks Pro locks again. Stripe’s records decide the result.`),
-        p.blocker ? h('p', { class: 'proof-block' }, p.blocker) : null,
+        p.blocker ? h('p', { class: 'proof-block' }, p.blocker, fixWhere(app, p.blocker)) : null,
         steps.length || live ? h('ol', { class: 'proof-steps' },
           steps.map((s, i) => h('li', { key: `${last.id}:${i}`, class: s.ok ? 'ok' : 'no' },
             icon(s.ok ? 'checkCircle' : 'x'),
@@ -1633,8 +1641,7 @@
         now.unnamed ? h('p', { class: 'small report-what' }, `The public page counts ${now.unnamed === 1 ? 'the security check' : `the ${now.unnamed} security checks`} that haven’t passed without naming ${now.unnamed === 1 ? 'it' : 'them'}, so it doesn’t point anyone at a weakness.`) : null,
         h('div', { class: 'row' },
           h('button', { class: `btn${now.certified || !latest ? ' primary' : ''}`, disabled: locked(app), onclick: create }, icon('flag'), latest ? 'Make a new report' : 'Make the report'),
-          locked(app) ? passHint() : null,
-          latest ? h('a', { class: 'btn', href: latest.url, target: '_blank', rel: 'noopener' }, 'Open the report', icon('external')) : null),
+          locked(app) ? passHint() : null),
         badge ? h('div', { class: 'report-badge' },
           h('div', { class: 'k' }, 'Badge for your site'),
           h('div', { class: 'small' }, badgeSays(app, badge.says)),
@@ -1648,7 +1655,7 @@
           h('summary', {}, `Earlier reports (${r.history.length - 1})`),
           h('ul', {}, r.history.slice(1).map((x) => h('li', { key: x.id },
             h('span', { class: `pill sm${x.certified && !badge?.says?.withdrawn ? ' good' : ''}` }, x.certified ? (badge?.says?.withdrawn ? 'Withdrawn' : 'Certified') : 'Not certified'),
-            h('a', { class: 'grow', href: x.url, target: '_blank', rel: 'noopener' }, `${longDay(x.at)} · score ${x.score}`),
+            h('button', { class: 'linkish grow', type: 'button', 'aria-pressed': String(C.reportShown[app.slug] === x.id), onclick: () => { C.reportShown[app.slug] = x.id; render(); } }, `${longDay(x.at)} · score ${x.score}`),
             h('button', { class: 'btn sm ghost', title: 'Take this report down', 'aria-label': 'Take this report down', onclick: takeDown(x.id) }, icon('trash')))))) : null,
         latest ? h('p', { class: 'small report-down' }, h('button', { class: 'link', onclick: takeDown(latest.id) }, 'Take the newest report down')) : null));
   }
@@ -1690,37 +1697,20 @@
       h('span', { class: 'end sub' }, w.watching && w.uptime ? `Checked ${ago(w.uptime.at)}` : w.paused ? 'Paused' : ''));
     const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} every ${w.everyMinutes} minutes, runs every check again once a day, and tells you when something breaks.`;
 
-    // Pro (lib/billing.mjs), the monthly plan that pays for watching.
+    // Pro (lib/billing.mjs) pays for watching. It's managed on the Plan tab;
+    // here one line says where it stands.
     const price = app.cloud?.pass?.pro ? `${usd0(app.cloud.pass.pro.usd)}/month` : '';
-    const startPro = (e) => busy(e.currentTarget, async () => {
-      const { url } = await post(`/api/apps/${app.slug}/pro`);
-      location.href = url;
-    });
-    const renew = (on) => (e) => busy(e.currentTarget, async () => {
-      await post(`/api/apps/${app.slug}/pro/renew`, { renew: on });
-      toast(on ? 'Pro renews again' : 'Pro won’t renew. Liftoff keeps watching until the month you paid for ends.');
-      await refresh(true);
-    });
-    const billingPage = (e) => busy(e.currentTarget, async () => {
-      const { url } = await post(`/api/apps/${app.slug}/pro/billing`);
-      location.href = url;
-    });
-    const planBlock = (text, buttons, tone = '') => h('div', { class: `watch-plan${tone ? ` ${tone}` : ''}` },
-      h('p', { class: 'small' }, text), buttons.length ? h('div', { class: 'row' }, buttons) : null);
     const badgeLine = !!app.cloud?.report?.badge;
     const plan = () => {
       const pro = w.pro;
-      if (pro?.via === 'pass') {
-        return [planBlock(`Included with the Launch Pass until ${shortDay(pro.until)}. To keep watching after that${badgeLine ? ', and the badge live' : ''}, add Pro (${price}): nothing is charged before ${shortDay(pro.until)}.`,
-          [h('button', { class: 'btn', onclick: startPro }, icon('activity'), 'Add Pro')]), agree('Adding Pro, you agree to')];
-      }
       const p = pro?.via === 'pro' ? pro.plan : null;
-      if (!p) return null;
-      const manage = app.cloud.pass.pro?.billingPage ? h('button', { class: 'btn quiet', onclick: billingPage }, 'Billing') : null;
-      if (p.pastDue) return planBlock('Stripe couldn’t take the last Pro payment and is trying again. Update the card so watching doesn’t stop.', [h('button', { class: 'btn primary', onclick: billingPage }, 'Update the card')], 'bad');
-      if (p.endsAt) return planBlock(`Pro ends on ${shortDay(p.endsAt)}, and watching stops then.`, [h('button', { class: 'btn', onclick: renew(true) }, 'Keep Pro'), manage].filter(Boolean));
-      const when = p.chargesFrom ? `first payment on ${shortDay(p.chargesFrom)}, when the Launch Pass days end` : p.renewsAt ? `renews on ${shortDay(p.renewsAt)}` : 'monthly';
-      return planBlock(`Pro: ${price}, ${when}.`, [manage, h('button', { class: 'btn quiet', onclick: renew(false) }, 'Cancel Pro')].filter(Boolean));
+      const said = pro?.via === 'pass' ? `Included with the Launch Pass until ${shortDay(pro.until)}.`
+        : p?.pastDue ? 'Stripe couldn’t take the last Pro payment.'
+        : p?.endsAt ? `Pro ends on ${shortDay(p.endsAt)}, and watching stops then.`
+        : p ? 'Watching is on Pro.' : null;
+      if (!said) return null;
+      return h('p', { class: `small watch-plan-line${p?.pastDue ? ' bad' : ''}` }, `${said} `,
+        h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('plan') }, p?.pastDue ? 'Update the card on the Plan tab' : 'Manage Pro on the Plan tab'));
     };
 
     // Pull requests on GitHub (lib/prs.mjs): checked before they merge, when on.
@@ -1789,7 +1779,7 @@
         body.push(h('p', { class: 'small watch-note' }, ended
           ? `The 30 days of watching that came with this app’s Launch Pass ended on ${shortDay(w.pro.until)}. Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
           : `Watching is part of Pro: ${price} for this app${app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off' ? `, with a weekly check-up by ${ai()}` : ''}, and you can cancel any time. A Launch Pass includes the first 30 days.`),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro(app.slug) }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
         agree('Starting Pro, you agree to'));
       }
       if (w.why === 'paused') {
@@ -1876,8 +1866,14 @@
         h('button', { class: 'btn', type: 'submit', 'aria-label': 'Save the live address' }, 'Save')));
   }
 
-  function settingsCard(app) {
+  // The ids Verify and Pulse use to find the app's project at each service.
+  // Most are found by themselves, so they sit folded under the Settings tab.
+  function serviceSettingsCard(app) {
     const keys = C.me?.settings || {};
+    const names = Object.keys(keys);
+    if (!names.length) return null;
+    const filled = names.filter((k) => app.config[k]).length;
+    const openKey = `svc:${app.slug}`;
     const save = (k, value) => {
       if ((app.config[k] || '') === value.trim()) return;
       busy(null, async () => {
@@ -1886,24 +1882,284 @@
         await refresh(true);
       });
     };
-    return h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Settings'), h('span', { class: 'end sub' }, 'Verify and Pulse read these')),
-      h('div', { class: 'card-body' }, Object.entries(keys).map(([k, d]) => h('div', { class: 'set' },
-        h('div', {}, h('div', { class: 'k' }, k), h('div', { class: 'd' }, d)),
-        h('input', {
-          class: 'in', type: 'text', value: app.config[k] || '', 'aria-label': k, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app' }[k] || '',
-          onchange: (e) => save(k, e.currentTarget.value),
-          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
-        }))),
-      h('div', { class: 'row danger-zone' },
-        h('span', { class: 'small grow' }, 'Removing deletes the imported code, records and run history from Liftoff Cloud. Nothing changes in your repo or services.'),
-        h('button', { class: 'btn danger', onclick: (e) => busy(e.currentTarget, async () => {
-          const plan = app.cloud?.watch?.pro?.via === 'pro' && !app.cloud.watch.pro.plan?.endsAt;
-          if (!confirm(`Remove ${app.name} from Liftoff Cloud?${plan ? ' Its Pro plan stops renewing.' : ''}`)) return;
-          await api(`/api/apps/${app.slug}`, { method: 'DELETE' });
-          await refresh(true);
-          go('overview');
-        }) }, icon('trash'), 'Remove app'))));
+    return h('section', { class: 'card svc-card', key: 'svc' },
+      h('details', { class: 'svc', open: !!C.open[openKey], ontoggle: (e) => { C.open[openKey] = e.currentTarget.open; } },
+        h('summary', { class: 'card-head' }, icon('chevron', 'chev'), h('h2', {}, 'Service details'), h('span', { class: 'count' }, `${filled}/${names.length}`),
+          h('span', { class: 'end sub' }, 'Advanced')),
+        h('div', { class: 'card-body' },
+          h('p', { class: 'small svc-what' }, 'Verify and Pulse read these to find this app’s project at each service. Most are found on their own: fill one in when a check says it can’t find something.'),
+          Object.entries(keys).map(([k, d]) => h('div', { class: 'set', key: k },
+            h('div', {}, h('div', { class: 'k' }, k), h('div', { class: 'd' }, d)),
+            h('input', {
+              class: 'in', type: 'text', value: app.config[k] || '', 'aria-label': k, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app' }[k] || '',
+              onchange: (e) => save(k, e.currentTarget.value),
+              onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
+            }))))));
+  }
+
+  function removeCard(app) {
+    return h('section', { class: 'card remove-card', key: 'remove' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Remove app')),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'row danger-zone' },
+          h('span', { class: 'small grow' }, 'Removing deletes the imported code, records and run history from Liftoff Cloud. Nothing changes in your repo or services.'),
+          h('button', { class: 'btn danger', onclick: (e) => busy(e.currentTarget, async () => {
+            const plan = app.cloud?.watch?.pro?.via === 'pro' && !app.cloud.watch.pro.plan?.endsAt;
+            if (!confirm(`Remove ${app.name} from Liftoff Cloud?${plan ? ' Its Pro plan stops renewing.' : ''}`)) return;
+            await api(`/api/apps/${app.slug}`, { method: 'DELETE' });
+            await refresh(true);
+            go('overview');
+          }) }, icon('trash'), 'Remove app'))));
+  }
+
+  // ---------- the app page's tabs ----------
+
+  // Report (when the app can have one) and Plan join board.js's tabs:
+  // Launch, Checks, Report, Live, Plan, Settings.
+  function appTabs(app, tabs) {
+    const out = tabs.map((t) => ({ ...t }));
+    const at = (id) => out.findIndex((t) => t.id === id);
+    const w = app.cloud?.watch;
+    const live = out[at('live')];
+    if (live && w?.watching) {
+      live.dot = { up: 'live', down: 'down', checking: 'warn', pending: 'run' }[w.status] || '';
+      live.hint = WATCH_WORD[w.status] || '';
+    }
+    const r = app.cloud?.report;
+    if (r) {
+      const withdrawn = !!r.badge?.says?.withdrawn;
+      const cert = r.latest?.certified && !withdrawn;
+      out.splice(at('live'), 0, { id: 'report', label: 'Report', count: cert ? 'Certified' : withdrawn ? 'Withdrawn' : '', tone: cert ? 'good' : withdrawn ? 'warn' : '' });
+    }
+    const p = app.cloud?.pass;
+    const planCount = !p?.enabled ? 'Off' : p.free ? 'Free' : p.pass ? 'Active' : p.revoked ? (p.revoked.why === 'dispute' && p.revoked.open ? 'On hold' : 'Taken back') : '';
+    const pastDue = w?.pro?.plan?.pastDue;
+    out.splice(at('settings'), 0, { id: 'plan', label: 'Plan', count: pastDue ? 'Card failed' : planCount, tone: pastDue || p?.revoked ? 'bad' : p?.pass ? 'good' : '' });
+    return out;
+  }
+
+  // The live site is down: said above every tab, until you look at the Live tab.
+  function downAlert(app) {
+    const w = app.cloud?.watch;
+    if (w?.status !== 'down') return null;
+    const open = w.incidents?.open || [];
+    return h('section', { class: 'card next run-card needs down-alert', key: 'down' },
+      h('span', { class: 'tile' }, icon('activity')),
+      h('div', { class: 'grow' },
+        h('div', { class: 'small' }, 'Watching'),
+        h('h2', {}, `${hostOf(w.target) || app.name} is down`),
+        h('p', {}, open.length ? open.map((i) => i.title).join(' · ') : 'The live site isn’t answering.')),
+      h('div', { class: 'acts' }, h('button', { class: 'btn primary', onclick: () => Board.setTab('live') }, 'See what broke', icon('arrow'))));
+  }
+
+  // The Launch tab's side: where the app's pass stands, and the way to it.
+  function passSummary(app) {
+    const p = app.cloud?.pass;
+    if (!p?.enabled || p.free) return null;
+    const toPlan = h('button', { class: 'btn quiet sm', type: 'button', onclick: () => Board.setTab('plan') }, 'Plan', icon('arrow'));
+    if (p.pass) {
+      const t = p.pass.tokens;
+      return h('section', { class: 'card pass-mini', key: 'pass-mini' },
+        h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'pill sm good' }, 'Active'), h('span', { class: 'end' }, toPlan)),
+        h('div', { class: 'card-body' }, h('p', { class: 'small' }, t.usedUp ? 'The tokens on this pass are used up. Another pass adds more.' : `${num(t.left)} of ${tok(t.included)} left for runs.`)));
+    }
+    return h('section', { class: 'card pass-mini', key: 'pass-mini' },
+      h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'end sub' }, `${usd0(p.price.usd)} once`)),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, p.revoked ? 'This app’s Launch Pass was taken back. The Plan tab says why, and how to get it again.'
+          : `Runs with ${ai()}, the purchase test and the launch report open with the Launch Pass. The scan, Verify and the launch score stay free.`),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => Board.setTab('plan') }, p.revoked ? 'Open the Plan tab' : 'See what’s included', icon('arrow')))));
+  }
+
+  // ---------- Report tab: the report itself, opened right here ----------
+
+  // A report page shown inside the app (/r/<id>?embed=1, same origin): it
+  // takes the height of what's in it, and the app's light or dark.
+  function syncFrame(frame) {
+    let doc;
+    try { doc = frame.contentDocument; } catch { return null; }
+    if (!doc?.documentElement) return null;
+    const t = window.LiftoffTheme?.resolved();
+    if (t && doc.documentElement.dataset.theme !== t) doc.documentElement.dataset.theme = t;
+    return doc;
+  }
+  function fitFrame(frame, id) {
+    const doc = syncFrame(frame);
+    if (!doc?.body) return;
+    frame.__ro?.disconnect();
+    const fit = () => {
+      const px = Math.ceil(doc.documentElement.offsetHeight);
+      if (!px || C.frameH[id] === px) return;
+      C.frameH[id] = px;
+      frame.style.setProperty('height', `${px}px`);
+    };
+    fit();
+    frame.__ro = new ResizeObserver(fit);
+    frame.__ro.observe(doc.documentElement);
+    frame.classList.add('ready');
+  }
+  addEventListener('liftoff-theme', () => { for (const f of document.querySelectorAll('.report-frame')) syncFrame(f); });
+
+  function reportViewer(app, r, x) {
+    const newest = x.id === r.latest?.id;
+    const withdrawn = !!r.badge?.says?.withdrawn;
+    const path = (() => { try { return new URL(x.url).pathname; } catch { return `/r/${x.id}`; } })();
+    const px = C.frameH[x.id];
+    return h('section', { class: 'card report-view', key: `rv-${x.id}` },
+      h('div', { class: 'card-head' }, icon('file'),
+        h('h2', {}, newest ? 'Your launch report' : `Earlier report: ${longDay(x.at)}`),
+        h('span', { class: `pill sm${x.certified && !withdrawn ? ' good' : ''}` }, x.certified ? (withdrawn ? 'Withdrawn' : 'Certified') : 'Not certified'),
+        h('span', { class: 'end' },
+          newest ? null : h('button', { class: 'btn quiet sm', type: 'button', onclick: () => { delete C.reportShown[app.slug]; render(); } }, 'Show the newest'),
+          h('button', { class: 'btn sm', type: 'button', onclick: () => copyText(x.url, 'Copied the report’s link. Anyone with it can open the report.') }, icon('copy'), 'Copy link'),
+          h('a', { class: 'btn sm', href: x.url, target: '_blank', rel: 'noopener' }, 'Public page', icon('external')))),
+      h('p', { class: 'small report-view-what' }, newest
+        ? `What anyone with the link sees, made ${longDay(x.at)}. Make a new report to bring it up to date.`
+        : `A snapshot from ${longDay(x.at)}. Its link still works, and it points readers to the newest report.`),
+      h('iframe', {
+        class: 'report-frame' + (px ? ' ready' : ''), key: `rf-${x.id}`, src: `${path}?embed=1`, title: `${app.name}: launch report, ${longDay(x.at)}`,
+        style: px ? { height: `${px}px` } : {}, onload: (e) => fitFrame(e.currentTarget, x.id),
+      }));
+  }
+
+  function reportTab(app) {
+    const r = app.cloud?.report;
+    if (!r) return null;
+    const want = C.reportShown[app.slug];
+    const x = (want && r.history.find((y) => y.id === want)) || r.latest;
+    if (!x) return Board.twoCols(reportCard(app), null);
+    return Board.twoCols(reportViewer(app, r, x), reportCard(app), 'report-cols');
+  }
+
+  // ---------- Plan tab: everything Liftoff sells for this app ----------
+
+  const startPro = (slug) => (e) => busy(e.currentTarget, async () => {
+    const { url } = await post(`/api/apps/${slug}/pro`);
+    location.href = url;
+  });
+  const renewPro = (slug, on) => (e) => busy(e.currentTarget, async () => {
+    await post(`/api/apps/${slug}/pro/renew`, { renew: on });
+    toast(on ? 'Pro renews again' : 'Pro won’t renew. Liftoff keeps watching until the month you paid for ends.');
+    await refresh(true);
+  });
+  const billingPage = (slug) => (e) => busy(e.currentTarget, async () => {
+    const { url } = await post(`/api/apps/${slug}/pro/billing`);
+    location.href = url;
+  });
+
+  // Pro, the monthly plan that pays for watching (lib/billing.mjs).
+  function proCard(app) {
+    const w = app.cloud?.watch;
+    const pass = app.cloud?.pass;
+    if (!w?.enabled || !pass?.enabled || pass.free || !pass.pro) return null;
+    const pro = w.pro || { via: 'none' };
+    const price = `${usd0(pass.pro.usd)}/month`;
+    const badge = !!app.cloud?.report?.badge;
+    const checkups = app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off';
+    const what = h('ul', { class: 'pass-list' },
+      h('li', { key: 'site' }, icon('check'), h('span', {}, `Liftoff checks the live site every ${w.everyMinutes} minutes and runs every check again each day`)),
+      h('li', { key: 'alerts' }, icon('check'), h('span', {}, 'Alerts in Slack or Discord when something breaks, and a weekly digest')),
+      badge ? h('li', { key: 'badge' }, icon('check'), h('span', {}, 'The “Launch certified” badge stays live while every check passes')) : null,
+      checkups ? h('li', { key: 'checkup' }, icon('check'), h('span', {}, `A weekly check-up by ${ai()}, who fixes what broke in a pull request`)) : null);
+    const p = pro.via === 'pro' ? pro.plan : null;
+    const manage = pass.pro.billingPage ? h('button', { class: 'btn quiet', type: 'button', onclick: billingPage(app.slug) }, 'Billing', icon('external')) : null;
+    let pill = null;
+    let said;
+    let acts = [];
+    let agreeTo = null;
+    if (p?.pastDue) {
+      pill = h('span', { class: 'pill sm bad' }, 'Payment failed');
+      said = 'Stripe couldn’t take the last Pro payment and is trying again. Update the card so watching doesn’t stop.';
+      acts = [h('button', { class: 'btn primary', type: 'button', onclick: billingPage(app.slug) }, 'Update the card')];
+    } else if (p?.endsAt) {
+      pill = h('span', { class: 'pill sm warn' }, `Ends ${shortDay(p.endsAt)}`);
+      said = `Pro ends on ${shortDay(p.endsAt)}, and watching stops then.`;
+      acts = [h('button', { class: 'btn', type: 'button', onclick: renewPro(app.slug, true) }, 'Keep Pro'), manage];
+    } else if (p) {
+      pill = h('span', { class: 'pill sm good' }, 'On');
+      const when = p.chargesFrom ? `first payment on ${shortDay(p.chargesFrom)}, when the Launch Pass days end` : p.renewsAt ? `renews on ${shortDay(p.renewsAt)}` : 'monthly';
+      said = `Pro: ${price}, ${when}.`;
+      acts = [manage, h('button', { class: 'btn quiet', type: 'button', onclick: renewPro(app.slug, false) }, 'Cancel Pro')];
+    } else if (pro.via === 'pass') {
+      pill = h('span', { class: 'pill sm good' }, 'Included');
+      said = `Included with the Launch Pass until ${shortDay(pro.until)}. To keep watching after that${badge ? ', and the badge live' : ''}, add Pro: nothing is charged before ${shortDay(pro.until)}.`;
+      acts = [h('button', { class: 'btn', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Add Pro · ${price}`)];
+      agreeTo = agree('Adding Pro, you agree to');
+    } else if (pro.via === 'ended') {
+      pill = h('span', { class: 'pill sm' }, 'Ended');
+      said = `The 30 days of watching that came with the Launch Pass ended on ${shortDay(pro.until)}. Pro keeps it going, and you can cancel any time.`;
+      acts = [h('button', { class: 'btn primary', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Keep watching · ${price}`)];
+      agreeTo = agree('Starting Pro, you agree to');
+    } else {
+      said = 'Pro is per app, and you can cancel any time. A Launch Pass includes the first 30 days.';
+      acts = [h('button', { class: 'btn', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Start Pro · ${price}`)];
+      agreeTo = agree('Starting Pro, you agree to');
+    }
+    // Nothing to watch yet: no plan to start until the app has a live address.
+    const noAddress = w.why === 'no-live-url' && !p;
+    if (noAddress) {
+      acts = [];
+      agreeTo = null;
+    }
+    return h('section', { class: 'card pro-card', key: 'pro' },
+      h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Pro'), pill, h('span', { class: 'end sub' }, price)),
+      h('div', { class: 'card-body' },
+        what,
+        h('p', { class: 'small' }, said),
+        noAddress ? h('p', { class: 'small pro-note' }, 'Watching starts once the app has a live address. ', h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('live') }, 'Add it on the Live tab')) : null,
+        acts.filter(Boolean).length ? h('div', { class: 'row' }, acts.filter(Boolean)) : null,
+        agreeTo));
+  }
+
+  // Payments off on this server (no LIFTOFF_STRIPE_SECRET_KEY): everything is
+  // free, and the tab says so instead of hiding. Admins see how to turn it on.
+  function planOffCard(app) {
+    const o = app.cloud?.pass?.off || {};
+    const price = (n, how) => (n ? `${usd0(n)} ${how}` : null);
+    const sells = [
+      ['rocket', 'Launch Pass', price(o.passUsd, 'once per app'), `Runs with ${ai()} (tokens included), the purchase test, the launch report and badge, and 30 days of watching.`],
+      ['activity', 'Pro', price(o.proUsd, 'a month per app'), `Keeps watching after those 30 days: alerts, the live badge and a weekly check-up by ${ai()}.`],
+      ['shield', 'Done for you', o.doneUsd ? price(o.doneUsd, 'per app') : 'not on sale yet', `${ai()} does every step, and the app is Launch certified in time or Liftoff refunds it.`],
+    ];
+    const code = (t) => h('code', { class: 'mono' }, t);
+    const webhook = `${location.origin}/billing/stripe-webhook`;
+    const setup = C.me?.admin ? h('div', { class: 'plan-setup' },
+      h('div', { class: 'k' }, 'Turn payments on', h('span', { class: 'pill sm' }, 'Admin')),
+      h('ol', { class: 'plan-steps' },
+        h('li', { key: 'key' }, 'In Stripe, test mode first, copy the secret key into ', code('LIFTOFF_STRIPE_SECRET_KEY'), ' (Render, Environment).'),
+        h('li', { key: 'hook' }, 'Add a webhook endpoint at ', h('span', { class: 'copy-row' }, code(webhook), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': 'Copy the webhook address', onclick: () => Board.copy(webhook) }, icon('copy'))),
+          ' and copy its signing secret into ', code('LIFTOFF_STRIPE_WEBHOOK_SECRET'), '.',
+          h('details', { class: 'plan-events' }, h('summary', {}, 'Events to send'),
+            h('div', { class: 'small mono' }, 'checkout.session.completed, checkout.session.async_payment_succeeded, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created, charge.dispute.updated, charge.dispute.closed'))),
+        h('li', { key: 'portal' }, 'In Stripe, open Settings, Billing, Customer portal and save it once, so Pro’s Billing button opens.'),
+        h('li', { key: 'prices' }, 'Prices: ', code('LIFTOFF_PASS_USD'), ` (now ${usd0(o.passUsd || 149)}), `, code('LIFTOFF_PRO_USD'), ` (now ${usd0(o.proUsd || 29)}) and `, code('LIFTOFF_DONE_USD'), o.doneUsd ? ` (now ${usd0(o.doneUsd)}).` : ' (not set, so Done for you stays off).'),
+        h('li', { key: 'legal' }, 'Before real payments, fill in the legal details: ', h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'Account settings, Legal pages'), '.')))
+      : h('p', { class: 'small' }, 'Whoever runs this server turns payments on. If that’s you, add your GitHub login to LIFTOFF_ADMIN_LOGINS on the server to see how, here.');
+    return h('section', { class: 'card plan-off', key: 'plan-off' },
+      h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Plan'), h('span', { class: 'pill sm warn' }, 'Payments off')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, `Payments are off on this server, so ${app.name} gets everything free: runs with ${ai()}, the purchase test, launch reports and the badge, and watching.`)),
+        h('div', { class: 'k' }, 'What people buy once payments are on'),
+        h('div', { class: 'rows plan-sells' }, sells.map(([ic, name, cost, what]) => h('div', { class: 'line', key: name },
+          h('span', { class: 'tile' }, icon(ic)),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, name, cost ? h('span', { class: 'small plan-price' }, cost) : null), h('div', { class: 'small' }, what))))),
+        setup));
+  }
+
+  function planTab(app) {
+    const p = app.cloud?.pass;
+    if (!p?.enabled) return planOffCard(app);
+    if (p.free) {
+      return h('section', { class: 'card plan-off', key: 'plan-free' },
+        h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Plan'), h('span', { class: 'pill sm good' }, 'Free')),
+        h('div', { class: 'card-body' }, h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, `This account’s apps are free, so there’s nothing to buy: runs with ${ai()}, the purchase test, reports and watching are all open.`))));
+    }
+    const receipts = h('section', { class: 'card plan-more', key: 'receipts' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Receipts')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, 'Every Launch Pass and Pro payment, with Stripe’s receipt, is under Purchases in Account settings. Runs only use the tokens on an app’s pass, so they never charge your card.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => go('settings') }, 'Open Purchases', icon('arrow')))));
+    return Board.twoCols(passCard(app), [proCard(app), receipts]);
   }
 
   // ---------- runs ----------
@@ -2510,17 +2766,21 @@
       h('button', { class: 'btn', title: 'Fetch the code again and rescan it', onclick: (e) => busy(e.currentTarget, async () => { toast('Rescanning…'); await post(`/api/apps/${app.slug}/rescan`); await refresh(true); toast('Rescanned'); }) }, icon('refresh'), 'Rescan'),
       h('button', { class: 'btn primary', onclick: () => openRun(app.slug, app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run.id : null) }, icon('play'), app.cloud?.run && OPEN.has(app.cloud.run.status) ? 'Open run' : `Run with ${ai()}`),
     ],
-    // A site that's down goes first; otherwise watching sits with the other proof.
-    afterHero: (app) => {
-      const down = app.cloud?.watch?.status === 'down';
-      return [runCard(app), down ? watchCard(app) : null, passCard(app), scanCard(app), proofCard(app), reportCard(app), down ? null : watchCard(app)];
-    },
+    // The app page's tabs (board.js renderApp): what can't wait sits above
+    // them, and each slot below fills a part of one tab.
+    heroAlerts: (app) => [runCard(app), state.tab === 'live' ? null : downAlert(app)],
+    appTabs,
+    launchSide: passSummary,
+    checksTop: scanCard,
+    checksSide: proofCard,
+    liveMain: watchCard,
+    settingsSide: (app) => [serviceSettingsCard(app), removeCard(app)],
+    appTab: (app, id) => (id === 'report' ? reportTab(app) : id === 'plan' ? planTab(app) : null),
     nextActionButton: (app, a) => (a.skill || a.command ? h('button', { class: 'btn', onclick: () => {
       const ids = app.steps.filter((s) => s.skill === a.skill && !['done', 'skipped'].includes(s.status)).map((s) => s.id);
       openRun(app.slug).then(() => { if (ids.length && !C.run) { C.pick = Object.fromEntries(app.steps.map((s) => [s.id, ids.includes(s.id)])); render(); } });
     } }, icon('play'), `Do it with ${ai()}`) : null),
     stepsHeadEnd: (app) => h('button', { class: 'btn', onclick: () => openRun(app.slug) }, icon('play'), `Run with ${ai()}`),
-    mainBottom: settingsCard,
     deploysFoot: liveForm,
     popstate: obPopped,
     afterRender: () => {
@@ -2551,7 +2811,7 @@
     const draft = JSON.parse(sessionStorage.getItem('lc-draft') || 'null');
     sessionStorage.removeItem('lc-draft');
     const fresh = draft && Date.now() - draft.at < 2 * 3600_000 && /^[a-z0-9-]+$/.test(draft.slug || '');
-    if (fresh && (location.hash === `#${draft.slug}` || new URLSearchParams(location.search).get('pass'))) {
+    if (fresh && ([`#${draft.slug}`, `#${draft.slug}/plan`].includes(location.hash) || new URLSearchParams(location.search).get('pass'))) {
       setTimeout(() => openRun(draft.slug).then(() => {
         if (C.run || C.slug !== draft.slug) return;
         C.pick = draft.pick && typeof draft.pick === 'object' ? draft.pick : {};
@@ -2581,23 +2841,30 @@
     }
   }
 
+  // An app's address (#<app>) turned to one of its tabs (#<app>/<tab>), for
+  // links that land on an app: back from Stripe goes to Plan, "Fix it" to Live.
+  const onTab = (tab) => {
+    const m = /^#([^/!]+)$/.exec(location.hash);
+    return m && m[1] !== 'accounts' ? `#${m[1]}/${tab}` : location.hash;
+  };
+
   // Back from Stripe Checkout.
   const back = new URLSearchParams(location.search).get('pass');
   if (back) {
-    history.replaceState(null, '', location.pathname + location.hash);
-    const said = { ok: 'Launch Pass active. Runs, the purchase test and reports are open for this app.', done: `Done for you is on. Press “Let ${ai()} do every step” on the Launch Pass card to start.`, pending: 'Stripe is still confirming the payment. The pass turns on as soon as it does.', error: 'Couldn’t confirm that checkout. If you paid, it turns on once Stripe tells Liftoff.' }[back];
+    history.replaceState(null, '', location.pathname + onTab('plan'));
+    const said = { ok: 'Launch Pass active. Runs, the purchase test and reports are open for this app.', done: `Done for you is on. Press “Let ${ai()} do every step” below to start.`, pending: 'Stripe is still confirming the payment. The pass turns on as soon as it does.', error: 'Couldn’t confirm that checkout. If you paid, it turns on once Stripe tells Liftoff.' }[back];
     if (said) setTimeout(() => toast(said), 600);
   }
   const backPro = new URLSearchParams(location.search).get('pro');
   if (backPro) {
-    history.replaceState(null, '', location.pathname + location.hash);
+    history.replaceState(null, '', location.pathname + onTab('plan'));
     const said = { ok: 'Pro is on. Liftoff keeps watching this app.', pending: 'Stripe is still confirming. Pro turns on as soon as it does.' }[backPro];
     if (said) setTimeout(() => toast(said), 600);
   }
 
-  // From the weekly digest's "Fix it" link: bring the app's Fix it button into view.
+  // From the weekly digest's "Fix it" link: bring the app's Fix it button (Live tab) into view.
   if (new URLSearchParams(location.search).get('fix')) {
-    history.replaceState(null, '', location.pathname + location.hash);
+    history.replaceState(null, '', location.pathname + onTab('live'));
     let tries = 0;
     const find = () => {
       const b = document.querySelector('.watch-fix');
