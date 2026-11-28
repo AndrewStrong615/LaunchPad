@@ -18,7 +18,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **The Flight Board** for every app: launch steps, your tasks, release readiness, deploys, Pulse and "do this next", plus where the code came from, what the scan found, and per-app settings. Each view is a browser history entry (`#<app>`, `#accounts`, `#!<view>`, and each step of the tour), so Back and Forward move around the app instead of leaving it.
 - **An app that's already live**: *Already live?* on the Deployments card takes its address (`myapp.com` means `https://myapp.com`), so the free Verify checks hosting, HTTPS and the legal pages without a run. Pilot's deploys set it too. Saving it empty removes it.
 - **Accounts**: each person adds a key once and all their apps use it. Every service shows its own logo (served from `dashboard/logos.js`, so nothing loads from other sites, and black marks turn light in dark mode). Keys are encrypted at rest (AES-256-GCM) and never sent back to the browser. A key that can't be right (a Stripe publishable key, text with spaces, a GitHub token without its prefix) is turned away in the dialog with what the right one looks like, instead of showing Connected.
-- **Account settings** (your picture in the sidebar): profile from GitHub, Light, Dark or Match device (saved to the account and in the browser, so the page never flashes the wrong theme; the sun and moon button in the top bar switches it too), the mode your runs start in, connections, signing out here or on every other device, and deleting the account. Deleting removes the apps, imported code, run history and keys, deletes the person's Anthropic vault, and takes back Liftoff Cloud's GitHub access. It waits until no run is going. The anonymous run records stay (the dialog says so).
+- **Account settings** (your picture in the sidebar): profile from GitHub, Light, Dark or Match device (saved to the account and in the browser, so the page never flashes the wrong theme; the sun and moon button in the top bar switches it too), the mode your runs start in, connections, signing out here or on every other device, and deleting the account. Deleting ends the person's Pro plans in Stripe at once (if Stripe can't be reached, nothing is deleted), removes the apps, imported code, run history and keys, deletes the person's Anthropic vault, and takes back Liftoff Cloud's GitHub access. It waits until no run is going. The anonymous run records stay (the dialog says so).
 - **Verify and Pulse** run on the server against the live site and the connected services, through a fetch that refuses private and internal addresses.
 - **Liftoff runs the purchase test itself** for web apps on Stripe: its own browser signs up on the app's test-mode preview, buys Pro with Stripe's test card, checks Pro unlocks, cancels, and checks Pro locks again, with a screenshot of each step. Stripe's records for that checkout decide the result (see [The purchase test](#the-purchase-test)).
 - **Launch reports and the "Launch certified" badge**: a dated page anyone with the link can open, with every check, the evidence and a score, and a badge for the app's own site that links to it. It says "Launch certified" only when every required check ran on Liftoff's server and passed (see [Launch reports](#launch-reports-and-the-badge)).
@@ -98,7 +98,7 @@ Liftoff Cloud charges once per app for the parts that cost money to run or that 
 - **Free accounts**: GitHub logins in `LIFTOFF_FREE_LOGINS` get every pass free (for the team and testers).
 - **Records**: passes live in `users/<uid>/billing.json` and go when the account is deleted. Every checkout and payment is also appended to `<data>/billing/log.jsonl` (user id, app, Stripe session, amount; no names or emails) for the books and the free-scan-to-pass numbers.
 
-To turn it on: in Stripe (test mode first), copy the secret key into `LIFTOFF_STRIPE_SECRET_KEY`; add a webhook endpoint at `https://<service>/billing/stripe-webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted` (the last three are for [Pro](#pro)) and copy its signing secret into `LIFTOFF_STRIPE_WEBHOOK_SECRET`. In test mode the card says so and Checkout takes the 4242 card. A refund in Stripe doesn't take the pass back yet.
+To turn it on: in Stripe (test mode first), copy the secret key into `LIFTOFF_STRIPE_SECRET_KEY`; add a webhook endpoint at `https://<service>/billing/stripe-webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` (those three are for [Pro](#pro)), `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed` (for [refunds and disputes](#refunds-and-disputes)) and copy its signing secret into `LIFTOFF_STRIPE_WEBHOOK_SECRET`. In test mode the card says so and Checkout takes the 4242 card. In Settings → Business → Public details, add the [terms and privacy links](#liftoffs-own-legal-pages) too: Stripe shows them at the foot of Checkout.
 
 ## Pro
 
@@ -108,11 +108,34 @@ Pro is the monthly plan for [watching](#watching-and-alerts) one app: `LIFTOFF_P
 - **Following Stripe**: when the person comes back from Checkout, and on every `customer.subscription.*` event, the server reads the subscription from Stripe itself rather than trusting the event's copy, so events arriving late or out of order can't leave it wrong. Watching is on while the subscription is active, trialing or past due (Stripe is retrying a failed payment, and the card says to update it). If Stripe goes quiet, it stays on for 3 days past the paid month, then stops.
 - **Cancelling**: *Cancel Pro* stops it renewing; watching carries on until the month paid for ends, and *Keep Pro* undoes it until then. *Billing* (and *Update the card* when a payment failed) opens Stripe's own customer portal for the card and invoices. Removing an app stops its plan renewing first, and if Stripe can't be reached the app isn't removed.
 - **The badge**: while the app is watched, the "Launch certified" badge follows the daily checks instead of expiring 30 days after the report (see [the badge](#launch-reports-and-the-badge)).
+- **Refunds and disputes**: a full refund of the Pro month the app is in, or a dispute of any Pro payment, cancels the subscription in Stripe at once and watching stops (see [Refunds and disputes](#refunds-and-disputes)). Deleting the account ends every Pro plan on it the same way.
 - **What it doesn't do**: Pro is watching only. The Launch Pass parts (runs, the purchase test, reports) still need a pass. A second plan for the same app (two Checkout tabs) isn't used: it's written to the billing log as `pro-duplicate` to refund and cancel in Stripe.
 - **Records**: the plan sits in `users/<uid>/billing.json` under `pro`, and every change goes to `<data>/billing/log.jsonl`.
 - **Stripe's fees**: on top of the usual card fee (2.9% + 30¢ a payment in the US), Stripe Billing takes 0.7% of subscription payments on its pay-as-you-go plan, with no monthly fee. The customer portal is free (unless it's given a custom domain, $10 a month, which Liftoff doesn't use).
 
 To turn it on, besides the webhook events above: in the Stripe Dashboard, open Settings → Billing → Customer portal and save it once (in test mode and again in live mode), or *Billing* won't open.
+
+## Refunds and disputes
+
+Refunds are issued by hand in the Stripe Dashboard, following the [refund policy](#liftoffs-own-legal-pages). Liftoff follows what Stripe says: on `charge.refunded`, `charge.dispute.*` and `refund.*` events it reads the charge again from Stripe (never the event's copy), with its disputes, and finds what it paid for (a Launch Pass by its Checkout session, Pro by its invoice and subscription). Repeated or out-of-order events land in the same place, and a step that failed (Stripe down) is finished by Stripe's retry.
+
+- **A Launch Pass payment fully refunded, or disputed** (open or lost) is taken back. When no payment for the pass still stands, the pass is gone: its paid parts lock (runs, the purchase test, new reports), open runs stop, its 30 days of watching end, a Pro plan still in the free days that came with it is cancelled before it charges, and the certificate is withdrawn (below). The app's activity says so, and the pass card says the pass was refunded, or is on hold while a dispute is open.
+- **A dispute that closes with the payment standing** (won, or an inquiry closed) gives the pass back. A refund that fails does too.
+- **Buying again** after a refund starts a new pass with its own 30 days. What runs used before still counts against its tokens, as for a removed app.
+- **Pro**: a full refund of the month the app is in, or a dispute of any Pro payment, cancels the subscription at once. A refund of an earlier month is a credit and changes nothing. Pro doesn't come back by itself when a dispute closes.
+- **Partial refunds** (a goodwill credit) change nothing, and are logged.
+- **Refunded before the pass was granted** (the tab closed and the webhook was missed): it's never granted from that checkout.
+- **Certificates**: while a pass is gone, `badgeNow` says not certified (watched or not), the badge says "launch report", and every report page of the app says "Certificate withdrawn" with the date, never why. A new pass and a new certified report bring it back.
+- **Records**: each payment in `billing.json` carries `taken: { why, open, at, charge }` while it's taken back; the billing log has `pass-taken-back`, `pass-given-back`, `pass-partial-refund`, `pass-held`, `pro-taken-back` and `pro-refund-earlier-month`.
+
+## Liftoff's own legal pages
+
+`/privacy`, `/terms` and `/refunds` are Liftoff's own privacy policy, terms of service and refund policy (`lib/legal.mjs`), public and without scripts. They describe what this code does: GitHub access and its scopes, stored and vaulted keys, runs with Pilot on Claude, run records, the purchase test, watching and alerts, Stripe payments, the Launch Pass and Pro, and what a refund or dispute changes. Prices, days and token counts come from the billing settings, so they always match Checkout.
+
+- **Linked from** the sign-in page (with "By continuing, you agree to…"), next to every button that pays (the pass card, *Start Pro*, *Add Pro*, the tour's price), the sidebar foot, Account settings, the foot of every public report page, and a line under Stripe Checkout's pay button (`custom_text`). Liftoff's own `land-legal` check would pass on it.
+- **Details only the owner can give** come from `LIFTOFF_LEGAL_NAME`, `LIFTOFF_LEGAL_EMAIL`, `LIFTOFF_LEGAL_ADDRESS` and `LIFTOFF_LEGAL_JURISDICTION`. Until they're set, the pages show a highlighted placeholder, the server logs a warning on start when payments are on, and admins see a *Legal pages* card in Account settings listing what's missing.
+- **The refund window** is `LIFTOFF_REFUND_DAYS` (default 14): a Launch Pass that has used less than one run's tokens and made no report is refunded in full within it.
+- **Not legal advice.** The text is a plain-language draft that matches the product. Have someone qualified where the business is based read it before taking real payments, and bump `LEGAL_UPDATED` in `lib/legal.mjs` whenever the wording changes.
 
 ## Watching and alerts
 
@@ -151,7 +174,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 99 tests, no network needed
+npm test                                      # 113 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -194,6 +217,11 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_PR_CHECK_MINUTES` | How often open pull requests are looked at, where the owner turned the check on (default 10). |
 | `LIFTOFF_DIGEST_DAY`, `LIFTOFF_DIGEST_HOUR` | When the weekly digest goes out, in UTC: a weekday (`monday` or 0-6 from Sunday) and an hour, 0-23 (default Monday, 15). |
 | `LIFTOFF_FREE_LOGINS` | GitHub logins that get every pass free, comma-separated. |
+| `LIFTOFF_LEGAL_NAME` | Who runs Liftoff, as its legal pages name it: a company, or a person's legal name. |
+| `LIFTOFF_LEGAL_EMAIL` | Where privacy, refund and legal questions go, on the legal pages. |
+| `LIFTOFF_LEGAL_ADDRESS` | A postal address for the legal pages. |
+| `LIFTOFF_LEGAL_JURISDICTION` | The law the terms follow, for example `the State of Texas, United States`. |
+| `LIFTOFF_REFUND_DAYS` | Days after buying in which a barely used Launch Pass is refunded in full (default 14). |
 | `LIFTOFF_WATCH` | `0` turns watching off (uptime checks, the daily checks and alerts). |
 | `LIFTOFF_UPTIME_MINUTES` | Minutes between uptime checks of a watched app (default 5). |
 | `LIFTOFF_DAILY_CHECK_HOURS` | Hours between runs of every check on a watched app (default 24). |
@@ -231,7 +259,8 @@ cloud/
     safe-fetch.mjs    fetch that refuses private addresses (verify, Pulse)
     proof.mjs         the purchase test: queue, Stripe cancel, screenshots, result
     report.mjs        launch reports: certification, the public page, the badge
-    billing.mjs       the Launch Pass and Pro: Stripe Checkout, subscriptions, webhook, tokens
+    billing.mjs       the Launch Pass and Pro: Stripe Checkout, subscriptions, webhook, tokens, refunds and disputes
+    legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes

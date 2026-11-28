@@ -22,6 +22,7 @@ import { MODELS, STRONGEST_TIER, TIERS, modelFor, tierOf } from './agent.mjs';
 import { toTokens } from './brand.mjs';
 import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
+import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -190,6 +191,8 @@ export function createApp(ctx) {
   // deleted, so no key is left behind without a record of it. Taking back the
   // GitHub grant is best effort (the person can also do it on GitHub).
   async function deleteAccount(uid) {
+    // Pro plans end first, so nothing renews for an account that's gone.
+    await ctx.billing.accountDeleted(uid);
     const secrets = store.getSecrets(uid);
     if (secrets.vault?.id) {
       if (runs.client) {
@@ -238,6 +241,8 @@ export function createApp(ctx) {
         limits: { uploadMb: Math.round(config.maxUploadBytes / 1048576), runBudgetTokens: tokens(config.runBudgetUsd), topUpTokens: tokens(10), maxRuns: config.maxRunsPerUser },
         settings: CONFIG_KEYS,
         admin: ctx.records.isAdmin(user),
+        // Admins see which details Liftoff's own legal pages still need.
+        legal: ctx.records.isAdmin(user) ? { missing: legalMissing(config), payments: ctx.billing.enabled } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
       });
@@ -579,7 +584,9 @@ export function createApp(ctx) {
       const state = store.loadApp(ref.uid, ref.slug);
       const latest = state && latestReport(state);
       const newest = latest?.id === report.id;
-      const opts = { assistant: config.assistant, now: newest ? badgeNow(ctx, ref.uid, state) : null, newer: !newest && latest ? latest.id : null };
+      // A refunded or disputed Launch Pass withdraws the certificate on every report of the app.
+      const withdrawn = state ? ctx.billing.revoked(ref.uid, ref.slug)?.at || null : null;
+      const opts = { assistant: config.assistant, now: newest ? badgeNow(ctx, ref.uid, state) : null, newer: !newest && latest ? latest.id : null, withdrawn };
       return send(res, 200, renderReport(report, opts), 'text/html; charset=utf-8', PUBLIC_CACHE);
     }
     if ((m = BADGE_PATH.exec(url.pathname))) {
@@ -627,6 +634,10 @@ export function createApp(ctx) {
         if (PAGES[url.pathname]) {
           const [file, type] = PAGES[url.pathname];
           return send(res, 200, fs.readFileSync(path.join(PUBLIC, file), 'utf8'), type);
+        }
+        if (LEGAL_PATHS[url.pathname]) {
+          // Liftoff's own privacy, terms and refund pages (lib/legal.mjs): public, no sign-in.
+          return send(res, 200, renderLegal(LEGAL_PATHS[url.pathname], config), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
         }
         if (url.pathname === '/login') {
           if (signedIn(req)) return redirect(res, '/');

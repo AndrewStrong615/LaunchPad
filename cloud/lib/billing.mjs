@@ -22,6 +22,15 @@
 // Stripe) or when Stripe's webhook says so, whichever is first. Pro follows
 // the subscription as Stripe's webhook reports it, read again from Stripe each
 // time so events arriving out of order can't leave it wrong.
+//
+// Money back works the same way: on a refund or a dispute, the charge is read
+// again from Stripe. A Launch Pass whose payment is fully refunded, or
+// disputed, is taken back: its paid parts lock, its watching days end, a Pro
+// plan that hasn't charged yet ends, and its certificate is withdrawn
+// (report.mjs badgeNow). A dispute that closes with the payment standing gives
+// it back. A refund of the Pro month someone is in, or a dispute of any Pro
+// payment, ends Pro at once. Partial refunds change nothing. The refund policy
+// people read (legal.mjs) says the same.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -34,6 +43,9 @@ const SESSION = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 const SUB = /^sub_[A-Za-z0-9_]{8,200}$/;
 const CUSTOMER = /^cus_[A-Za-z0-9_]{6,200}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const CHARGE = /^(ch|py)_[A-Za-z0-9_]{8,200}$/;
+const PAYMENT = /^pi_[A-Za-z0-9_]{8,200}$/;
+const INVOICE = /^in_[A-Za-z0-9_]{8,200}$/;
 const KIND = 'launch_pass';
 const PRO = 'pro';
 // The subscription states that keep Pro on. past_due: a payment failed and
@@ -45,6 +57,14 @@ const PRO_GRACE = 3 * 86_400_000;
 // Stripe wants a trial to end at least 48 hours after Checkout opens.
 const MIN_TRIAL_S = 49 * 3600;
 const SUB_EVENTS = new Set(['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed']);
+// Stripe's events for money going back, or coming back: each one is followed
+// to its charge, and the charge is read again from Stripe.
+const MONEY_EVENTS = new Set(['charge.refunded', 'charge.refund.updated', 'refund.created', 'refund.updated', 'refund.failed', 'charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated']);
+// A dispute in one of these states holds the payment back until it closes.
+// 'lost' keeps it back; won, warning_closed and prevented give it back.
+const DISPUTE_OPEN = new Set(['warning_needs_response', 'warning_under_review', 'needs_response', 'under_review']);
+// A subscription in one of these states is over in Stripe already.
+const SUB_OVER = new Set(['canceled', 'incomplete_expired']);
 const OPEN_RUN = new Set(['starting', 'running', 'needs-you', 'budget']);
 const MAX_SKEW_S = 300;
 // Watching (lib/watch.mjs) is what Pro pays for. Every Launch Pass comes
@@ -69,8 +89,24 @@ export function passLater({ web = true, purchaseTest = true } = {}) {
   return null;
 }
 
+// A pass holds while any payment for it still stands. Each payment in
+// p.paid may carry taken: { why, at, open, charge, claudeUsd } once Stripe
+// says it was refunded or disputed.
+export function passHolds(p) {
+  if (!p) return false;
+  const paid = p.paid || [];
+  return !paid.length || paid.some((x) => !x.taken);
+}
+
+// The Claude time on a pass, without what came with payments taken back.
+export function includedUsd(p) {
+  const back = (p.paid || []).reduce((n, x) => n + (x.taken ? x.taken.claudeUsd || 0 : 0), 0);
+  return money(Math.max(0, (p.claudeUsd || 0) - back));
+}
+
 const money = (n) => Math.round(n * 100) / 100;
 const cents = (usd) => String(Math.round(usd * 100));
+const idOf = (v) => (typeof v === 'string' ? v : typeof v?.id === 'string' ? v.id : null);
 const isoOf = (unix) => (Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toISOString() : null);
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -142,8 +178,22 @@ export class Billing {
     return !!login && this.cfg.freeLogins.includes(login);
   }
 
+  // The app's Launch Pass while it holds: at least one of its payments
+  // hasn't been refunded or disputed. Null otherwise.
   pass(uid, slug) {
-    return this.load(uid).passes[slug] || null;
+    const p = this.load(uid).passes[slug];
+    return passHolds(p) ? p : null;
+  }
+
+  // A pass that was taken back (every payment refunded or disputed):
+  // { at, why: 'refund' | 'dispute', open } where open means the dispute
+  // hasn't closed yet. Null when there's no such pass, or nothing is locked.
+  revoked(uid, slug) {
+    if (!this.enabled || this.free(uid)) return null;
+    const p = this.load(uid).passes[slug];
+    if (!p || passHolds(p)) return null;
+    const last = (p.paid || []).map((x) => x.taken).filter(Boolean).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1);
+    return last ? { at: last.at, why: last.why, open: !!last.open } : null;
   }
 
   // Whether the paid parts are open for this app.
@@ -203,7 +253,7 @@ export class Billing {
       spent += cost;
       if (OPEN_RUN.has(live.status)) held += Math.max(0, (live.budgetUsd ?? 0) - cost);
     }
-    const included = p.claudeUsd;
+    const included = includedUsd(p);
     const used = spent + held;
     return { included, used: money(used), left: money(Math.max(0, included - used)), spent: money(spent), held: money(held) };
   }
@@ -290,6 +340,8 @@ export class Billing {
       later: passLater(fit),
       testMode: /^(sk|rk)_test_/.test(this.cfg.secretKey),
       pass: p ? { at: p.at, tokens: this.tokensOf(this.claudeTime(uid, state.slug)) } : null,
+      // A pass that was refunded or is disputed: { at, why, open }.
+      revoked: p ? null : this.revoked(uid, state.slug),
       // Pro: its price, and whether there's a Stripe billing page to send people to.
       pro: { usd: this.cfg.proUsd, billingPage: !!this.load(uid).customer },
     };
@@ -297,7 +349,8 @@ export class Billing {
 
   // ---------- Stripe ----------
 
-  async stripe(method, pathname, form = null, { problem } = {}) {
+  // missingOk: a 404 (the thing is gone from Stripe) answers null instead of failing.
+  async stripe(method, pathname, form = null, { problem, missingOk = false } = {}) {
     const res = await this.fetch(`${this.cfg.api}/v1/${pathname}`, {
       method,
       headers: { authorization: `Bearer ${this.cfg.secretKey}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
@@ -305,6 +358,7 @@ export class Billing {
       signal: AbortSignal.timeout(15000),
     });
     const body = await res.json().catch(() => ({}));
+    if (missingOk && res.status === 404) return null;
     if (!res.ok) {
       console.error(`[liftoff-cloud] Stripe ${method} ${pathname}: ${res.status} ${body.error?.message || ''}`);
       throw new HttpError(502, problem || "Stripe didn't take the request just now. Try again in a minute.");
@@ -322,6 +376,13 @@ export class Billing {
     return `For ${String(state.name).slice(0, 80)}: ${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}.`;
   }
 
+  // The line under Checkout's pay button: where Liftoff's terms and refund
+  // policy are (lib/legal.mjs). Stripe shows it as plain text.
+  termsLine(pro = false) {
+    const base = this.ctx.config.publicUrl;
+    return `${pro ? 'Renews monthly until you cancel. ' : ''}By paying, you agree to Liftoff's terms (${base}/terms) and refund policy (${base}/refunds).`;
+  }
+
   // A Checkout page for this app's pass. Returns where to send the browser.
   async checkout(uid, slug) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
@@ -337,6 +398,7 @@ export class Billing {
       'line_items[0][price_data][unit_amount]': String(Math.round(this.cfg.passUsd * 100)),
       'line_items[0][price_data][product_data][name]': 'Liftoff Launch Pass',
       'line_items[0][price_data][product_data][description]': this.description(uid, state),
+      'custom_text[submit][message]': this.termsLine(),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
       'metadata[kind]': KIND,
@@ -382,11 +444,13 @@ export class Billing {
     if (b.sessions.includes(s.id)) return false;
     b.sessions.push(s.id);
     const prev = b.passes[slug];
+    // Bought again after a refund: a new pass with its own 30 days. What runs
+    // used before still counts, as it does for a removed app.
     b.passes[slug] = {
-      at: prev?.at || new Date().toISOString(),
+      at: passHolds(prev) ? prev.at : new Date().toISOString(),
       claudeUsd: money((prev?.claudeUsd || 0) + this.cfg.claudeUsd),
       spentBefore: prev?.spentBefore || 0,
-      paid: [...(prev?.paid || []), { session: s.id, amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode, at: new Date().toISOString() }],
+      paid: [...(prev?.paid || []), { session: s.id, payment: idOf(s.payment_intent), amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode, claudeUsd: this.cfg.claudeUsd, at: new Date().toISOString() }],
     };
     this.save(uid, b);
     this.log({ event: 'paid', via, uid, slug, session: s.id, amount: s.amount_total ?? null, currency: s.currency || null, livemode: !!s.livemode });
@@ -416,6 +480,7 @@ export class Billing {
       'line_items[0][price_data][recurring][interval]': 'month',
       'line_items[0][price_data][product_data][name]': 'Liftoff Pro',
       'line_items[0][price_data][product_data][description]': `Liftoff watches ${String(state.name).slice(0, 80)}: its live site every few minutes, every launch check again each day, and alerts when something breaks.`,
+      'custom_text[submit][message]': this.termsLine(true),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
       'metadata[kind]': PRO,
@@ -457,7 +522,8 @@ export class Billing {
   }
 
   // Save a subscription Stripe sent back. Returns false when it isn't kept.
-  keepSub(uid, slug, sub, via) {
+  // ended: what the app's activity says if this ends Pro (default "Pro ended").
+  keepSub(uid, slug, sub, via, ended = 'Pro ended') {
     const b = this.load(uid);
     const cur = b.pro[slug];
     const status = String(sub.status || '');
@@ -486,7 +552,7 @@ export class Billing {
     const isOn = PRO_ON.has(status);
     if (cur?.status !== status || cur?.sub !== sub.id || cur?.cancelAt !== next.cancelAt) this.log({ event: 'pro', via, uid, slug, sub: sub.id, status, cancelAt: next.cancelAt, livemode: next.livemode });
     const note = isOn && !wasOn ? 'Pro started'
-      : !isOn && wasOn ? 'Pro ended'
+      : !isOn && wasOn ? ended
       : isOn && next.cancelAt && !cur?.cancelAt ? `Pro set to end on ${dayOf(next.cancelAt)}`
       : isOn && !next.cancelAt && cur?.cancelAt ? 'Pro set to renew again'
       : status === 'past_due' && cur?.status !== 'past_due' ? 'Pro payment failed: Stripe is retrying it'
@@ -516,8 +582,184 @@ export class Billing {
     return { url: s.url };
   }
 
+  // ---------- money back: refunds and disputes ----------
+
+  // A charge Stripe says was refunded or disputed (or given back): read it
+  // again from Stripe, find what it paid for, and follow it. Safe to repeat.
+  async moneyBack(chargeId, via) {
+    if (!CHARGE.test(String(chargeId || ''))) return null;
+    const ch = await this.stripe('GET', `charges/${chargeId}`, null, { missingOk: true });
+    if (!ch || ch.id !== chargeId) return null;
+    const disputes = (await this.stripe('GET', `disputes?${new URLSearchParams({ charge: chargeId, limit: '10' })}`)).data || [];
+    const refunded = ch.refunded === true;
+    const lost = disputes.some((d) => d.status === 'lost');
+    const open = disputes.some((d) => DISPUTE_OPEN.has(d.status));
+    const facts = {
+      charge: ch.id,
+      // Fully refunded, or disputed (open or lost): the payment is taken back.
+      taken: refunded ? 'refund' : lost || open ? 'dispute' : null,
+      open: !refunded && !lost && open,
+      partial: !refunded && Number(ch.amount_refunded) > 0,
+      livemode: !!ch.livemode,
+    };
+    // A Launch Pass is found by its Checkout session, which has our metadata.
+    const payment = idOf(ch.payment_intent);
+    if (PAYMENT.test(payment || '')) {
+      const list = await this.stripe('GET', `checkout/sessions?${new URLSearchParams({ payment_intent: payment, limit: '1' })}`);
+      const s = (list.data || []).find((x) => x?.metadata?.kind === KIND && SESSION.test(String(x.id || '')));
+      if (s) return this.passMoneyBack(s, facts, via);
+    }
+    return this.proMoneyBack(ch, payment, facts, via);
+  }
+
+  // A Launch Pass payment taken back, or given back. Taking back the last
+  // payment that holds the pass locks the app's paid parts again.
+  async passMoneyBack(s, facts, via) {
+    const { uid, slug } = s.metadata || {};
+    if (!this.ctx.store.getUser(uid) || !SLUG.test(slug || '')) return null;
+    const b = this.load(uid);
+    const p = b.passes[slug];
+    const pay = p?.paid?.find((x) => x.session === s.id);
+    const at = new Date().toISOString();
+    if (!pay) {
+      // Refunded before the pass was granted (the tab closed and the webhook
+      // was missed): never grant it. Given back later, grant it then.
+      const held = new Set(b.held || []);
+      if (facts.taken && !b.sessions.includes(s.id)) {
+        b.sessions.push(s.id);
+        b.held = [...held, s.id];
+        this.save(uid, b);
+        this.log({ event: 'pass-held', via, why: facts.taken, uid, slug, session: s.id, charge: facts.charge, livemode: facts.livemode });
+      } else if (!facts.taken && held.has(s.id)) {
+        b.held = [...held].filter((x) => x !== s.id);
+        b.sessions = b.sessions.filter((x) => x !== s.id);
+        this.save(uid, b);
+        this.grantFrom(s, via);
+      }
+      return { kind: KIND, holds: !!this.pass(uid, slug) };
+    }
+    const held = passHolds(p);
+    const before = pay.taken ? `${pay.taken.why}:${!!pay.taken.open}` : '';
+    const after = facts.taken ? `${facts.taken}:${!!facts.open}` : '';
+    if (facts.partial && !facts.taken && !pay.partial) {
+      // Part of the money back, as a goodwill credit: the pass stays as it is.
+      pay.partial = at;
+      this.save(uid, b);
+      this.log({ event: 'pass-partial-refund', via, uid, slug, session: s.id, charge: facts.charge, livemode: facts.livemode });
+    }
+    if (before !== after) {
+      if (facts.taken) pay.taken = { why: facts.taken, open: facts.open, at: pay.taken?.at || at, charge: facts.charge, claudeUsd: pay.claudeUsd ?? money((p.claudeUsd || 0) / p.paid.length) };
+      else delete pay.taken;
+      this.save(uid, b);
+      this.log({ event: facts.taken ? 'pass-taken-back' : 'pass-given-back', via, why: facts.taken, open: facts.open, uid, slug, session: s.id, charge: facts.charge, livemode: facts.livemode });
+      const holds = passHolds(p);
+      const tokens = () => tokenWord(toTokens(pay.taken.claudeUsd, this.rate));
+      let msg = null;
+      if (held && !holds) {
+        msg = facts.taken === 'dispute'
+          ? 'Launch Pass on hold: its payment is disputed. Runs, the purchase test and new reports are locked, and the “Launch certified” badge is withdrawn.'
+          : 'Launch Pass refunded. Runs, the purchase test and new reports are locked again, and the “Launch certified” badge is withdrawn.';
+      } else if (!held && holds) msg = before.startsWith('refund') ? 'Launch Pass back on: the refund didn’t go through.' : 'Launch Pass back on: the payment dispute closed with the payment standing.';
+      else if (!holds) msg = facts.taken === 'dispute' && !facts.open ? 'The payment dispute closed, and the Launch Pass stays off for this app.' : null;
+      else if (facts.taken === 'refund') msg = `A Launch Pass payment was refunded, so its ${tokens()} came off this app’s pass.`;
+      else if (facts.taken === 'dispute') msg = `A Launch Pass payment is disputed, so its ${tokens()} are held back.`;
+      else msg = 'A Launch Pass payment stands again.';
+      if (msg && this.ctx.store.loadApp(uid, slug)) this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at, msg }));
+    }
+    // What a pass that's gone takes with it. Each part checks where things
+    // stand, so a retried event finishes what a failed one started.
+    if (!passHolds(p)) await this.passGone(uid, slug, via);
+    return { kind: KIND, holds: passHolds(p) };
+  }
+
+  // The app's pass is gone: its open runs stop, and a Pro plan still in the
+  // free days that came with the pass ends before it charges anything.
+  async passGone(uid, slug, via) {
+    const runs = this.ctx.runs;
+    if (runs) {
+      for (const r of runs.list(uid, slug)) {
+        if (!OPEN_RUN.has(r.status)) continue;
+        try {
+          await runs.stop(uid, slug, r.id);
+        } catch (e) {
+          console.error(`[liftoff-cloud] stopping ${r.id} after the pass went:`, e?.message || e);
+        }
+      }
+    }
+    const sub = this.subscription(uid, slug);
+    if (sub?.status === 'trialing' && this.subOn(sub)) await this.endSubNow(uid, slug, sub.sub, via, 'Pro ended with the Launch Pass, before its first payment.');
+  }
+
+  // A Pro payment refunded or disputed. A refund for the month the app is in,
+  // or any dispute, ends Pro now (an earlier month's refund is a credit).
+  // Pro doesn't come back by itself when a dispute closes: start it again.
+  async proMoneyBack(ch, payment, facts, via) {
+    if (!facts.taken) return null;
+    // Older Stripe API versions put the invoice on the charge; newer ones
+    // list it under invoice payments.
+    let inv = idOf(ch.invoice);
+    if (!inv && PAYMENT.test(payment || '')) {
+      try {
+        const list = await this.stripe('GET', `invoice_payments?${new URLSearchParams({ 'payment[type]': 'payment_intent', 'payment[payment_intent]': payment, limit: '1' })}`);
+        inv = idOf(list.data?.[0]?.invoice);
+      } catch {
+        inv = null;
+      }
+    }
+    if (!INVOICE.test(inv || '')) return null;
+    const invoice = await this.stripe('GET', `invoices/${inv}`, null, { missingOk: true });
+    const subId = idOf(invoice?.subscription) || idOf(invoice?.parent?.subscription_details?.subscription);
+    if (!SUB.test(subId || '')) return null;
+    const sub = await this.stripe('GET', `subscriptions/${subId}`, null, { missingOk: true });
+    const { kind, uid, slug } = sub?.metadata || {};
+    if (!sub || kind !== PRO || sub.id !== subId || !this.ctx.store.getUser(uid) || !SLUG.test(slug || '')) return null;
+    if (facts.taken === 'refund' && idOf(sub.latest_invoice) !== inv) {
+      this.log({ event: 'pro-refund-earlier-month', via, uid, slug, sub: subId, charge: facts.charge, livemode: facts.livemode });
+      return { kind: PRO, ended: false };
+    }
+    const ended = facts.taken === 'refund' ? 'Pro ended: its payment for this month was refunded.' : 'Pro ended: one of its payments is disputed.';
+    if (SUB_OVER.has(sub.status)) {
+      this.keepSub(uid, slug, sub, via, ended);
+      return { kind: PRO, ended: true };
+    }
+    await this.endSubNow(uid, slug, subId, via, ended, sub);
+    this.log({ event: 'pro-taken-back', via, why: facts.taken, uid, slug, sub: subId, charge: facts.charge, livemode: facts.livemode });
+    return { kind: PRO, ended: true };
+  }
+
+  // Cancel a Pro subscription in Stripe now, not at the end of the month.
+  // known: the subscription as just read from Stripe, when the caller has it.
+  async endSubNow(uid, slug, subId, via, ended, known = null) {
+    const cur = known || (await this.stripe('GET', `subscriptions/${subId}`, null, { missingOk: true }));
+    if (!cur) return null;
+    const metadata = { kind: PRO, uid, slug };
+    if (SUB_OVER.has(cur.status)) {
+      this.keepSub(uid, slug, { ...cur, metadata }, via, ended);
+      return cur;
+    }
+    const done = await this.stripe('DELETE', `subscriptions/${subId}`, null, { problem: "Stripe didn't take that just now. Try again in a minute.", missingOk: true });
+    if (done) this.keepSub(uid, slug, { ...done, metadata }, via, ended);
+    return done;
+  }
+
+  // Deleting the account ends every Pro plan on it now, so nothing renews
+  // for apps that no longer exist. If Stripe can't be reached, the account
+  // isn't deleted.
+  async accountDeleted(uid) {
+    if (!this.enabled) return;
+    for (const [slug, sub] of Object.entries(this.load(uid).pro)) {
+      if (!sub?.sub || SUB_OVER.has(sub.status)) continue;
+      try {
+        await this.endSubNow(uid, slug, sub.sub, 'account-deleted', 'Pro ended');
+      } catch {
+        throw new HttpError(502, "Couldn't end your Pro plans in Stripe just now, so nothing was deleted. Try again in a minute.");
+      }
+    }
+  }
+
   // Stripe's webhook: the pass when the person closes the tab before coming
-  // back, and every change to a Pro plan (renewed, failed, cancelled, ended).
+  // back, every change to a Pro plan (renewed, failed, cancelled, ended), and
+  // refunds and disputes.
   async webhook(raw, signature) {
     if (!this.enabled || !this.cfg.webhookSecret) throw new HttpError(404, 'Not found');
     if (!checkStripeSignature(this.cfg.webhookSecret, signature, raw)) throw new HttpError(400, 'Bad signature');
@@ -538,6 +780,11 @@ export class Billing {
       // The event says which plan changed; Stripe itself says how it stands now.
       const sub = ev.data?.object || {};
       if (sub.metadata?.kind === PRO && SUB.test(String(sub.id || ''))) await this.syncSub(sub.id, 'webhook');
+    }
+    if (MONEY_EVENTS.has(ev.type)) {
+      // A charge, a refund or a dispute: whichever it is, follow its charge.
+      const o = ev.data?.object || {};
+      await this.moneyBack(o.object === 'charge' ? o.id : idOf(o.charge), 'webhook');
     }
     return { received: true };
   }

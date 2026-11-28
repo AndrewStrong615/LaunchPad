@@ -535,7 +535,8 @@
             ...(p?.includes ? p.includes.slice(1) : ['A real test purchase in Liftoff’s own browser, with screenshots', 'A launch report and the “Launch certified” badge']),
             p?.enabled && p.price?.tokens ? passTokens(p.price) : null].filter(Boolean)),
           p?.later ? h('p', { class: 'small pass-later' }, p.later) : null,
-          h('div', { class: 'plan-foot' }, status))),
+          h('div', { class: 'plan-foot' }, status),
+          priced ? agree('Buying it, you agree to') : null)),
       obActs(obNext(`Open ${app.name}`, () => obDone(app.slug)), obBack(2)),
     ];
   }
@@ -913,7 +914,8 @@
     h('ul', { class: 'list-tight' },
       h('li', {}, n === 1 ? 'Your app, with its imported code and run history' : n ? `Your ${n} apps, with their imported code and run history` : 'Your apps, imported code and run history'),
       h('li', {}, 'The keys you saved for Stripe, hosting and other services, here and in the vault your runs use'),
-      h('li', {}, C.me.github.signedIn ? 'Your GitHub sign-in, and the access you gave Liftoff Cloud' : 'Your settings and sign-ins')),
+      h('li', {}, C.me.github.signedIn ? 'Your GitHub sign-in, and the access you gave Liftoff Cloud' : 'Your settings and sign-ins'),
+      h('li', {}, 'Any Pro plans, which end now without renewing, and your launch report links')),
     h('p', { class: 'small' }, `Your repositories, pull requests and the services ${ai()} set up stay as they are. So do the anonymous run records Liftoff learns from, which hold your app’s stack and how each step went, but no names, code or keys.`),
     h('label', { class: 'field' }, h('span', {}, 'Type ', h('b', { class: 'mono' }, login), ' to confirm'),
       h('input', { name: 'confirm', type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', 'aria-label': `Type ${login} to confirm`,
@@ -943,7 +945,23 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), alertsCard(C.me), C.me.admin ? recordsCard() : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard()];
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+      h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
+  }
+
+  // Liftoff's own legal pages (admins only): which details still show as
+  // placeholders, and the settings that fill them in.
+  function legalCard(legal) {
+    const missing = legal.missing || [];
+    return h('section', { class: 'card narrow legal-card' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Legal pages'), h('span', { class: 'end pill sm' }, 'Admin')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, 'Liftoff’s own privacy policy, terms and refund policy, linked from sign-in, checkout and every report. They’re a plain-language draft that matches what Liftoff does, not legal advice: have someone qualified read them before you take real payments.'),
+        missing.length ? [
+          h('p', { class: `note-box ${legal.payments ? 'warn' : ''}` }, icon('pencil'), h('span', {}, `${missing.length === 1 ? 'One detail still shows' : `${missing.length} details still show`} as a placeholder. Add ${missing.length === 1 ? 'it' : 'them'} in Render, under Environment:`)),
+          h('ul', { class: 'legal-missing' }, missing.map((m) => h('li', { key: m.env }, h('b', { class: 'mono' }, m.env), h('span', { class: 'small' }, `${m.label}: ${m.hint}`)))),
+        ] : h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, 'Every detail is filled in.')),
+        h('div', { class: 'row legal-open' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))));
   }
 
   // ---------- run records (admins only) ----------
@@ -1115,6 +1133,14 @@
     location.href = url;
   });
   const passHint = () => h('span', { class: 'small pass-hint' }, icon('rocket'), 'Part of the Launch Pass');
+  // Liftoff's own terms and refund policy (lib/legal.mjs), next to every button that pays.
+  const legalLink = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const agree = (lead = 'Paying through Stripe, you agree to') => h('p', { class: 'small agree' }, `${lead} Liftoff’s `, legalLink('/terms', 'Terms'), ' and ', legalLink('/refunds', 'Refund Policy'), '.');
+  // A pass taken back: refunded, or its payment disputed (lib/billing.mjs revoked).
+  const passGone = (g) => h('p', { class: 'note-box warn pass-gone' }, icon(g.why === 'dispute' && g.open ? 'clock' : 'lock'), h('span', {},
+    g.why === 'dispute' && g.open ? `This app’s Launch Pass is on hold since ${shortDay(g.at)}, because its payment is disputed. Runs, the purchase test and new reports stay locked until the dispute closes, and the badge doesn’t say certified.`
+      : g.why === 'dispute' ? `This app’s Launch Pass was taken back on ${shortDay(g.at)}, after a payment dispute. Runs, the purchase test and new reports are locked, and the badge doesn’t say certified. You can get the pass again.`
+        : `This app’s Launch Pass was refunded on ${shortDay(g.at)}. Runs, the purchase test and new reports are locked again, and the badge doesn’t say certified. You can get the pass again: tokens used before the refund still count.`));
 
   function passCard(app) {
     const p = app.cloud?.pass;
@@ -1131,13 +1157,15 @@
             h('div', { class: `bar${share >= 90 ? ' low' : ''}`, role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(t.included), 'aria-valuenow': String(t.included - t.left), 'aria-label': 'Tokens used or held for runs' }, h('span', { class: `fill w${Math.round(share / 5) * 5}` }))),
           t.usedUp ? h('div', { class: 'row' },
             h('span', { class: 'small grow' }, `The tokens on this pass are used up. Another pass adds ${tok(p.price.tokens)}.`),
-            h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Add a pass · ${usd0(p.price.usd)}`)) : null));
+            h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Add a pass · ${usd0(p.price.usd)}`)) : null,
+          t.usedUp ? agree() : null));
     }
     const now = app.cloud?.report?.now;
     const scanIds = new Set((app.cloud?.scan?.failing || []).map((f) => f.id));
     const problems = app.checklist.filter((c) => c.verify?.ok === false || scanIds.has(c.id)).slice(0, 3);
     return h('section', { class: 'card pass' },
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'end sub' }, `${usd0(p.price.usd)} once, for this app`)),
+      p.revoked ? passGone(p.revoked) : null,
       h('div', { class: 'card-body pass-body' },
         h('div', { class: 'pass-free' },
           now ? h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')), h('div', { class: 'small' }, 'Launch score: what Liftoff has proven so far, free from the scan and verify')) : null,
@@ -1153,6 +1181,7 @@
           p.later ? h('p', { class: 'small pass-later' }, p.later) : null,
           h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(p.price.usd)}`)),
+          agree(),
           p.testMode ? h('p', { class: 'small pass-test' }, 'Stripe test mode: pay with 4242 4242 4242 4242, any future date and any CVC.') : null)));
   }
 
@@ -1210,6 +1239,7 @@
   function badgeSays(app, b) {
     const links = 'It links to the newest report.';
     if (!b) return links;
+    if (b.withdrawn) return `Says “launch report”: Liftoff withdrew the certificate on ${longDay(b.withdrawn)}, when this app’s Launch Pass was ${app.cloud?.pass?.revoked?.why === 'dispute' ? 'disputed' : 'refunded'}. The report pages say so too. With the pass again, a new certified report brings it back. ${links}`;
     if (b.live && b.certified) return `Says “launch certified · watched” while Liftoff watches this app and every required check keeps passing on its daily run. ${links}`;
     if (b.live) return `Says “launch report” for now: not every required check passes on Liftoff’s daily run. It says certified again once they do. ${links}`;
     const pro = app.cloud?.watch?.pro;
@@ -1240,7 +1270,8 @@
     const missing = now.missing.slice(0, 6);
     return h('section', { class: 'card report' },
       h('div', { class: 'card-head' }, icon('flag'), h('h2', {}, 'Launch report'),
-        h('span', { class: `pill sm${now.certified ? ' good' : ''}` }, !now.certified ? 'Not certified yet' : latest?.certified ? 'Certified' : 'Ready to certify'),
+        badge?.says?.withdrawn ? h('span', { class: 'pill sm warn' }, 'Certificate withdrawn')
+          : h('span', { class: `pill sm${now.certified ? ' good' : ''}` }, !now.certified ? 'Not certified yet' : latest?.certified ? 'Certified' : 'Ready to certify'),
         h('span', { class: 'end sub' }, latest ? `Last report ${ago(latest.at)}` : 'No report yet')),
       h('div', { class: 'card-body' },
         h('p', { class: 'small report-what' }, 'A dated page anyone with the link can open: every check, the evidence and a score. It says “Launch certified” only when every required check ran on Liftoff’s server and passed.'),
@@ -1267,7 +1298,7 @@
         r.history.length > 1 ? h('details', { class: 'report-history' },
           h('summary', {}, `Earlier reports (${r.history.length - 1})`),
           h('ul', {}, r.history.slice(1).map((x) => h('li', { key: x.id },
-            h('span', { class: `pill sm${x.certified ? ' good' : ''}` }, x.certified ? 'Certified' : 'Not certified'),
+            h('span', { class: `pill sm${x.certified && !badge?.says?.withdrawn ? ' good' : ''}` }, x.certified ? (badge?.says?.withdrawn ? 'Withdrawn' : 'Certified') : 'Not certified'),
             h('a', { class: 'grow', href: x.url, target: '_blank', rel: 'noopener' }, `${longDay(x.at)} · score ${x.score}`),
             h('button', { class: 'btn sm ghost', title: 'Take this report down', 'aria-label': 'Take this report down', onclick: takeDown(x.id) }, icon('trash')))))) : null,
         latest ? h('p', { class: 'small report-down' }, h('button', { class: 'link', onclick: takeDown(latest.id) }, 'Take the newest report down')) : null));
@@ -1331,8 +1362,8 @@
     const plan = () => {
       const pro = w.pro;
       if (pro?.via === 'pass') {
-        return planBlock(`Included with the Launch Pass until ${shortDay(pro.until)}. To keep watching after that${badgeLine ? ', and the badge live' : ''}, add Pro (${price}): nothing is charged before ${shortDay(pro.until)}.`,
-          [h('button', { class: 'btn', onclick: startPro }, icon('activity'), 'Add Pro')]);
+        return [planBlock(`Included with the Launch Pass until ${shortDay(pro.until)}. To keep watching after that${badgeLine ? ', and the badge live' : ''}, add Pro (${price}): nothing is charged before ${shortDay(pro.until)}.`,
+          [h('button', { class: 'btn', onclick: startPro }, icon('activity'), 'Add Pro')]), agree('Adding Pro, you agree to')];
       }
       const p = pro?.via === 'pro' ? pro.plan : null;
       if (!p) return null;
@@ -1380,7 +1411,8 @@
         body.push(h('p', { class: 'small watch-note' }, ended
           ? `The 30 days of watching that came with this app’s Launch Pass ended on ${shortDay(w.pro.until)}. Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
           : `Watching is part of Pro: ${price} for this app, and you can cancel any time. A Launch Pass includes the first 30 days.`),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)));
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
+        agree('Starting Pro, you agree to'));
       }
       if (w.why === 'paused') {
         body.push(h('p', { class: 'small watch-note' }, 'Paused: Liftoff isn’t checking this app.'),
@@ -2019,10 +2051,12 @@
       run: { get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
     navExtra: () => h('button', { class: 'nav' + (state.view === 'add' ? ' on' : ''), onclick: () => go('add') }, icon('plus'), h('span', {}, 'Add an app')),
-    sideFoot: () => C.me ? h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
-      meAvatar(C.me.user),
-      h('span', { class: 'nm' }, C.me.user.login),
-      h('span', { class: 'end' }, icon('settings'))) : null,
+    sideFoot: () => C.me ? h('div', { class: 'side-foot' },
+      h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
+        meAvatar(C.me.user),
+        h('span', { class: 'nm' }, C.me.user.login),
+        h('span', { class: 'end' }, icon('settings'))),
+      h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))) : null,
     themeChanged: (pref) => {
       C.themeSynced = true;
       if (C.me?.prefs?.theme !== pref) savePrefs({ theme: pref });

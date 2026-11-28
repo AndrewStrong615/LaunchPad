@@ -19,6 +19,7 @@ import { STEPS } from '../../proof/protocol.mjs';
 import { stripeConnected as hasStripe, usesFor } from './accounts.mjs';
 import { DEFAULT_ASSISTANT } from './brand.mjs';
 import { HttpError } from './http.mjs';
+import { legalLinks } from './legal.mjs';
 import { verifyApp } from './tools.mjs';
 
 export const PROOF_MAX_AGE_DAYS = 30;
@@ -225,9 +226,14 @@ export function latestReport(state) {
 //   newest report said. at is the last full check.
 // - Not watched: the newest report, if it was certified, for the proof
 //   window (until), then a plain "launch report" that claims nothing.
+// - Withdrawn: the app's Launch Pass was refunded or its payment is
+//   disputed (billing.mjs revoked). Nothing certified, watched or not, until a
+//   pass holds again. withdrawn is when.
 export function badgeNow(ctx, uid, state, now = Date.now()) {
   const latest = latestReport(state);
   if (!latest) return { certified: false, live: false, at: null, until: null, uptime: null };
+  const revoked = ctx.billing?.revoked(uid, state.slug);
+  if (revoked) return { certified: false, live: false, at: latest.at, until: null, uptime: null, withdrawn: revoked.at };
   const w = ctx.watch.view(uid, state);
   if (w.watching && w.uptime) {
     const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state) });
@@ -315,8 +321,10 @@ function section(title, intro, rows, { folded = false, count = rows.length } = {
 // and security checks that haven't passed are counted, not named. Reports
 // made before this rule follow it too, since it applies as the page is drawn.
 // now: badgeNow() for the app, when this is its newest report; newer: the
-// newest report's id, when this one isn't.
-export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null } = {}) {
+// newest report's id, when this one isn't; withdrawn: when Liftoff withdrew
+// the app's certificate (its Launch Pass was refunded or disputed), for every
+// report of the app. Why is never said.
+export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null, withdrawn = null } = {}) {
   const r = report;
   const by = (who) => (who === 'claude' ? assistant : BY[who]);
   const unnamed = r.checks.filter(unnamedInPublic).length;
@@ -352,12 +360,15 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
     tailored = `<p class="tailored">Liftoff tailors its checks to what an app does.${checked ? ` ${checked}` : ''}${stays}${esc(said)}</p>`;
   }
   const live = r.app.liveUrl && /^https?:\/\//.test(r.app.liveUrl) ? `<a href="${esc(r.app.liveUrl)}" rel="nofollow noopener">${esc(r.app.liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '';
-  const verdict = r.certified
+  const verdict = r.certified && withdrawn
+    ? `<div class="verdict">${DOT}<div><div class="v">Certificate withdrawn</div><div class="d">Liftoff withdrew this launch's certificate on ${esc(longDate(withdrawn))}. The checks below are as they stood on ${esc(longDate(r.createdAt))}.</div></div></div>`
+    : r.certified
     ? `<div class="verdict ok">${TICK}<div><div class="v">Launch certified</div><div class="d">Every required check ran on Liftoff's server and passed.</div></div></div>`
     : `<div class="verdict">${DOT}<div><div class="v">Not certified yet</div><div class="d">${esc(r.missing.length)} thing${r.missing.length === 1 ? '' : 's'} still to prove before Liftoff can certify this launch.</div></div></div>`;
   // Where things stand since this snapshot. Never why something stopped passing.
   let since = '';
   if (newer) since = `<p class="since">${DOT}<span>This is an earlier report. <a href="${esc(`/r/${newer}`)}">See the newest one</a>.</span></p>`;
+  else if (withdrawn) since = '';
   else if (now?.live && now.certified) since = `<p class="since ok">${TICK}<span>Liftoff is watching ${esc(r.app.name)}: every required check passed again on ${esc(longDate(now.at))}${now.uptime !== null && now.uptime !== undefined ? `, and the site was up ${esc(now.uptime)}% of the last 30 days` : ''}.</span></p>`;
   else if (now?.live) since = `<p class="since">${DOT}<span>Liftoff is watching ${esc(r.app.name)} and checks it again every day. Not every required check passes right now, so the badge doesn't say certified until they do.</span></p>`;
   else if (r.certified && now && !now.certified) since = `<p class="since">${DOT}<span>Liftoff certifies a launch for ${PROOF_MAX_AGE_DAYS} days after its report, or for as long as Liftoff keeps watching the app. This certificate ended on ${esc(longDate(now.until))}.</span></p>`;
@@ -378,7 +389,8 @@ ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed 
 ${section('Reported, not proven', `Done according to the team or ${assistant}. Liftoff counts these as half in the score and never certifies on them.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
 <footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
-<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p></footer>
+<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>
+${legalLinks()}</footer>
 </main></body></html>`;
 }
 
@@ -387,5 +399,5 @@ export function renderMissing({ home = '/' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Report not found · Liftoff</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head>
 <body><main class="gone"><header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>Launch report</span></header>
-<h1>This report isn't here</h1><p class="meta">Its owner took it down, or the link is wrong.</p></main></body></html>`;
+<h1>This report isn't here</h1><p class="meta">Its owner took it down, or the link is wrong.</p>${legalLinks()}</main></body></html>`;
 }
