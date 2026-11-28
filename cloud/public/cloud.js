@@ -49,7 +49,7 @@
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Cloud-only state.
-  const C = { me: null, slug: null, run: null, runs: null, pick: {}, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, open: {}, sent: null, zipName: '', autoScroll: 0, reportShown: {}, frameH: {} };
+  const C = { me: null, slug: null, run: null, runs: null, pick: {}, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, engine: null, open: {}, sent: null, zipName: '', autoScroll: 0, reportShown: {}, frameH: {} };
   const ai = () => C.me?.assistant?.name || 'Pilot';
   const tiers = () => C.me?.tiers?.choices || [];
   const tierLabel = (id) => tiers().find((t) => t.id === id)?.label || id;
@@ -1365,6 +1365,8 @@
       { label: 'Per step', num: true, cell: (x) => usd(x.costPerStep) },
     ], r.byModel));
 
+    const costs = costsCard(r.costs);
+
     const failures = recCard('Checks still failing after a run', r.failures.length, r.failures.length
       ? h('div', { class: 'rows' }, r.failures.map((f) => h('div', { class: 'line' },
         h('div', { class: 'grow' }, h('div', { class: 'name' }, f.title), f.example ? h('div', { class: 'small' }, f.example) : null),
@@ -1381,7 +1383,45 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), costs, byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+  }
+
+  // What runs cost (lib/records.mjs costSummary): per kind of run, per engine
+  // with where the tokens went, and per step on each engine.
+  function costsCard(c) {
+    if (!c || (!c.kinds.length && !c.engines.length)) return null;
+    const num = (n) => (n == null ? '–' : Number(n).toLocaleString('en-US'));
+    const pct = (n) => (n == null ? '–' : `${n}%`);
+    const kinds = recTable('Cost by kind of run', [
+      { label: 'Kind of run', cell: (x) => h('b', {}, x.label) },
+      { label: 'Runs', num: true, cell: (x) => x.runs },
+      { label: 'Typical', num: true, cell: (x) => usd(x.medianCost) },
+      { label: 'Average', num: true, cell: (x) => usd(x.avgCost) },
+      { label: 'Most', num: true, cell: (x) => usd(x.maxCost) },
+    ], c.kinds);
+    const engines = recTable('Cost by engine', [
+      { label: 'Mode · engine', cell: (x) => h('b', {}, x.label) },
+      { label: 'Runs', num: true, cell: (x) => x.runs },
+      { label: 'Finished', num: true, cell: (x) => rate(x.finished, x.ended) },
+      { label: 'Typical run', num: true, cell: (x) => usd(x.medianCost) },
+      { label: 'Per step done', num: true, cell: (x) => usd(x.costPerStep) },
+      { label: 'Input from cache', num: true, cell: (x) => pct(x.cacheShare) },
+      { label: 'Input per run', num: true, cell: (x) => num(x.inputPerRun) },
+      { label: 'Output per run', num: true, cell: (x) => num(x.outputPerRun) },
+      { label: 'Late answers', num: true, cell: (x) => (x.longWaits == null ? '–' : x.longWaits) },
+    ], c.engines);
+    const used = c.engineNames.filter((e) => c.steps.some((s) => s.cells[e.id]));
+    const steps = c.steps.length ? recTable('Cost per step done, by engine', [
+      { label: 'Step', cell: (x) => h('b', {}, x.label) },
+      ...used.map((e) => ({ label: e.label, num: true, cell: (x) => (x.cells[e.id] ? h('span', { title: `${x.cells[e.id].n} done on ${e.name}` }, usd(x.cells[e.id].median)) : '–') })),
+    ], c.steps) : h('p', { class: 'small' }, 'Each step’s cost shows here once runs report it.');
+    const sec = (title) => h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, title));
+    return recCard('What runs cost', null, [
+      sec('By kind of run'), kinds,
+      sec('By engine'), engines,
+      sec('Per step done'), steps,
+      h('p', { class: 'small' }, 'Typical is the median. Input from cache is the share of input tokens read from the prompt cache. Late answers: per run, answers that came after the cache’s 5 minutes, so the next turn writes the whole conversation to the cache again, at 12 to 25 times the price of reading it.'),
+    ], 'Real dollars, from each session');
   }
 
   // ---------- one app ----------
@@ -2229,8 +2269,11 @@
     const missing = app.accounts.filter((a) => !a.connected);
     const picked = tiers().some((t) => t.id === C.tier) ? C.tier : C.me?.tiers?.default;
     const mode = app.cloud?.source?.type === 'github' && C.me?.github.token ? 'github' : 'upload';
+    // Admins can pick what does the work, to compare engines on a test app.
+    const engines = C.me?.engines || null;
+    const engine = engines?.choices.some((x) => x.id === C.engine) ? C.engine : null;
     const start = (e) => busy(e.currentTarget, async () => {
-      await startRun(app.slug, { steps: chosen.map((s) => s.id), note: C.note, tier: picked });
+      await startRun(app.slug, { steps: chosen.map((s) => s.id), note: C.note, tier: picked, ...(engine ? { engine } : {}) });
       C.note = '';
     });
     return h('section', { class: 'card launch' },
@@ -2261,6 +2304,12 @@
             h('input', { type: 'radio', name: 'run-tier', value: t.id, checked: t.id === picked, onchange: () => { C.tier = t.id; render(); } }),
             h('span', { class: 't' }, h('b', {}, t.label, t.id === C.me.tiers.default ? h('span', { class: 'hint' }, ' (default)') : null), h('span', { class: 'small' }, t.hint))))),
         ] : null,
+        engines ? h('label', { class: 'field' },
+          h('span', {}, 'Engine ', h('span', { class: 'pill sm' }, 'Admin')),
+          h('select', { class: 'in', 'aria-label': 'Engine', onchange: (e) => { C.engine = e.currentTarget.value || null; render(); } },
+            h('option', { value: '', selected: !engine }, engines.lite ? 'Automatic: Cruise hands light work to Lite' : 'Automatic: the mode’s own model (Lite is off)'),
+            engines.choices.map((x) => h('option', { value: x.id, selected: engine === x.id }, `${x.label}: ${x.name}, ${x.effort} effort`))),
+          h('span', { class: 'small' }, 'Only admins see this. Pick one to compare engines on a test app: the run records show what each run and step cost.')) : null,
         h('label', { class: 'field' }, h('span', {}, `Note for ${ai()} `, h('span', { class: 'hint' }, '(optional)')),
           h('textarea', { class: 'in', oninput: (e) => { C.note = e.currentTarget.value; }, placeholder: `Anything ${ai()} should know? e.g. "Use Cloudflare, not Vercel" or "Price Pro at $8/month"`, 'aria-label': `Note for ${ai()}`, maxlength: '1000' }, C.note || '')),
         locked(app) ? h('div', { class: 'launch-go' },

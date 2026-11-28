@@ -19,7 +19,7 @@ import { githubToken, importFromGitHub, importFromZip, rescan } from './importer
 import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from './github-auth.mjs';
 import { pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
-import { MODELS, STRONGEST_TIER, TIERS, modelFor, tierOf } from './agent.mjs';
+import { ENGINES, MODELS, STRONGEST_TIER, TIERS, engineSpec, modelFor, tierOf } from './agent.mjs';
 import { toTokens } from './brand.mjs';
 import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
@@ -346,6 +346,8 @@ export function createApp(ctx) {
         legal: ctx.records.isAdmin(user) ? { missing: legalMissing(config), payments: ctx.billing.enabled } : null,
         // Admins see which services have one-click connect, and what to register for the rest.
         connectSetup: ctx.records.isAdmin(user) ? ctx.connect.setup() : null,
+        // Admins can start a run on a chosen engine, to compare them (lib/engine.mjs).
+        engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, name: x.name, effort: x.effort }; }) } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
         // The help assistant in the corner (lib/help.mjs): on or not, and today's messages left.
@@ -710,7 +712,14 @@ export function createApp(ctx) {
           }
           const steps = every ? stepsFor(state.platforms, featuresOf(state)).map((x) => x.id) : fix ? [] : body.steps || [];
           const tier = every ? 'cruise' : body.tier ? String(body.tier) : null;
-          const run = await runs.start(uid, slug, { steps, note: body.note || '', tier, budgetUsd, fix, done: every });
+          // Admins can pick what does the work, to compare engines on a test app (lib/engine.mjs).
+          let engine = null;
+          if (body.engine != null && body.engine !== '') {
+            if (!ctx.records.isAdmin(user)) throw new HttpError(403, 'Only admins can pick the engine.');
+            engine = String(body.engine);
+            if (!ENGINES.some((e) => e.id === engine)) throw new HttpError(400, `Pick one of these engines: ${ENGINES.map((e) => e.id).join(', ')}.`);
+          }
+          const run = await runs.start(uid, slug, { steps, note: body.note || '', tier, budgetUsd, fix, done: every, engine });
           return ok(pub(run));
         }
         const id = rest[1];

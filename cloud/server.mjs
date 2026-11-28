@@ -115,7 +115,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`  assistant: ${config.assistant}, ${config.tokensPerUsd} tokens to the dollar of Claude time`);
   const help = ctx.help.view(null);
   console.log(`  help: ${help.on ? `${config.help.model}, free, ${help.perDay} messages a day each, ${config.help.sitePerDay} for the whole server` : help.why}`);
-  console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
+  console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${config.engines?.lite?.on ? ', with Lite for light work' : ''}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
   if (config.runModel && !modelFor(config.runModel)) console.log(`  LIFTOFF_RUN_MODEL=${config.runModel} isn't one of the modes or models runs can use, so runs default to ${ctx.runs.defaultModel()}`);
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, async () => {

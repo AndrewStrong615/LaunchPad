@@ -280,7 +280,7 @@ const HANDLERS = {
     return renderScaffold(kind, state).map((f) => `=== ${f.path} ===\n${f.content}`).join('\n\n');
   },
 
-  liftoff_step(ctx, run, input) {
+  async liftoff_step(ctx, run, input) {
     const step = str(input.step, 60);
     let out;
     ctx.store.updateApp(run.uid, run.slug, (s) => {
@@ -291,6 +291,8 @@ const HANDLERS = {
       });
       out = { step, ...s.steps[step] };
     });
+    // What each step costs, for the admin run records (lib/engine.mjs).
+    await ctx.runs?.meterStep?.(run, step, out.status);
     return out;
   },
 

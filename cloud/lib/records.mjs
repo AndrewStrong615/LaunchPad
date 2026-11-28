@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CHECKLIST, STEPS } from '../../lib/catalog.mjs';
-import { MODELS } from './agent.mjs';
+import { ENGINES, MODELS, engineOf, tierLabel } from './agent.mjs';
 import { listUserAccounts } from './accounts.mjs';
 import { readJson, writeJson } from './store.mjs';
 
@@ -172,6 +172,11 @@ export class Records {
         stack: stackOf(state),
         accounts,
         model: run.model || null,
+        // The mode the person picked, and what did the work behind it (lib/engine.mjs).
+        tier: run.tier || null,
+        engine: run.engine || engineOf(run.model),
+        effort: run.effort || null,
+        why: run.engineWhy || null,
         mode: run.mode || null,
         asked: [...(run.steps || [])],
         ...(run.fix ? { fix: run.fix.map((f) => f.id) } : {}),
@@ -223,6 +228,12 @@ export class Records {
       rec.endedAt = run.endedAt || null;
       rec.minutes = run.endedAt ? Math.round((Date.parse(run.endedAt) - Date.parse(rec.startedAt)) / 6000) / 10 : null;
       rec.cost = run.cost ?? null;
+      // Where the money went: tokens by kind, each step's share, and answers
+      // that came after the prompt cache ran out (lib/engine.mjs).
+      if (run.usage) rec.usage = run.usage;
+      const stepCost = Object.entries(run.meter?.steps || {}).filter(([, v]) => v.to).map(([id, v]) => ({ id, usd: v.usd, to: v.to }));
+      if (stepCost.length) rec.stepCost = stepCost;
+      if (run.waits) rec.waits = { ...run.waits };
       rec.budgetUsd = run.budgetUsd ?? rec.budgetUsd;
       rec.pr = !!run.pr;
       rec.errors = errorsOf(run, words);
@@ -298,6 +309,85 @@ const stepLabel = (id) => STEPS.find((s) => s.id === id)?.label || id;
 const checkTitle = (id) => CHECKLIST.find((c) => c.id === id)?.title || id;
 // Admins see the mode and the real model behind it, e.g. "Cruise · Claude Sonnet 5.5".
 const modelLabel = (id) => { const m = MODELS.find((x) => x.id === id); return m ? `${m.label} · ${m.name}` : id || 'Unknown model'; };
+// And with an engine (lib/engine.mjs): "Cruise · Lite · Claude Haiku 5.5".
+const engineIdOf = (r) => r.engine || engineOf(r.model) || 'unknown';
+const tierIdOf = (r) => r.tier || MODELS.find((m) => m.id === r.model)?.tier || null;
+function runLabel(r) {
+  const e = ENGINES.find((x) => x.id === engineIdOf(r));
+  const tier = tierIdOf(r);
+  if (!e) return modelLabel(r.model);
+  const mode = tier ? tierLabel(tier) : e.label;
+  return mode === e.label ? `${e.label} · ${e.name}` : `${mode} · ${e.label} · ${e.name}`;
+}
+
+// What kind of run it was, for the cost per kind.
+const KINDS = [
+  ['launch', 'Launch steps'],
+  ['every', 'Every step left'],
+  ['done', 'Done for you'],
+  ['fix', 'Fix it'],
+  ['checkup', 'Weekly check-up'],
+];
+export function kindOf(r) {
+  if (r.checkup) return 'checkup';
+  if (r.done) return 'done';
+  if (r.fix?.length) return 'fix';
+  return (r.asked || []).length ? 'launch' : 'every';
+}
+
+const median = (xs) => {
+  const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+};
+
+// Tokens across runs that report them: how much input the cache served, and
+// the output per run (thinking included, which is where effort shows).
+function tokensOf(rs) {
+  const u = rs.map((r) => r.usage).filter(Boolean);
+  if (!u.length) return { withUsage: 0 };
+  const sum = (k) => u.reduce((t, x) => t + (Number(x[k]) || 0), 0);
+  const input = sum('input') + sum('cacheRead') + sum('cacheWrite');
+  return {
+    withUsage: u.length,
+    cacheShare: input ? Math.round((sum('cacheRead') / input) * 100) : null,
+    inputPerRun: Math.round(input / u.length),
+    outputPerRun: Math.round(sum('output') / u.length),
+  };
+}
+
+// What runs cost: by kind of run, by engine, and per step on each engine.
+export function costSummary(records) {
+  const ended = records.filter((r) => SETTLED.has(r.outcome));
+  const costs = (rs) => rs.map((r) => Number(r.cost)).filter((x) => Number.isFinite(x));
+  const kinds = KINDS.map(([id, label]) => {
+    const rs = ended.filter((r) => kindOf(r) === id);
+    const c = costs(rs);
+    return { id, label, runs: rs.length, avgCost: c.length ? money(c.reduce((a, b) => a + b, 0) / c.length) : null, medianCost: c.length ? money(median(c)) : null, maxCost: c.length ? money(Math.max(...c)) : null };
+  }).filter((k) => k.runs);
+  const engines = groupBy(ended, (r) => runLabel(r)).map(([label, rs]) => {
+    const waits = rs.map((r) => r.waits).filter(Boolean);
+    return {
+      label,
+      engine: engineIdOf(rs[0]),
+      ...tally(rs),
+      medianCost: costs(rs).length ? money(median(costs(rs))) : null,
+      ...tokensOf(rs),
+      longWaits: waits.length ? Math.round((waits.reduce((t, w) => t + (w.long || 0), 0) / waits.length) * 10) / 10 : null,
+    };
+  }).sort((a, b) => b.runs - a.runs || a.label.localeCompare(b.label));
+  const stepIds = [...new Set(ended.flatMap((r) => (r.stepCost || []).map((x) => x.id)))];
+  const steps = stepIds.map((id) => {
+    const cells = {};
+    for (const e of ENGINES) {
+      const xs = ended.filter((r) => engineIdOf(r) === e.id).flatMap((r) => (r.stepCost || []).filter((x) => x.id === id && x.to === 'done').map((x) => Number(x.usd)));
+      if (xs.length) cells[e.id] = { n: xs.length, median: money(median(xs)) };
+    }
+    return { id, label: stepLabel(id), cells };
+  }).filter((s) => Object.keys(s.cells).length).sort((a, b) => STEPS.findIndex((s) => s.id === a.id) - STEPS.findIndex((s) => s.id === b.id));
+  return { kinds, engines, steps, engineNames: ENGINES.map(({ id, label, name }) => ({ id, label, name })) };
+}
 
 // What the admin page shows: totals, then by stack, step and model, then
 // the checks and errors that come up most.
@@ -309,7 +399,7 @@ export function summarize(records) {
     topFailure: top(rs.flatMap((r) => (r.failing || []).map((f) => f.id)), 1).map(([id, n]) => ({ id, title: checkTitle(id), n }))[0] || null,
   })).sort((a, b) => b.runs - a.runs || a.label.localeCompare(b.label));
 
-  const byModel = groupBy(records, (r) => r.model || '').map(([id, rs]) => ({ id, label: modelLabel(id), ...tally(rs) })).sort((a, b) => b.runs - a.runs);
+  const byModel = groupBy(records, (r) => runLabel(r)).map(([label, rs]) => ({ id: rs[0].model || '', label, ...tally(rs) })).sort((a, b) => b.runs - a.runs);
 
   const stepIds = [...new Set(records.flatMap((r) => (r.steps || []).map((s) => s.id)))];
   const bySteps = stepIds.map((id) => {
@@ -343,13 +433,14 @@ export function summarize(records) {
     byStack,
     bySteps,
     byModel,
+    costs: costSummary(records),
     failures,
     errors,
     recent: records.slice(-15).reverse().map((r) => ({
       id: r.id,
       at: r.startedAt,
       stack: stackLabel(r.stack),
-      model: modelLabel(r.model),
+      model: runLabel(r),
       outcome: r.outcome,
       cost: r.cost ?? null,
       minutes: r.minutes ?? null,

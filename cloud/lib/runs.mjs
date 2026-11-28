@@ -7,7 +7,8 @@ import crypto from 'node:crypto';
 import { STEPS, stepsFor } from '../../lib/catalog.mjs';
 import { confirmProfile } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
-import { DEFAULT_MODEL, EFFORT, MODELS, kickoff, modelFor, tierOf } from './agent.mjs';
+import { DEFAULT_MODEL, EFFORT, ENGINES, MODELS, engineOf, engineSpec, kickoff, modelFor, tierOf } from './agent.mjs';
+import { meterStep, meterWait, pickEngine, usageOf } from './engine.mjs';
 import { DEFAULT_TOKENS_PER_USD, fromTokens, toTokens, tokenWord } from './brand.mjs';
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
@@ -50,7 +51,7 @@ export function publicRun(run, after = 0, rate = DEFAULT_TOKENS_PER_USD) {
     mode: run.mode,
     branch: run.branch || null,
     note: run.note || null,
-    tier: tierOf(run.model),
+    tier: run.tier || tierOf(run.model),
     createdAt: run.createdAt,
     updatedAt: run.updatedAt,
     endedAt: run.endedAt || null,
@@ -146,12 +147,15 @@ export class RunManager {
   // checkup: Pro's weekly check-up (lib/checkups.mjs), { from, to, changed }:
   // what broke is in fix, and Pro pays for it, not the Launch Pass's tokens.
   // done: Done for you's run (lib/done.mjs), every step, end to end.
-  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null, checkup = null, done = false } = {}) {
+  // engine: an admin's pick of what does the work (lib/engine.mjs), to test
+  // one engine against another; otherwise the mode and the work decide.
+  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null, checkup = null, done = false, engine = null } = {}) {
     const ready = this.readiness();
     if (!ready.ok) throw new HttpError(503, ready.why);
     const { store, config } = this.ctx;
     const model = tier ? modelFor(tier) : null;
     if (tier && !model) throw new HttpError(400, `Pick one of these modes: ${MODELS.map((m) => m.label).join(', ')}.`);
+    if (engine && !ENGINES.some((e) => e.id === engine)) throw new HttpError(400, `No engine "${engine}".`);
     const state = store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
 
@@ -170,6 +174,16 @@ export class RunManager {
     // GitHub turned down every token: a run couldn't push its branch, so ask for a new sign-in first.
     if (state.source?.type === 'github' && !token && githubProblem(store, uid)) throw refusalReply(this.ctx, uid);
     const mode = state.source?.type === 'github' && token ? 'github' : 'upload';
+    // The mode the person picked (or their default), and what does the work behind it.
+    const runTier = tierOf(model || this.defaultModel(uid)) || 'cruise';
+    const choice = engine
+      ? { engine, why: 'admin' }
+      : pickEngine({ tier: runTier, steps: ordered, fix, checkup, done }, {
+          lite: config.engines?.lite,
+          stepStatus: Object.fromEntries(Object.entries(state.steps || {}).map(([id, s]) => [id, s?.status])),
+          earlier: store.listRuns(uid, slug).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map((r) => ({ engine: r.engine || engineOf(r.model), steps: r.steps || [], status: r.status, checkup: !!r.checkup })),
+        });
+    const spec = engineSpec(choice.engine, config.engines);
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const run = {
       id: randomId('r_'),
@@ -180,7 +194,12 @@ export class RunManager {
       mode,
       branch: mode === 'github' ? `liftoff/${checkup ? 'checkup' : fix ? 'fix' : 'launch'}-${day}-${crypto.randomBytes(2).toString('hex')}` : null,
       note: String(note || '').trim().slice(0, 1000) || null,
-      model: model || this.defaultModel(uid),
+      tier: runTier,
+      // Server side only: the run records show these to admins, people see the mode.
+      engine: spec.id,
+      model: spec.model,
+      effort: spec.effort,
+      engineWhy: choice.why,
       createdAt: new Date().toISOString(),
       budgetUsd: Math.round((budgetUsd ?? config.runBudgetUsd) * 100) / 100,
       cost: null,
@@ -246,7 +265,7 @@ export class RunManager {
     const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix, checkup: run.checkup, done: run.done, learned: run.learned });
     const session = await client.beta.sessions.create({
       // The agent's prompt and tools, on the model picked for this run.
-      agent: { type: 'agent_with_overrides', id: config.anthropic.agentId, model: { id: run.model || DEFAULT_MODEL, effort: EFFORT } },
+      agent: { type: 'agent_with_overrides', id: config.anthropic.agentId, model: { id: run.model || DEFAULT_MODEL, effort: run.effort || EFFORT } },
       environment_id: config.anthropic.environmentId,
       title: `Liftoff: ${state.name}`,
       metadata: { liftoff_user: run.uid, liftoff_app: run.slug, liftoff_run: run.id },
@@ -460,6 +479,8 @@ export class RunManager {
       case 'session.usage': {
         const cost = fromCents(ev.usage?.list_cost?.amount);
         if (cost !== null) run.cost = cost;
+        const usage = usageOf(ev.usage);
+        if (usage) run.usage = usage;
         break;
       }
       case 'agent.thread_context_compacted':
@@ -561,14 +582,27 @@ export class RunManager {
   }
 
   async refreshCost(run) {
+    if (!run.sessionId) return;
     try {
       const session = await this.client.beta.sessions.retrieve(run.sessionId);
       const cost = fromCents(session?.usage?.list_cost?.amount);
-      if (cost !== null && cost !== run.cost) {
-        run.cost = cost;
+      const usage = usageOf(session?.usage);
+      const moved = usage && JSON.stringify(usage) !== JSON.stringify(run.usage || null);
+      if (usage) run.usage = usage;
+      if ((cost !== null && cost !== run.cost) || moved) {
+        if (cost !== null) run.cost = cost;
         this.save(run);
       }
     } catch {}
+  }
+
+  // Pilot changed a step's status (liftoff_step): read the cost now, so each
+  // step's share shows in the run records (lib/engine.mjs meterStep). The
+  // session is idle while it waits for the tool's result, so its usage is current.
+  async meterStep(run, step, status) {
+    if (!run?.id) return;
+    await this.refreshCost(run);
+    meterStep(run, step, status, run.cost ?? null);
   }
 
   async collectOutputs(run) {
@@ -604,6 +638,7 @@ export class RunManager {
     const run = this.must(uid, slug, id);
     this.live.set(run.id, run);
     const p = this.takePending(run, String(eventId), ['approval', 'secret']);
+    meterWait(run, p.at);
     const why = String(reason || '').trim().slice(0, 500);
     this.push(run, { kind: 'you', text: `${allow ? 'Allowed' : 'Declined'}: ${p.text}${why ? ` (${why})` : ''}` });
     try {
@@ -633,6 +668,7 @@ export class RunManager {
     const answer = String(text || '').trim().slice(0, 4000);
     if (!answer) throw new HttpError(400, 'Type an answer');
     const p = this.takePending(run, String(eventId), ['question']);
+    meterWait(run, p.at);
     try {
       await this.sendResult(run, p.id, `The user answered: ${answer}`);
     } catch (e) {
@@ -663,6 +699,8 @@ export class RunManager {
       run.events.splice(run.events.indexOf(entry), 1);
       throw e;
     }
+    // A message after the run rested: the session picks up the conversation again.
+    if (run.endedAt) meterWait(run, run.endedAt);
     run.status = 'running';
     run.endedAt = null;
     run.error = null;
