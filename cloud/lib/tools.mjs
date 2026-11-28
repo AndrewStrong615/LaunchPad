@@ -16,6 +16,7 @@ import { walk } from '../../lib/scan.mjs';
 import { ACCOUNT_HOSTS, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
 import { SCHEMES, callCustom, customEnv, listCustomServices, readDocs } from './custom.mjs';
 import { githubToken } from './importer.mjs';
+import { isRefusal, noteRefusal } from './github-auth.mjs';
 import { keysOf } from './keylog.mjs';
 import { ROOT, SKILLS } from './agent.mjs';
 import { HttpError } from './http.mjs';
@@ -402,6 +403,7 @@ const HANDLERS = {
     try {
       pr = await ctx.github.createPullRequest(token, owner, repo, { head: branch, base: ref, title: str(input.title, 200) || 'Launch setup by Liftoff', body, draft: true });
     } catch (e) {
+      if (isRefusal(e)) throw e;
       pr = await ctx.github.findOpenPullRequest(token, owner, repo, branch).catch(() => null);
       if (!pr) throw new Error(`GitHub refused the pull request: ${e.message}. Check that ${branch} was pushed.`);
     } finally {
@@ -462,6 +464,11 @@ export async function runTool(ctx, run, name, input = {}) {
     const text = typeof out === 'string' ? out : JSON.stringify(out, null, 1);
     return { text: clip(text, 60000), isError: false };
   } catch (e) {
+    // GitHub turned the token down: set it aside, and the user is the one who can fix it.
+    if (isRefusal(e)) {
+      noteRefusal(ctx.store, run.uid, e);
+      return { text: 'GitHub turned down the user’s GitHub access (it expired or was taken back on GitHub). Ask the user to sign in to GitHub again in Liftoff, then try this again.', isError: true };
+    }
     return { text: e.message || String(e), isError: true };
   }
 }

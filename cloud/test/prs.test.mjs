@@ -155,10 +155,19 @@ test('pull requests are checked once turned on, and the answer goes to GitHub', 
     assert.match(seven.statusError, /not accessible/);
 
     // GitHub not answering the list is kept for the card, not thrown.
-    gh.listAnswer = 401;
+    gh.listAnswer = 500;
     await t.ctx.prs.check(uid, slug);
     assert.match((await view()).error, /Couldn’t list the pull requests on GitHub: Bad credentials/);
+    // GitHub turning the token down says what fixes it, and the token is set aside.
+    gh.listAnswer = 401;
+    await t.ctx.prs.check(uid, slug);
+    assert.match((await view()).error, /Couldn’t list the pull requests on GitHub: GitHub turned down Liftoff’s access to your account\. Sign in to GitHub again/);
+    assert.equal((await me.get('/api/me')).body.github.problem, 'token');
+    assert.equal((await view()).why, 'no-token');
     gh.listAnswer = 200;
+    // A new token takes its place.
+    assert.equal((await me.post('/api/accounts/github', { values: { GITHUB_TOKEN: `ghp_${'b'.repeat(36)}` } })).status, 200);
+    assert.equal((await me.get('/api/me')).body.github.problem, null);
 
     // Paused watching stops it; turning it off clears it.
     await me.post(`/api/apps/${slug}/watch`, { paused: true });

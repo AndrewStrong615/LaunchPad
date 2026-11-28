@@ -9,17 +9,10 @@ import { applyScan, scanSecrets, storeScan } from '../../lib/scan.mjs';
 import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
 import { parseRepoUrl } from './github.mjs';
 import { HttpError } from './http.mjs';
+import { withGitHub } from './github-auth.mjs';
 
-export function githubToken(store, uid) {
-  const secrets = store.getSecrets(uid);
-  const box = secrets.accounts.github?.values?.GITHUB_TOKEN || secrets.github;
-  if (!box) return null;
-  try {
-    return store.decrypt(box);
-  } catch {
-    return null;
-  }
-}
+// The token Liftoff uses for GitHub (lib/github-auth.mjs), here for the many callers that import it from this file.
+export { githubToken } from './github-auth.mjs';
 
 function countFiles(dir) {
   let n = 0;
@@ -92,22 +85,25 @@ function finish(store, uid, tmpSrc, source, slug = null) {
   return state;
 }
 
-export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = 'you' }) {
+// `isPrivate`: what a rescan knows about the repository already. A public one
+// still downloads without a token if GitHub turns every token down.
+export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = 'you', isPrivate = null }) {
   const { store, github, config } = ctx;
   const parsed = parseRepoUrl(url);
   if (!parsed) throw new HttpError(400, 'Paste a GitHub repository link, like https://github.com/you/app.');
-  const token = githubToken(store, uid);
-  let info, branch, tarball, commit;
-  try {
-    info = await github.getRepo(token, parsed.owner, parsed.repo);
-    branch = String(ref || parsed.ref || info.default_branch || 'main').trim();
-    if (!/^[\w./-]{1,200}$/.test(branch) || branch.includes('..')) throw new HttpError(400, 'That branch name looks wrong.');
-    tarball = await github.downloadTarball(token, info.owner.login, info.name, branch, config.maxSourceBytes);
-    commit = await github.latestCommit(token, info.owner.login, info.name, branch);
-  } finally {
-    // The key-use log (lib/keylog.mjs), when a token went with the requests.
-    if (token) ctx.keylog?.github(uid, { detail: `Downloaded the code of ${parsed.owner}/${parsed.repo}`, by });
-  }
+  const { info, branch, tarball, commit } = await withGitHub(ctx, uid, async (token) => {
+    try {
+      const info = await github.getRepo(token, parsed.owner, parsed.repo);
+      const branch = String(ref || parsed.ref || info.default_branch || 'main').trim();
+      if (!/^[\w./-]{1,200}$/.test(branch) || branch.includes('..')) throw new HttpError(400, 'That branch name looks wrong.');
+      const tarball = await github.downloadTarball(token, info.owner.login, info.name, branch, config.maxSourceBytes);
+      const commit = await github.latestCommit(token, info.owner.login, info.name, branch);
+      return { info, branch, tarball, commit };
+    } finally {
+      // The key-use log (lib/keylog.mjs), when a token went with the requests.
+      if (token) ctx.keylog?.github(uid, { detail: `Downloaded the code of ${parsed.owner}/${parsed.repo}`, by });
+    }
+  }, { anonymous: isPrivate !== true });
   const tmp = store.tmpDir();
   try {
     extractTarGz(tarball, path.join(tmp, 'src'), { maxBytes: config.maxSourceBytes, maxFiles: config.maxSourceFiles });
@@ -148,7 +144,7 @@ export function importFromZip({ store, config }, uid, buffer, filename, slug = n
 export async function rescan(ctx, uid, slug, { by = 'you' } = {}) {
   const state = ctx.store.loadApp(uid, slug);
   if (!state) throw new HttpError(404, 'No such app');
-  if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug, by });
+  if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug, by, isPrivate: state.source.private });
   const detected = detectProject(state.root);
   refreshState(state, detected, shallowFiles(state.root));
   state.root = ctx.store.sourceDir(uid, slug);

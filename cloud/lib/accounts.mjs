@@ -212,7 +212,8 @@ function decryptValues(store, rec) {
 
 // Signing in with GitHub (repo scope) already lets Liftoff open pull requests
 // and set Actions secrets, so GitHub counts as connected without a token of
-// its own. A token added under Accounts takes its place (importer.mjs).
+// its own. A token added under Accounts takes its place (lib/github-auth.mjs),
+// unless GitHub turned it down.
 const signInCovers = (secrets) => !!secrets.github && /\brepo\b/.test(secrets.githubScope || '');
 
 export function listUserAccounts(store, uid) {
@@ -220,8 +221,10 @@ export function listUserAccounts(store, uid) {
   const builtIn = Object.entries(ACCOUNTS).map(([id, def]) => {
     const rec = secrets.accounts[id];
     if (id === 'github' && !rec && signInCovers(secrets)) {
-      return { id, label: def.label, category: def.category, note: 'Uses your GitHub sign-in', url: def.url, fields: def.env, hints: Object.fromEntries(def.env.filter((k) => KEY_FORMATS[k]).map((k) => [k, KEY_FORMATS[k].hint])),
-        connected: true, via: 'signin', connectedAt: null, check: null, safer: null, limited: null, saferKind: null, mode: null, source: 'signin', store: null };
+      // GitHub stopped taking the sign-in's token: signing in again fixes it.
+      const refused = !!secrets.githubRefused;
+      return { id, label: def.label, category: def.category, note: refused ? 'GitHub stopped accepting your sign-in. Sign in again to keep using it.' : 'Uses your GitHub sign-in', url: def.url, fields: def.env, hints: Object.fromEntries(def.env.filter((k) => KEY_FORMATS[k]).map((k) => [k, KEY_FORMATS[k].hint])),
+        connected: !refused, via: 'signin', refused, connectedAt: null, check: refused ? { ok: false, detail: 'GitHub turned the sign-in down.', at: secrets.githubRefused.at } : null, safer: null, limited: null, saferKind: null, mode: null, source: 'signin', store: null };
     }
     return {
       id,
@@ -241,6 +244,8 @@ export function listUserAccounts(store, uid) {
       mode: rec?.check?.mode || null,
       source: rec?.source || null,
       store: rec ? 'cloud' : null,
+      // GitHub turned this token down (lib/github-auth.mjs); the sign-in is used instead.
+      ...(id === 'github' && rec?.refused ? { refused: true } : {}),
     };
   });
   return [...builtIn, ...listCustomServices(store, uid)];

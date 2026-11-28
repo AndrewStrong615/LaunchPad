@@ -1076,3 +1076,9 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .pass-done .row { align-items: center; gap: 12px; flex-wrap: wrap; }
 .pass-done .row > .small { color: var(--muted); flex: 1 1 220px; }
 .pass.on .pass-done .row { padding-top: 0; }
+
+/* GitHub turned down Liftoff's access: the way back, above every view (lib/github-auth.mjs). */
+.gh-notice { align-items: center; margin: 0 0 16px; }
+.gh-notice > svg { flex: none; }
+.gh-notice .btn { flex: none; }
+@media (max-width: 640px) { .gh-notice { flex-wrap: wrap; } .gh-notice .grow { flex-basis: calc(100% - 30px); } }

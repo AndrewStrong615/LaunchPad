@@ -170,7 +170,12 @@ async function api(path, opts = {}) {
   setOffline(false);
   if (res.status === 401 && HOOKS.unauthorized) return hook('unauthorized');
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || res.statusText);
+  if (!res.ok) {
+    // action: what would fix it, for the host to offer (Liftoff Cloud: 'github-signin').
+    const err = new Error(body.error || res.statusText);
+    if (body.action) err.action = body.action;
+    throw err;
+  }
   return body;
 }
 
@@ -771,7 +776,9 @@ function render() {
   renderNav();
   renderTopbar(app);
   const extra = HOOKS.views?.[state.view];
-  const view = state.view === 'app' ? renderApp(app) : extra ? extra.render() : state.view === 'accounts' ? renderAccounts() : renderOverview();
+  // A notice the host puts above every view (Liftoff Cloud: GitHub needs a new sign-in).
+  const notice = hook('notice');
+  const view = [notice, state.view === 'app' ? renderApp(app) : extra ? extra.render() : state.view === 'accounts' ? renderAccounts() : renderOverview()];
   const main = $('main');
   // A new view replaces the page and slides in; the same view is patched in place.
   const key = `${state.view}:${state.view === 'app' ? state.selected : extra?.key?.() ?? ''}`;

@@ -1,6 +1,7 @@
 // GitHub: sign-in (OAuth), listing repos, downloading code, opening pull
 // requests and setting Actions secrets. Every call takes the user's token.
 import { HttpError } from './http.mjs';
+import { isRefusal, refusalError } from './github-auth.mjs';
 
 const UA = 'LiftoffCloud/1.0';
 
@@ -75,6 +76,8 @@ export class GitHub {
     if (raw) return res;
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
+      // "Bad credentials": the token expired, or was deleted or revoked on GitHub.
+      if (res.status === 401) throw refusalError(token);
       const msg = data?.message || `GitHub answered ${res.status}`;
       const status = res.status === 404 ? 404 : res.status === 401 || res.status === 403 ? 403 : 502;
       throw new HttpError(status, res.status === 404 ? notFound(token) : msg);
@@ -99,7 +102,9 @@ export class GitHub {
     try {
       const c = await this.api(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(ref)}`);
       return c.sha;
-    } catch {
+    } catch (e) {
+      // A token GitHub turned down has to be heard about (lib/github-auth.mjs).
+      if (isRefusal(e)) throw e;
       return null;
     }
   }
@@ -108,6 +113,7 @@ export class GitHub {
   async downloadTarball(token, owner, repo, ref, maxBytes) {
     const res = await this.api(token, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tarball/${encodeURIComponent(ref)}`, { raw: true, timeout: 120000 });
     if (!res.ok) {
+      if (res.status === 401) throw refusalError(token);
       if (res.status === 404) throw new HttpError(404, notFound(token, `${owner}/${repo} at ${ref}`));
       throw new HttpError(502, `GitHub answered ${res.status} when downloading the code`);
     }
