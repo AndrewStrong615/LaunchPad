@@ -1,0 +1,111 @@
+# How Liftoff Cloud works
+
+Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans the code and shows what stands between it and launch, and {assistant} (Liftoff's assistant) can do the launch steps for you in a private cloud sandbox while you watch.
+
+## The pages
+
+- **Overview** (sidebar, top): every app with its readiness, and what needs you first.
+- **Add an app** (sidebar): bring code from GitHub or a zip.
+- **Accounts** (sidebar): the services your apps use (Stripe, Vercel, Supabase and so on). Add each one once and every app can use it.
+- **The app page** (click an app in the sidebar): everything about one app, in tabs. The top of the page always shows the app's name, *Rescan*, *Run with {assistant}*, the readiness numbers and anything urgent.
+  - **Launch tab**: what the app does, *Do this next*, the launch steps, and *Needs you* (tasks only a person can do).
+  - **Checks tab**: *Found in your code* (the scan), the *Release readiness* checklist with *Verify*, and the *Purchase test*.
+  - **Report tab**: the launch report and the "Launch certified" badge.
+  - **Live tab**: *Watching* (uptime and daily checks), *Deployments* with the live address, and *Pulse*.
+  - **Plan tab**: the Launch Pass, Done for you and Pro.
+  - **Settings tab**: the accounts this app uses, the app's service settings (under Advanced) and *Remove app*.
+- **Account settings** (your picture at the foot of the sidebar, or top right on a phone): appearance, the mode runs start in, connections, alerts, the weekly digest, purchases and receipts, signing out, deleting your account, and *Start tour*.
+
+## Adding an app
+
+- **From GitHub**: search your repositories or paste a link. Private repositories need you signed in with GitHub, with access to that repository.
+- **Upload a zip** of the code (up to {uploadMb} MB). Leave out node_modules and build folders.
+- Liftoff reads the code (it never runs it): the framework, platforms (web, iOS, Android), sign-in, payments and services it uses, plus an App Store pre-scan and a search for leaked secret keys. This is free.
+- **Rescan** (top of the app page) fetches the code again, for example after you push changes.
+- **What the app does** (Launch tab): switches for payments, accounts, database, email, AI, uploads and community. Liftoff guesses them from the code. Set them right and press *Looks right*: the steps and checks follow, so an app that takes no payments isn't asked for payment steps.
+
+## Launch steps and Needs you
+
+- Steps run in an order: a step can wait on another (Payments waits on Sign-in and Deploy). Each step is to do, running, done, skipped or blocked.
+- *Do this next* says the most useful next move. *Do it with {assistant}* starts a run for that step.
+- *Needs you* lists tasks only a person can do, like creating an account, paying a store fee or approving DNS. Tick them when done. Tasks that stop a release are marked.
+- Steps and checks that don't fit what the app does are folded away, one tap from being added back.
+
+## Checks, Verify and the scan
+
+- *Release readiness* is the checklist an app needs before launch (HTTPS, legal pages, no secret keys in the code, webhooks, backups, crash reports and so on).
+- **Verify** (free) checks items against the live site and your connected services. Passing items are ticked as proven; failing ones show why. Some items can only be ticked by Verify or the scan, never by hand.
+- *Found in your code* lists what the scan found, like a secret key in a file that ships to browsers.
+- Verify needs a live address for site checks. If the app is already live, enter it under *Already live?* on the Deployments card (Live tab). `myapp.com` means `https://myapp.com`.
+- Service checks need that service connected on Accounts.
+
+## Accounts and keys
+
+- **Connect** a service once on the Accounts page. Vercel, Supabase, Sentry, Netlify and Polar can connect in one click where the server has it set up: you sign in there and come back connected. Otherwise paste a key; *Use a key* is always there.
+- Keys are encrypted on Liftoff's server and never shown again. {assistant}'s sandbox only sees placeholders that turn into the real key on the way to that service.
+- Liftoff checks a key when you connect it. A key that can't be right (a Stripe publishable key `pk_…` instead of a secret or restricted key, a GitHub token without its prefix) is turned away with what the right one looks like. A key the service refuses isn't saved.
+- **Safer keys**: where a service offers a key that can do less (Stripe restricted keys `rk_…`, GitHub fine-grained tokens `github_pat_…`), the dialog says which to make. Full-access keys show *Full access*; limited ones show *Limited key*.
+- **Test or live**: Stripe test keys (`sk_test_`, `rk_test_`) are right while setting up and for the purchase test. Switch to live keys when you go live.
+- **Key use** (Accounts page): a line for every time Liftoff used a key: which key, what for, on which app, and where it went.
+- **A service Liftoff doesn't list**: *Add a service* on Accounts takes its name, a link to its API docs, its API address and the key. {assistant} can read those docs and call that API, but Verify can't check it.
+- **GitHub turned a token down** ("Sign in to GitHub again"): the GitHub sign-in or a token expired or was revoked. Sign in to GitHub again from the notice, or add a new token on Accounts.
+
+## Runs with {assistant}
+
+- Press *Run with {assistant}* (top of the app page). Pick the steps (or all that are left), a mode, add a note if you like, and start.
+- **Modes**: *Cruise* (the default) is quick and light on tokens, right for most steps. *Boost* thinks harder, for steps that got stuck, and uses about twice the tokens. Your default mode is in Account settings.
+- {assistant} works on a copy of your code. You see its messages and what it runs. It asks before anything that spends money, changes DNS, goes live, submits to a store or deletes something; questions and approvals show as cards in the run. You can leave and come back.
+- **Budget**: each run asks before going past {runTokens}. A run that reaches it pauses at budget: press *Add {topUpTokens} and continue*, or stop it.
+- **When it ends**: apps from GitHub get a branch and a draft pull request to review and merge. Zip apps get a patch and an updated zip to download. Nothing reaches your live app until you merge or deploy it.
+- A finished or failed run offers *Try again with Boost*. You can have up to {maxRuns} runs going at once.
+- **Fix it** (Watching card, Live tab) starts a run on whatever broke on the live app.
+
+## Tokens, the Launch Pass and what's free
+
+- **Free**: adding apps, the scan, Verify, Pulse, the launch steps and checklist, and the launch score.
+- **Tokens** are Liftoff's unit for {assistant}'s work in runs. They come with the Launch Pass.
+- **The Launch Pass** (Plan tab) is one payment per app. It opens runs with {assistant} (with tokens included), Liftoff's purchase test, launch reports and the "Launch certified" badge, and comes with 30 days of watching. When its tokens run out, buying another pass adds the same again. The page details say this server's price and whether payments are on. If payments are off, everything is free.
+- **Pro** (Plan tab, or the Watching card) is a monthly plan per app that keeps Liftoff watching after the pass's 30 days, keeps the badge live while every required check passes, and, for apps from GitHub, adds a weekly check-up by {assistant} that fixes what broke in a draft pull request. *Cancel Pro* stops it renewing; *Billing* opens Stripe's page for the card and invoices.
+- **Done for you** (Plan tab, when offered): a bigger pass where {assistant} does every step in one run. If the app isn't Launch certified within 30 days, the payment is refunded by itself, as long as you merged {assistant}'s pull request. Offered for web apps from GitHub up to a certain size.
+- Refunds: see [/refunds](/refunds). Receipts: Account settings, Purchases.
+
+## The purchase test
+
+- For web apps that take payments through Stripe. Liftoff's own browser signs up on your app, buys with Stripe's test card, checks Pro unlocks, cancels, and checks Pro locks again, with a screenshot of each step. Stripe's records decide the result.
+- It needs: a connected Stripe **test** key, a deploy that uses Stripe test keys (the `preview.url` setting on the app's Settings tab, or the live address), and the test ids the *Purchase flow test* step adds to the app (`signup-email`, `signup-password`, `signup-submit`, `upgrade-button`, `pro-active`).
+- An app that makes new users confirm their email before they can sign in can't be tested this way yet.
+
+## Launch reports and the badge
+
+- *Make the report* (Report tab) runs every check again and saves a dated page anyone with the link can open.
+- It says **Launch certified** only when the app is a web app and every required check was proven by Liftoff in the last 30 days: the live site answers, HTTPS with redirects, `/privacy` and `/terms` load, no secret keys in the code, and for apps that sell through Stripe, the webhook rejects unsigned requests and the purchase test passed; for Supabase apps that save data, row-level security is on. Ticking by hand doesn't count.
+- The report never shows why a check failed; you see that on the Checks tab.
+- **The badge**: the card gives code to paste into your site. It shows "launch certified" while that's true, otherwise "launch report". While the app is watched, it follows the daily checks.
+- You can take a report down; its link stops working.
+
+## Watching, alerts and Pulse
+
+- Once an app has a live address and is watched (payments off, the Launch Pass's 30 days, or Pro), Liftoff checks the site every few minutes and runs every check again each day, plus the HTTPS certificate and domain expiry. Something that breaks opens an incident, which closes by itself when fixed.
+- **Alerts**: add a Slack or Discord webhook in Account settings, Alerts. Liftoff posts when something breaks and when it's fixed. Email alerts aren't available yet.
+- **Weekly digest**: one message a week to the same channel with each watched app's week. Turn it off or send one now in Account settings.
+- **Check pull requests** (Watching card, apps from GitHub): Liftoff checks each pull request for secret keys and broken launch checks and reports back on GitHub.
+- **Pause watching** stops the checks for that app.
+- **Pulse** (Live tab) shows numbers from your connected services: revenue, sign-ups, crash-free sessions.
+
+## Your account
+
+- **Account settings**: Light, Dark or Match device; your default mode; connections (GitHub); alerts and digest; purchases; sign out here or everywhere else; *Start tour* to see the welcome tour again.
+- **Delete account** (Account settings): type your GitHub login to confirm. It removes your apps, code, run history and keys, ends Pro plans, and takes back Liftoff's GitHub access. Stop running runs first.
+- Legal pages: [/privacy](/privacy), [/terms](/terms), [/refunds](/refunds). How launches with Liftoff go, by stack: [/results](/results).
+
+## Common problems
+
+- **"Not passing" on a check after a fix**: press Verify again. Code fixes count once they're merged and deployed to the live address.
+- **Verify skips site checks**: there's no live address. Add it under *Already live?* on the Live tab.
+- **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts.
+- **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
+- **A run needs you**: open the run and answer {assistant}'s question or approval card.
+- **Runs or reports are locked**: the app needs a Launch Pass (Plan tab).
+- **The purchase test can't start**: check the Stripe test key on Accounts, the preview address, and that the Purchase flow test step is done.
+- **A key shows Key turned down**: the service stopped accepting it. Connect again, or add a new key.
+- **The site shows Down**: open the Live tab for what failed, then *Fix it*, or fix it yourself and wait for the next check.

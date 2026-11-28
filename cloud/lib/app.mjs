@@ -34,6 +34,8 @@ const PAGES = {
   '/cloud.js': ['cloud.js', 'text/javascript; charset=utf-8'],
   '/login.js': ['login.js', 'text/javascript; charset=utf-8'],
   '/connect.js': ['connect.js', 'text/javascript; charset=utf-8'],
+  '/help.js': ['help.js', 'text/javascript; charset=utf-8'],
+  '/help.css': ['help.css', 'text/css; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/report.css': ['report.css', 'text/css; charset=utf-8'],
 };
@@ -346,7 +348,32 @@ export function createApp(ctx) {
         connectSetup: ctx.records.isAdmin(user) ? ctx.connect.setup() : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
+        // The help assistant in the corner (lib/help.mjs): on or not, and today's messages left.
+        help: ctx.help.view(uid),
       });
+    }
+
+    // ----- Help (lib/help.mjs): a question from the corner of the page -----
+    // The browser says where the person is; what that page shows comes from
+    // this server's own records.
+    if (parts[0] === 'help' && parts.length === 1 && M === 'POST') {
+      limit(`help:${uid}`, 8, 60000);
+      const body = await readJson(req, 96 * 1024);
+      const slug = isSlug(body.where?.slug) ? body.where.slug : null;
+      const accounts = accountsOf(uid);
+      const state = slug ? store.loadApp(uid, slug) : null;
+      const apps = store.listApps(uid).map((s) => store.loadApp(uid, s)).filter(Boolean)
+        .map((s) => summarize(s, { accounts })).map(({ name, slug: sl, checksDone, checksTotal }) => ({ name, slug: sl, checksDone, checksTotal }));
+      const gh = githubProblem(store, uid);
+      return ok(await ctx.help.ask(uid, body, {
+        app: state ? view(uid, state, accounts) : null,
+        apps,
+        account: {
+          github: gh === 'signin' ? 'GitHub turned down the sign-in, so they need to sign in to GitHub again' : gh === 'token' ? 'GitHub turned down their token, so they need a new one on Accounts' : store.getSecrets(uid).github ? 'signed in' : 'not signed in with GitHub',
+          payments: ctx.billing.enabled,
+          alerts: !!ctx.alerts.view(uid).channel,
+        },
+      }));
     }
 
     // ----- Alerts (lib/alerts.mjs): where watching tells you something broke -----
@@ -424,7 +451,7 @@ export function createApp(ctx) {
     if (parts[0] === 'records' && M === 'GET' && ctx.records.isAdmin(user)) {
       limit(`records:${uid}`, 60, 60000);
       // The numbers, and every note Pilot left for later launches (lib/playbook.mjs).
-      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review(), done: ctx.done.review() });
+      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review(), done: ctx.done.review(), help: ctx.help.review() });
       if (parts[1] === 'export' && parts.length === 2) {
         const body = ctx.records.all().map((r) => `${JSON.stringify(r)}\n`).join('');
         res.writeHead(200, {

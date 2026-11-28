@@ -225,6 +225,16 @@ Roadmap Phase 3 ("Learn"): the success rates per stack, published. `lib/outcomes
 - **Fair counting.** An app counts once it's certified or has had its 30 days, so new apps don't skew the numbers. Runs by admins and free logins (`LIFTOFF_ADMIN_LOGINS`, `LIFTOFF_FREE_LOGINS`) are marked staff and left out, as are apps that were already certified when their first run started. Only web apps, since only they can be certified.
 - **Where they show.** `/results` is public, has no scripts and is cached for 5 minutes; a stack shows once `LIFTOFF_RESULTS_MIN_APPS` launches count (default 10), and *All web apps* once the total does. The Launch Pass card on an app's page adds the line for its stack when that stack is published ("Apps like yours: 35 of 42 launch certified within 30 days, 24 after one run"). The sign-in page links to `/results`. Admins see every stack on the *Run records* page, with how many launches each still needs to show, and the staff and already-certified counts.
 
+## Help in the corner
+
+A round button at the bottom right of every page opens **Ask Pilot**, a small chat for questions about using Liftoff: what a step or check means, why something failed, where to find a setting, what a message on the screen means. It only explains; changing the app is still a run (*Run with Pilot*). Pressing `?` opens it too.
+
+- **What it knows**: `lib/help-guide.md`, a short guide to every page, and what the person sees right now: the page and tab, the app's steps, failing checks, accounts (names and test or live, never keys), the latest run, the pass, watching and the report, and the last error message on screen. It suggests questions for the page ("Why is this check failing?") and its answers link to the right place in the app.
+- **Free for people, with caps**: it never uses tokens. Each person gets `LIFTOFF_HELP_PER_DAY` questions a day (default 40) and the whole server `LIFTOFF_HELP_SITE_PER_DAY` (default 3,000), both resetting at midnight UTC, and at most 8 a minute each.
+- **Cost**: it answers with `claude-haiku-5-5` (`LIFTOFF_HELP_MODEL` changes it) at low effort, with at most 1,200 tokens out, the last 10 messages of the chat, and the guide cached between questions. A question costs about $0.0002 to $0.0007 of Claude time, so a five-question chat is about $0.003. At the server cap that's at most about $2 a day.
+- **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Help* card of the run records page.
+- `LIFTOFF_HELP=0` turns it off. It's also off when there's no Anthropic key.
+
 ## Run it locally
 
 ```
@@ -300,6 +310,10 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_CHECKUPS` | `0` turns Pro's weekly check-ups off ([Weekly check-ups](#weekly-check-ups)). |
 | `LIFTOFF_CHECKUP_USD` | What one weekly check-up may spend, in dollars (default 3, at most 25). Liftoff pays it. |
 | `LIFTOFF_CHECKUP_MINUTES` | Minutes before a weekly check-up that's still going is stopped (default 120). |
+| `LIFTOFF_HELP` | `0` turns [help in the corner](#help-in-the-corner) off. |
+| `LIFTOFF_HELP_MODEL` | The model help answers with (default `claude-haiku-5-5`). |
+| `LIFTOFF_HELP_PER_DAY` | Help questions each person can ask a day (default 40). Help is free for people; Liftoff pays. |
+| `LIFTOFF_HELP_SITE_PER_DAY` | Help questions for the whole server a day (default 3000), a ceiling on what help can cost. |
 | `LIFTOFF_RESULTS_MIN_APPS` | Launches a stack needs before `/results` shows it (default 10, [Launch results](#launch-results)). |
 
 ## The key-use log and safer keys
@@ -372,6 +386,8 @@ cloud/
     done.mjs          Done for you: Pilot does every step, and the guarantee (certified in time, or refunded)
     keylog.mjs        the key-use log: which key, what for, which app, which hosts
     connect.mjs       one-click connect: each service's OAuth, storing and renewing its tokens
+    help.mjs          help in the corner: the guide, what the page shows, daily caps and cost
+    help-guide.md     the guide help answers from
     store.mjs         file storage
     crypto.mjs, http.mjs, config.mjs
   public/             the web app's pages (the Flight Board itself is ../dashboard)
