@@ -12,7 +12,7 @@ import { DEFAULT_TOKENS_PER_USD, fromTokens, toTokens, tokenWord } from './brand
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
 import { zipDirectory } from './archive.mjs';
-import { describeTool, NEEDS_APPROVAL, runTool } from './tools.mjs';
+import { approvalText, describeTool, NEEDS_APPROVAL, runTool } from './tools.mjs';
 import { listCustomServices } from './custom.mjs';
 import { learnedLine } from './playbook.mjs';
 import { randomId } from './crypto.mjs';
@@ -22,6 +22,8 @@ import { HttpError } from './http.mjs';
 export const LIVE = new Set(['starting', 'running', 'needs-you']);
 const OPEN = new Set([...LIVE, 'budget']);
 const MAX_EVENTS = 600;
+// While a run works, how often its cost is read again for the meter.
+const COST_EVERY_MS = 15_000;
 // What a fix run is for, in a few words: "Legal pages" rather than "Legal pages: stopped passing".
 export const fixLabel = (f) => String(f.title || f.id).replace(/: stopped passing$/, '');
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}…` : s || '');
@@ -66,6 +68,7 @@ export class RunManager {
     this.live = new Map(); // run id → the run object while this process follows it
     this.following = new Map(); // run id → { stop(), done }
     this.inflight = new Set(); // custom tool event ids being carried out
+    this.costAt = new Map(); // run id → when its cost was last read while it works
   }
 
   get client() {
@@ -400,7 +403,7 @@ export class RunManager {
             id: ev.id,
             kind: 'approval',
             tool: ev.name,
-            text: command !== null ? 'Run this command in the sandbox' : describeTool(ev.name, ev.input),
+            text: command !== null ? approvalText(command) : describeTool(ev.name, ev.input),
             detail: clip(command ?? JSON.stringify(ev.input, null, 1), 3000),
             at,
           });
@@ -530,6 +533,17 @@ export class RunManager {
     return this.client.beta.sessions.events.send(run.sessionId, {
       events: [{ type: 'user.custom_tool_result', custom_tool_use_id: id, content: [{ type: 'text', text: text || '(no output)' }], is_error: isError }],
     });
+  }
+
+  // What a working run has cost so far, read from its session at most every
+  // COST_EVERY_MS while someone watches it, so the meter moves as it works
+  // instead of jumping when it pauses.
+  costNow(run) {
+    if (!LIVE.has(run.status) || !run.sessionId) return;
+    const now = Date.now();
+    if (now - (this.costAt.get(run.id) || 0) < COST_EVERY_MS) return;
+    this.costAt.set(run.id, now);
+    this.refreshCost(run);
   }
 
   async refreshCost(run) {

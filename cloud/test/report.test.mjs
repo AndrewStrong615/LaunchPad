@@ -80,7 +80,7 @@ test('certified only when every required check was proven by Liftoff in the last
   const f = assess(app({ checklist: failing }), { now: NOW });
   assert.equal(f.certified, false);
   assert.equal(statusOf(f, 'sec-keys').status, 'failed');
-  assert.match(f.missing[0], /didn't pass$/);
+  assert.match(f.missing[0], /didn’t pass$/);
   assert.doesNotMatch(f.missing.join('\n'), /src\/pay\.js/, 'the reason stays private');
 
   // Only web apps, for now.
@@ -90,7 +90,7 @@ test('certified only when every required check was proven by Liftoff in the last
 });
 
 test("a check that isn't required can fail without blocking, but it costs score", () => {
-  const checklist = { ...allProven(), 'pay-live': { done: false, by: null, at: null, verify: { ok: false, detail: 'Stripe key is still a test key', at: daysAgo(0) } } };
+  const checklist = { ...allProven(), 'pay-live': { done: false, by: null, at: null, verify: { ok: false, detail: 'Stripe account cannot take live charges yet (finish activation)', at: daysAgo(0) } } };
   const a = assess(app({ checklist, profile: { set: { payments: true } } }), { now: NOW });
   assert.equal(a.certified, true);
   assert.equal(a.counts.failed, 1);
@@ -172,7 +172,7 @@ test("the public page counts security checks that haven't passed without naming 
   assert.equal(a.certified, false);
   const html = renderReport({ id: 'rp_AAAAAAAAAAAAAAAAAAAA', createdAt: new Date(NOW).toISOString(), app: { name: 'Invoicely', framework: 'nextjs', platforms: ['web'], liveUrl: null }, ...a, purchase: null });
   assert.doesNotMatch(html, /No secret keys in the client bundle/);
-  assert.doesNotMatch(html, /Webhook endpoint verifies signatures/);
+  assert.doesNotMatch(html, /Payment webhook gets the right events/);
   assert.doesNotMatch(html, /Spend caps|Database backups/, 'open security checks are counted too');
   assert.match(html, /\d+ security checks<\/div><div class="d">Not named on this page until Liftoff proves them/);
   assert.match(html, /Rate limits on auth and paid endpoints/, 'what the team says is done is still listed, as reported');
@@ -278,7 +278,7 @@ test('make a report, share it, badge it, take it down', async () => {
     r = res.body.cloud.report;
     assert.equal(r.latest.certified, false);
     assert.equal(r.history.length, 2);
-    assert.match(r.now.missing.join('\n'), /didn't pass/);
+    assert.match(r.now.missing.join('\n'), /didn’t pass/);
     assert.match(await (await fetch(`${t.base}${new URL(r.badge.image).pathname}`)).text(), /launch report/);
     go = await click({ ...BROWSER, 'x-forwarded-for': '203.0.113.10' });
     assert.equal(go.headers.get('location'), new URL(r.latest.url).pathname);

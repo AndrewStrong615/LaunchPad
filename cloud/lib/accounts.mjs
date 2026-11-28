@@ -210,10 +210,19 @@ function decryptValues(store, rec) {
   return out;
 }
 
+// Signing in with GitHub (repo scope) already lets Liftoff open pull requests
+// and set Actions secrets, so GitHub counts as connected without a token of
+// its own. A token added under Accounts takes its place (importer.mjs).
+const signInCovers = (secrets) => !!secrets.github && /\brepo\b/.test(secrets.githubScope || '');
+
 export function listUserAccounts(store, uid) {
   const secrets = store.getSecrets(uid);
   const builtIn = Object.entries(ACCOUNTS).map(([id, def]) => {
     const rec = secrets.accounts[id];
+    if (id === 'github' && !rec && signInCovers(secrets)) {
+      return { id, label: def.label, category: def.category, note: 'Uses your GitHub sign-in', url: def.url, fields: def.env, hints: Object.fromEntries(def.env.filter((k) => KEY_FORMATS[k]).map((k) => [k, KEY_FORMATS[k].hint])),
+        connected: true, via: 'signin', connectedAt: null, check: null, safer: null, limited: null, saferKind: null, mode: null, source: 'signin', store: null };
+    }
     return {
       id,
       label: def.label,

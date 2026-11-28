@@ -136,7 +136,7 @@ export function planFor(state, accounts, envPlan, custom = accounts.filter((a) =
         provider: s.provider || undefined,
         note: s.note || undefined,
         waitsOn: s.waitingOn.length ? s.waitingOn : undefined,
-        accounts: accountsForStep(def, state.platforms, summary.uses).map((id) => ({ id, ...(byId.get(id)?.custom ? { name: byId.get(id).name, own: true } : {}), connected: !!byId.get(id)?.connected, mode: byId.get(id)?.mode || undefined })),
+        accounts: accountsForStep(def, state.platforms, summary.uses).map((id) => ({ id, ...(byId.get(id)?.custom ? { name: byId.get(id).name, own: true } : {}), connected: !!byId.get(id)?.connected, mode: byId.get(id)?.mode || undefined, ...(byId.get(id)?.via === 'signin' ? { note: 'Connected through the GitHub sign-in: there is no GITHUB_TOKEN in the sandbox, so use github_set_secret and open_pull_request' } : {}) })),
         does: def.does,
       };
     }),
@@ -460,6 +460,15 @@ export async function runTool(ctx, run, name, input = {}) {
 }
 
 // One line for the run's activity feed.
+// What the approval card asks before a command runs. Commands run in the
+// sandbox, but ones that deploy or publish reach past it, so they say so.
+const REACHES_OUT = /\b(deploy|publish|release|submit|promote)\b|\bgit\s+push\b|\b(vercel|netlify|wrangler|firebase|eas|fly|railway|supabase)\b.*\b(--prod|deploy|db push|link)\b|\bstripe\s+\w+\s+(create|update|delete)\b/i;
+export function approvalText(command) {
+  return REACHES_OUT.test(String(command || ''))
+    ? 'Run this command. It reaches past the sandbox: it can deploy, publish or change things in your connected accounts.'
+    : 'Run this command in the sandbox';
+}
+
 export function describeTool(name, input = {}) {
   const i = input || {};
   switch (name) {

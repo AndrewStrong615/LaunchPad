@@ -498,3 +498,27 @@ test('Flight Board API includes the next action and costs', async () => {
     server.close();
   }
 });
+
+// ---------- playtest fixes (2026-11-28) ----------
+
+test('a Stripe test key leaves "live keys" not done yet, not failed: the purchase test needs it', async () => {
+  const s = state.loadState(web);
+  const [r] = await runVerify(s, { env: { STRIPE_SECRET_KEY: 'sk_test_x' }, only: ['pay-live'], fetch: fakeFetch({}) });
+  assert.equal(r.ok, null);
+  assert.match(r.detail, /test key for now/);
+});
+
+test('a failed check is named by what is wrong, and the web app says Verify, not the command', () => {
+  const s = state.confirmProfile(state.loadState(web));
+  s.checklist['sec-keys'] = { done: false, verify: { ok: false, detail: 'Supabase service_role key in lib/supabase.ts', at: new Date().toISOString() } };
+  s.checklist['land-legal'] = { done: false, verify: { ok: false, detail: '/terms 404', at: new Date().toISOString() } };
+  const sum = state.summarize(s);
+  const cli = nextAction(sum);
+  assert.equal(cli.title, 'A secret key is exposed in the app’s code');
+  assert.match(cli.do, /liftoff verify again\. 1 more important check also didn’t pass\./);
+  const web_ = nextAction(sum, sum.pulse, { web: true, assistant: 'Pilot' });
+  assert.equal(web_.title, cli.title);
+  assert.match(web_.why, /^Liftoff’s check found: Supabase service_role key/);
+  assert.match(web_.do, /press Verify/);
+  assert.doesNotMatch(`${web_.why} ${web_.do}`, /liftoff verify|\(s\)/);
+});

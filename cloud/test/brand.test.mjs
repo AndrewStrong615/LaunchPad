@@ -51,7 +51,7 @@ test('a public report names the assistant for what it ticked by hand', () => {
     checks: [{ id: 'sec-confirm', title: 'Liftoff asks before money, DNS or store actions', status: 'reported', by: 'claude', at: new Date().toISOString() }], open: [],
   }, { assistant: 'Houston' });
   assert.match(html, /marked done by Houston/);
-  assert.match(html, /Done according to the team or Houston\./);
+  assert.match(html, /Done according to the team, Houston or the code scan\./);
   assert.doesNotMatch(html, /Claude/);
 });
 

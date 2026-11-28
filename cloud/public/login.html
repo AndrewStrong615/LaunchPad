@@ -22,7 +22,7 @@
 
     <main class="signin-main">
       <h1>Sign in to Liftoff Cloud</h1>
-      <p class="lede">Bring the app you built, as a GitHub repo or a zip. Liftoff shows what’s left before real people can sign up and pay, then sets it up with you.</p>
+      <p class="lede">Bring the app you built, from GitHub or as a zip. Liftoff shows what’s left before real people can sign up and pay, then sets it up with you.</p>
       <p class="error" id="error" role="alert" hidden></p>
       <p class="note-box notice" id="notice" role="status" hidden></p>
       <div class="login-actions" id="actions">
@@ -40,15 +40,15 @@
         <p class="small" id="none" hidden>Sign-in isn’t set up on this server yet. See cloud/README.md.</p>
       </div>
       <details class="perm" id="perm" hidden>
-        <summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>What Liftoff can see on GitHub<svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>What Liftoff can see and do on GitHub<svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
         <ul>
           <li>Your name and profile picture</li>
-          <li>Your repositories, private ones too, so you can import them</li>
-          <li>The branches and pull requests it opens for you to review</li>
+          <li>Read and write access to your repositories, private ones too. GitHub’s screen calls this “Full control of private repositories”.</li>
+          <li>Liftoff reads them to import your code. It writes only to open a branch and pull request for you to review, to add a secret you approve to GitHub Actions, and, if you turn it on, to post its check on pull requests.</li>
         </ul>
         <p>Take it back any time in GitHub settings, under Applications.</p>
       </details>
-      <p class="small first-time" id="first-time" hidden>New here? Signing in creates your account, and scanning an app is free.</p>
+      <p class="small first-time" id="first-time" hidden>New here? Signing in with GitHub creates your Liftoff account, and scanning an app is free. You need a GitHub account to sign in even if your code is a zip: a free one works.</p>
       <p class="small agree signin-agree">By continuing, you agree to Liftoff’s <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </main>
 

@@ -156,6 +156,8 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .nav .i { color: var(--muted); transition: color var(--fast); }
 .nav.on .i, .nav:hover .i { color: var(--ink); }
 .nav .end { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+/* Where an app came from, when two share a name. */
+.nav .nav-src { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--faint); }
 /* The selected-item pill glides between nav items instead of jumping. */
 .nav-ind {
   position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; border-radius: 10px; opacity: 0;
@@ -180,6 +182,12 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .topbar .crumb:hover { color: var(--ink); background: var(--hover); }
 .topbar .sep { color: var(--faint); }
 .topbar .sync { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--hover); }
+.topbar .sync.off { color: var(--bad); background: var(--bad-soft); }
+.status-dot.down { background: var(--bad-dot, var(--bad)); }
+/* Read out, not shown. */
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.task-left { flex-basis: 100%; color: var(--muted); }
+.task-left:empty { display: none; }
 .topbar .theme-btn { width: 30px; height: 30px; margin-right: -6px; border-radius: 9px; }
 .theme-btn .i { transition: transform var(--slow) var(--spring); }
 .theme-btn:hover .i { transform: rotate(-18deg) scale(1.06); }
@@ -304,7 +312,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 }
 .ring::before {
   content: ""; position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(from -90deg, var(--primary) calc(var(--p) * 1%), var(--line) 0);
+  background: conic-gradient(var(--primary) calc(var(--p) * 1%), var(--line) 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
 }
 .ring b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
@@ -538,6 +546,7 @@ details[open]::details-content { block-size: auto; }
   transform: translateX(-50%); animation: toast-in var(--slow) var(--spring-soft);
 }
 .toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--good-dot); flex: none; }
+.toast.bad::before { background: var(--bad-dot); }
 .toast.out { opacity: 0; transform: translate(-50%, 8px) scale(.97); transition: opacity var(--mid), transform var(--mid) var(--ease); }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 18px) scale(.94); } }
 
@@ -545,16 +554,25 @@ details[open]::details-content { block-size: auto; }
 @media (max-width: 1040px) {
   .cols { grid-template-columns: minmax(0, 1fr); }
 }
+/* Phones: the top bar (where you are, Offline, the theme switch, your
+   account) stays at the top, and the pages and apps sit in a strip under it
+   that scrolls sideways and fades at the edge where there's more. */
 @media (max-width: 820px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
-  .side { position: sticky; top: 0; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; align-content: start; }
+  .main { display: contents; }
+  .topbar { order: -1; height: 52px; padding: 0 12px 0 16px; gap: 6px; min-width: 0; }
+  .topbar > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .sync:not(.off) { display: none; }
+  .topbar .sync.off { margin-left: auto; }
+  .topbar .theme-btn { margin-left: auto; margin-right: 0; }
+  .topbar .sync.off + .theme-btn { margin-left: 0; }
+  .side { position: relative; top: auto; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 6px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
   .side::-webkit-scrollbar { display: none; }
-  .side .brand { padding: 0 6px 0 0; }
-  .side .brand span:not(.mark), .nav-label, .side .foot { display: none; }
+  .side .brand, .nav-label, .side .foot { display: none; }
   .nav-ind::before { display: none; }
-  .side #applist { display: flex; gap: 4px; }
+  .side #applist { display: flex; gap: 4px; padding-right: 24px; }
   .nav { width: auto; white-space: nowrap; flex: none; }
-  .topbar { display: none; }
   .content { padding: 18px 16px 32px; gap: 16px; }
   .page-head h1 { font-size: 24px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -627,6 +645,12 @@ details[open]::details-content { block-size: auto; }
   .feats, .roadmap.lo { grid-template-columns: minmax(0, 1fr); }
   .left-out { padding-left: 16px; padding-right: 16px; }
   .does.slim .tags { flex-basis: 100%; order: 3; }
+  /* Readiness gets the whole first row, so its line doesn't wrap word by word. */
+  .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fact:first-child { grid-column: 1 / -1; }
+  .fact:nth-child(n+2) { border-top: 1px solid var(--line-2); }
+  .fact:nth-child(2) { border-left: 0; }
+  .fact:nth-child(3) { border-left: 1px solid var(--line-2); }
 }
 
 /* ---------- motion off ---------- */
