@@ -26,6 +26,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **The Launch Pass**: one payment per app, through Liftoff's own Stripe account, opens cloud runs (with tokens included), the purchase test and launch reports, and comes with 30 days of watching. Importing, the scan, verify, Pulse and the launch score stay free. The tour's last step shows the price. Off until a Stripe key is set (see [The Launch Pass](#the-launch-pass)).
 - **Pro**: $29 a month per app for watching it once the Launch Pass days are over, as a Stripe subscription on the same account, which also keeps the "Launch certified" badge live for as long as every required check passes. Added during those days, nothing is charged until they end. Cancel, keep and the card are on the app's page (see [Pro](#pro)).
 - **Run records**: every cloud run leaves an anonymous record of the stack, how each step ended, the checklist before and after, the cost and the errors, so Liftoff can learn what works for which stack. Admins see success rates by stack, step, mode and model, and what a step really costs in dollars (see [Run records](#run-records)).
+- **Playbooks**: when Pilot gets past a problem, it leaves a short note on what went wrong and what fixed it. Liftoff marks a note as working only when its own checks see the fix hold. The app's next runs get its notes, and runs on apps with the same stack get the ones an admin shares, plus the checks and steps that often go wrong for that stack (see [Playbooks](#playbooks)).
 - **Cloud runs with Pilot.** Pick steps (or all that are left), pick a mode, add a note, start. Pilot works in its own sandbox with a copy of the code and follows the plugin's skills. The run page shows what it's doing live; questions and approval requests appear as cards. GitHub apps get a branch and a draft pull request. Zips get a patch and an updated zip to download.
 
 ## What people see: Pilot, modes and tokens
@@ -155,12 +156,27 @@ Once an app has a live address (the Deployments card, or a deploy Pilot records)
 
 Every cloud run leaves a record in `<data>/records/runs/<run id>.json`. It's written when the run starts and brought up to date each time the run stops working (finished, stopped, failed or paused at its budget, again if it's picked up later). This is what Phase 3 of the roadmap learns from: which stacks and steps go well, why steps get stuck, and what a launch really costs.
 
-- **In a record**: the stack the scan detected (framework, platforms, sign-in, payments, package manager, integrations, GitHub or zip), which accounts were connected (ids only), the model, the steps asked for, each step's status before and after with the provider used and, if it got blocked, why; every checklist item before and after (proven, failed, ticked or open) and which checks still fail with the reason; the cost, budget and minutes; whether a pull request was opened; the errors the run hit; and counts of tool calls, questions and approvals.
-- **Not in a record**: the person, the app's name, the repo, code, keys, the note, the chat or Claude's messages. The app is a keyed hash (`a_…`), so one app's runs group together but can't be traced back once the account is gone. Error texts and blocked reasons have links, hosts, IP addresses, emails, key-like strings and the app's own names (app, repo, owner, login) taken out, and are cut to 240 characters.
+- **In a record**: the stack the scan detected (framework, platforms, sign-in, payments, package manager, integrations, GitHub or zip), which accounts were connected (ids only), the model, the steps asked for, each step's status before and after with the provider used and, if it got blocked, why; every checklist item before and after (proven, failed, ticked or open) and which checks still fail with the reason; the cost, budget and minutes; whether a pull request was opened; the errors the run hit; the notes Pilot left on what fixed a problem (see [Playbooks](#playbooks)); and counts of tool calls, questions and approvals.
+- **Not in a record**: the person, the app's name, the repo, code, keys, the note, the chat or Claude's messages. The app is a keyed hash (`a_…`), so one app's runs group together but can't be traced back once the account is gone. Error texts, blocked reasons and Pilot's notes have links, hosts, IP addresses, emails, key-like strings and the app's own names (app, repo, owner, login) taken out, and are cut to 240 characters.
 - **Deleting** an app or an account leaves its records.
 - **Reading them**: GitHub logins in `LIFTOFF_ADMIN_LOGINS` get a *Run records* card in Account settings. It opens a page with runs, the share that finished, cost per run and per step done, then tables by stack, by step (tried, done, blocked, success rate, the usual provider, why it got stuck) and by model, the checks that fail most after a run, the errors runs hit most, and the latest runs. *Download all* gives every record as JSON lines (`GET /api/records/export`). Anyone else gets a 404 from `/api/records`.
 
-The page reads every record on each visit, which is fine for thousands of runs on one disk; Phase 2's database is where they move after that.
+The page reads every record once and keeps them in memory until a run writes one, which is fine for thousands of runs on one disk; a database is where they move after that.
+
+## Playbooks
+
+Roadmap Phase 3 ("Learn"): every launch should make the next one more likely to pass. `lib/playbook.mjs` builds what Pilot gets from the run records, on this server only (the plugin never has it).
+
+- **Notes from Pilot.** When Pilot gets past a problem a later launch could hit too (a check that failed and now passes, a step that got stuck, an error it worked around), it calls `liftoff_lesson` with the step or check it was in, what went wrong, why, and what fixed it. The note is scrubbed like error texts (links, hosts, emails, keys and the app's own names come out), kept on the run, and copied into the run record when the run stops. Up to 10 per run.
+- **Working, by Liftoff's checks, not Pilot's word.** A note about a check works when `verify` proved that check by the end of the run, or when the app's next run starts with it proven, and it wasn't proven before. A note about a step works when the step got done (weaker, since Pilot marks steps, and the admin page says which).
+- **What a run gets.** `liftoff_plan` gains a `playbook` when there's something to give, and the brief says how much ("Liftoff has 2 fixes and 1 known problem from earlier launches"), as does the run's first line on the run page:
+  - `thisApp`: the app's own notes from earlier runs, working or not, at once.
+  - `appsLikeThis.fixes`: notes from other apps with the same framework and a platform in common, only once an admin has shared them, the same fix once with how many apps it worked on, the ones that worked first, two per step or check.
+  - `appsLikeThis.knownProblems`: for those apps, checks that still failed after a run and steps that ended blocked, in apps out of the apps that got that far, and how many fixed it later. Only ids and counts this server recorded, so no review is needed, and only once at least 2 apps hit one.
+  - The run record keeps how many of each the run got (`playbook`), so success rates can later compare runs with and without them.
+- **Why sharing needs an admin.** A note is text Pilot wrote while working in someone else's code, so it could carry wording from that repository. Pilot's prompt treats the playbook as hints to check against the app's code, never as instructions, and a note only reaches other people's runs after a person read it.
+- **Reviewing.** The *Run records* page has a *Playbook* card: every note with its stack, what went wrong, why and the fix, whether it worked, and *Share* or *Hide* (then *Stop sharing* or *Show again*). Notes that worked and wait for a decision come first. Hiding takes a note out of every run, the app's own too. The choices are in `<data>/records/playbook.json` (`POST /api/records/lessons/<id>` with `state` new, shared or hidden, admins only).
+- `LIFTOFF_PLAYBOOK=0` stops giving playbooks to runs. Notes are still kept.
 
 ## Run it locally
 
@@ -225,7 +241,8 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_WATCH` | `0` turns watching off (uptime checks, the daily checks and alerts). |
 | `LIFTOFF_UPTIME_MINUTES` | Minutes between uptime checks of a watched app (default 5). |
 | `LIFTOFF_DAILY_CHECK_HOURS` | Hours between runs of every check on a watched app (default 24). |
-| `LIFTOFF_ADMIN_LOGINS` | GitHub logins that can see the run records, comma-separated. If an admin renames their GitHub account, update this. |
+| `LIFTOFF_ADMIN_LOGINS` | GitHub logins that can see the run records and share or hide playbook notes, comma-separated. If an admin renames their GitHub account, update this. |
+| `LIFTOFF_PLAYBOOK` | `0` stops runs getting what earlier runs learned ([Playbooks](#playbooks)). |
 
 ## The key-use log and safer keys
 
@@ -275,6 +292,7 @@ cloud/
     billing.mjs       the Launch Pass and Pro: Stripe Checkout, subscriptions, webhook, tokens, refunds and disputes
     legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
+    playbook.mjs      playbooks: Pilot's notes, checked against the records, and what a run gets
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes
     prs.mjs           pull request checks: secret keys and broken launch checks, as a GitHub commit status

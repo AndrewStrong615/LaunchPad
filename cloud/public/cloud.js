@@ -1018,7 +1018,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'Run records'), h('span', { class: 'end pill sm' }, 'Admin')),
       h('div', { class: 'card-body' },
         h('div', { class: 'line' },
-          h('div', { class: 'grow' }, h('div', { class: 'small' }, 'How every run on this server went: success rates by stack and step, and what a step really costs in dollars. No names, code or keys.')),
+          h('div', { class: 'grow' }, h('div', { class: 'small' }, `How every run on this server went: success rates by stack and step, what a step really costs in dollars, and the notes ${ai()} learns from. No names, code or keys.`)),
           h('button', { class: 'btn', type: 'button', onclick: openRecords }, 'Open', icon('arrow')))));
   }
 
@@ -1041,6 +1041,47 @@
     return h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', {}, title), count != null ? h('span', { class: 'count' }, count) : null, sub ? h('span', { class: 'end sub' }, sub) : null),
       h('div', { class: 'card-body' }, body));
+  }
+
+  // ---------- the playbook: notes Pilot left for later launches (lib/playbook.mjs) ----------
+
+  const PROOF = { verified: ['Verify proved it', 'good'], done: ['The step got done', 'warn'] };
+  // Waiting first (worked, not decided), then not proven yet, then shared, then hidden.
+  const lessonOrder = (l) => (l.state === 'new' ? (l.proof ? 0 : 1) : l.state === 'shared' ? 2 : 3);
+
+  async function decideLesson(btn, l, next) {
+    await busy(btn, async () => {
+      const res = await post(`/api/records/lessons/${encodeURIComponent(l.id)}`, { state: next });
+      if (C.records) C.records.playbook = res.playbook;
+      repaint();
+      toast(next === 'shared' ? `Shared with apps like it (${l.stack})` : next === 'hidden' ? 'Hidden from every run' : 'Back to waiting');
+    });
+  }
+
+  function lessonRow(l) {
+    const [proofWord, proofTone] = PROOF[l.proof] || ['Not proven yet', ''];
+    const say = (label, text) => (text ? h('div', { class: 'small' }, h('b', {}, `${label} `), text) : null);
+    const act = (label, next, primary) => h('button', { class: 'btn sm' + (primary ? ' primary' : ''), type: 'button', 'aria-label': `${label}: ${l.title}`, onclick: (e) => decideLesson(e.currentTarget, l, next) }, label);
+    return h('div', { class: 'line lesson' },
+      h('div', { class: 'grow' },
+        h('div', { class: 'name' }, l.title),
+        h('div', { class: 'small' }, [l.stack, l.kind === 'step' ? 'step' : 'check', ago(l.at)].join(' · ')),
+        h('div', { class: 'lesson-text' }, say('What went wrong:', l.problem), say('Why:', l.cause), say('Fix:', l.fix))),
+      h('div', { class: 'lesson-side' },
+        h('div', { class: 'lesson-pills' },
+          h('span', { class: 'pill sm ' + proofTone }, proofWord),
+          l.state === 'shared' ? h('span', { class: 'pill sm good' }, 'Shared') : l.state === 'hidden' ? h('span', { class: 'pill sm bad' }, 'Hidden') : null),
+        h('div', { class: 'acts' },
+          l.state === 'new' ? [act('Share', 'shared', true), act('Hide', 'hidden')] : act(l.state === 'shared' ? 'Stop sharing' : 'Show again', 'new'))));
+  }
+
+  function playbookCard(pb) {
+    if (!pb) return null;
+    const intro = h('p', { class: 'small' }, `Notes ${ai()} left when it got past a problem, scrubbed like error texts. Each app’s own notes go to its next runs. Share a note to give it to runs on apps with the same framework and platform; hide one that’s wrong or names something it shouldn’t. A note works when verify proved the check after it, or the step got done.`);
+    const body = pb.total
+      ? [intro, h('div', { class: 'rows' }, [...pb.lessons].sort((a, b) => lessonOrder(a) - lessonOrder(b)).map(lessonRow))]
+      : [intro, h('p', { class: 'small' }, 'No notes yet. They come in as runs fix things.')];
+    return recCard('Playbook', pb.total, body, pb.total ? `${pb.waiting} waiting · ${pb.shared} shared · ${pb.worked} worked` : null);
   }
 
   function recordsView() {
@@ -1107,7 +1148,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // ---------- one app ----------

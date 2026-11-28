@@ -88,6 +88,8 @@ export function loadConfig(env = process.env) {
     // request). Tests turn it off so they never reach real services.
     checkKeys: env.LIFTOFF_CHECK_KEYS !== '0',
     proof: { url: proofProblem ? null : proofUrl, secret: proofProblem || !proofUrl ? null : proofSecret, problem: proofProblem },
+    // What earlier runs learned goes to new runs (lib/playbook.mjs). LIFTOFF_PLAYBOOK=0 stops that.
+    playbook: env.LIFTOFF_PLAYBOOK !== '0',
     // GitHub logins that can read the run records (lib/records.mjs).
     adminLogins: (env.LIFTOFF_ADMIN_LOGINS || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean),
     extraHosts: (env.LIFTOFF_EXTRA_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),
