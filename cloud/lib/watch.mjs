@@ -360,8 +360,9 @@ export class Watcher {
         if (token) {
           const { owner, repo, ref } = state.source;
           const sha = await ctx.github.latestCommit(token, owner, repo, ref);
+          ctx.keylog?.github(uid, { app: slug, detail: 'Looked for new code', by: 'daily check' });
           if (sha && sha !== state.source.commit) {
-            await rescan(ctx, uid, slug);
+            await rescan(ctx, uid, slug, { by: 'daily check' });
             notes.push(`fetched new code (${sha.slice(0, 7)})`);
           }
         }
@@ -374,12 +375,12 @@ export class Watcher {
     const before = ctx.store.loadApp(uid, slug)?.checklist || {};
     let results = [];
     try {
-      ({ results } = await verifyApp(ctx, uid, slug));
+      ({ results } = await verifyApp(ctx, uid, slug, null, { by: 'daily check' }));
     } catch (e) {
       notes.push(`verify stopped: ${clip(e.message, 120)}`);
     }
     try {
-      await pulseApp(ctx, uid, slug);
+      await pulseApp(ctx, uid, slug, { by: 'daily check' });
     } catch (e) {
       notes.push(`Pulse stopped: ${clip(e.message, 120)}`);
     }

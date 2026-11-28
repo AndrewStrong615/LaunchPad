@@ -38,7 +38,7 @@ test('the Connect dialog shows what each key looks like, and a wrong key never s
   try {
     const me = await signIn(t.base);
     let r = await me.get('/api/accounts');
-    assert.equal(r.body.find((a) => a.id === 'stripe').hints.STRIPE_SECRET_KEY, 'sk_test_… or sk_live_…');
+    assert.equal(r.body.find((a) => a.id === 'stripe').hints.STRIPE_SECRET_KEY, 'rk_test_… or sk_test_… (or _live_)');
     r = await me.post('/api/accounts/stripe', { values: { STRIPE_SECRET_KEY: 'my stripe key' } });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /isn’t a Stripe secret key/);

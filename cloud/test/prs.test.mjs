@@ -123,6 +123,18 @@ test('pull requests are checked once turned on, and the answer goes to GitHub', 
     assert.equal(gh.statuses.length, 4);
     assert.equal(web.hooks.length, 1);
 
+    // The key-use log has the import, the daily look for new code and the
+    // checks, which repeat on one line.
+    const log = (await me.get('/api/me/keylog')).body.entries;
+    assert.deepEqual(log.filter((e) => e.use === 'github').map((e) => [e.key, e.detail, e.count || 1, e.by, e.hosts.join(' ')]), [
+      ['GITHUB_TOKEN', 'Checked pull requests', 2, null, 'api.github.com'],
+      ['GITHUB_TOKEN', 'Looked for new code', 1, 'daily check', 'api.github.com'],
+      ['GITHUB_TOKEN', 'Downloaded the code of acme/shop', 1, 'you', 'api.github.com'],
+    ]);
+    const said = (detail) => log.find((e) => e.detail === detail).said;
+    assert.match(said('Checked pull requests'), /^Checked pull requests on \S/);
+    assert.match(said('Looked for new code'), /^Looked for new code on \S.*, for the daily check$/);
+
     // A new commit fixes #5; #6 is merged and leaves the list.
     gh.pr(5, 'Add billing', S('ccc5'), ['app/lib/pay.ts'], [['app/lib/pay.ts', 'export const key = process.env.STRIPE_SECRET_KEY;']]);
     gh.open = gh.open.filter((p) => p.number !== 6);

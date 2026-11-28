@@ -166,6 +166,10 @@ test('the Flight Board starts the purchase test; Stripe\'s records tick it', asy
     assert.deepEqual(browser.continued, [{ cancelled: true, detail: 'Liftoff cancelled sub_fres…resh in Stripe, as the Billing Portal would' }]);
     assert.ok(stripe.keys.every((k) => k === 'Bearer sk_test_proof'));
     assert.equal(browser.unsigned, 0);
+    // The key-use log says the purchase test used the Stripe key, and what for.
+    const used = (await me.get('/api/me/keylog')).body.entries.filter((e) => e.by === 'purchase test');
+    assert.deepEqual(used.map((e) => [e.use, e.hosts.join(' ')]).sort(), [['cancel', 'api.stripe.com'], ['verify', 'api.stripe.com']]);
+    assert.match(used.find((e) => e.use === 'cancel').said, /^Cancelled the purchase test’s subscription on \S/);
 
     // Steps, labels and screenshots; Stripe's word is the last step.
     // (The browser's step named ../../evil is dropped.)

@@ -91,15 +91,22 @@ function finish(store, uid, tmpSrc, source, slug = null) {
   return state;
 }
 
-export async function importFromGitHub({ store, github, config }, uid, { url, ref, slug = null }) {
+export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = 'you' }) {
+  const { store, github, config } = ctx;
   const parsed = parseRepoUrl(url);
   if (!parsed) throw new HttpError(400, 'Paste a GitHub repository link, like https://github.com/you/app.');
   const token = githubToken(store, uid);
-  const info = await github.getRepo(token, parsed.owner, parsed.repo);
-  const branch = String(ref || parsed.ref || info.default_branch || 'main').trim();
-  if (!/^[\w./-]{1,200}$/.test(branch) || branch.includes('..')) throw new HttpError(400, 'That branch name looks wrong.');
-  const tarball = await github.downloadTarball(token, info.owner.login, info.name, branch, config.maxSourceBytes);
-  const commit = await github.latestCommit(token, info.owner.login, info.name, branch);
+  let info, branch, tarball, commit;
+  try {
+    info = await github.getRepo(token, parsed.owner, parsed.repo);
+    branch = String(ref || parsed.ref || info.default_branch || 'main').trim();
+    if (!/^[\w./-]{1,200}$/.test(branch) || branch.includes('..')) throw new HttpError(400, 'That branch name looks wrong.');
+    tarball = await github.downloadTarball(token, info.owner.login, info.name, branch, config.maxSourceBytes);
+    commit = await github.latestCommit(token, info.owner.login, info.name, branch);
+  } finally {
+    // The key-use log (lib/keylog.mjs), when a token went with the requests.
+    if (token) ctx.keylog?.github(uid, { detail: `Downloaded the code of ${parsed.owner}/${parsed.repo}`, by });
+  }
   const tmp = store.tmpDir();
   try {
     extractTarGz(tarball, path.join(tmp, 'src'), { maxBytes: config.maxSourceBytes, maxFiles: config.maxSourceFiles });
@@ -137,10 +144,10 @@ export function importFromZip({ store, config }, uid, buffer, filename, slug = n
 }
 
 // Rescan: fetch the code again (GitHub) or re-read the stored copy (upload).
-export async function rescan(ctx, uid, slug) {
+export async function rescan(ctx, uid, slug, { by = 'you' } = {}) {
   const state = ctx.store.loadApp(uid, slug);
   if (!state) throw new HttpError(404, 'No such app');
-  if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug });
+  if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug, by });
   const detected = detectProject(state.root);
   refreshState(state, detected, shallowFiles(state.root));
   state.root = ctx.store.sourceDir(uid, slug);

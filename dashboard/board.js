@@ -374,12 +374,17 @@ function accountSub(a) {
     a.check?.ok === false ? h('span', { class: 'pill sm bad', title: a.check.detail }, 'Key turned down') : null);
 }
 function accountRows(accounts, { grouped = false } = {}) {
-  const row = (a) => h('div', { class: 'line', key: a.id },
-    serviceTile(a),
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, a.label), accountSub(a)),
-    hook('accountAction', a) || (a.connected
-      ? h('span', { class: 'pill good' }, icon('check'), 'Connected')
-      : h('button', { class: 'btn', title: 'Copy the command that connects it', onclick: () => copy(`liftoff accounts connect ${a.id}`) }, icon('copy'), 'Connect')));
+  const row = (a) => {
+    // A full-width line under a connected account, if the host adds one.
+    const more = a.connected ? [hook('accountRowMore', a)].flat().filter(Boolean) : [];
+    return h('div', { class: 'line' + (more.length ? ' has-more' : ''), key: a.id },
+      serviceTile(a),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, a.label), accountSub(a)),
+      hook('accountAction', a) || (a.connected
+        ? h('span', { class: 'pill good' }, icon('check'), 'Connected')
+        : h('button', { class: 'btn', title: 'Copy the command that connects it', onclick: () => copy(`liftoff accounts connect ${a.id}`) }, icon('copy'), 'Connect')),
+      more.length ? h('div', { class: 'line-more' }, more) : null);
+  };
   const list = accounts.filter(Boolean);
   if (!grouped || !list.some((a) => a.category)) return h('div', { class: 'rows' }, list.map(row));
   return h('div', { class: 'rows' }, ACCOUNT_GROUPS.map(([id, label]) => {

@@ -51,7 +51,7 @@ const MAX_VALUE = 20000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_FORMATS = {
   STRIPE_SECRET_KEY: {
-    hint: 'sk_test_… or sk_live_…',
+    hint: 'rk_test_… or sk_test_… (or _live_)',
     check: (v) => (/^(sk|rk)_(test|live)_[A-Za-z0-9_]+$/.test(v) ? null
       : /^pk_/.test(v) ? 'That’s the publishable key (pk_…). Paste the secret key (sk_…) or a restricted key (rk_…) from the same page.'
         : 'That isn’t a Stripe secret key. Those start with sk_test_ or sk_live_ (rk_ for a restricted key).'),
@@ -157,12 +157,57 @@ const KEY_FORMATS = {
 };
 const MULTILINE = new Set(['APP_STORE_CONNECT_KEY', 'GOOGLE_PLAY_SERVICE_ACCOUNT_JSON', 'FIREBASE_SERVICE_ACCOUNT_JSON']);
 
+// Safer keys (roadmap Phase 2): where a service offers a key that can do less
+// than full access, the connect dialog says which to make. Only advice that
+// holds for what Liftoff and the assistant actually do with the key is given.
+// {assistant} is the assistant's name (lib/brand.mjs), filled in by lib/app.mjs.
+export const SAFER = {
+  stripe: 'Safer: a restricted key (rk_…). Give it Read on what Liftoff checks (balance, products, prices, checkout sessions, subscriptions, events, webhook endpoints), Write on products, prices and webhook endpoints, which {assistant} sets up, and Write on subscriptions if you use the purchase test, which cancels its test subscription.',
+  github: 'Safer: a fine-grained token (github_pat_…) for your app’s repositories only, instead of a classic token that reaches every repository you can.',
+  cloudflare: 'Safer: an API token with only the permissions your app needs (Pages or Workers, and DNS for its domain), for this account only. Never the Global API Key.',
+  vercel: 'Safer: a token scoped to the team that owns the project, with an expiry date.',
+  resend: 'Safer: once your domain is set up, a key with Sending access only, for that domain. {assistant} needs Full access only while it adds the domain.',
+  sendgrid: 'Safer: a Restricted Access key with Mail Send (plus Sender Authentication while {assistant} sets up your domain), not Full Access.',
+  postmark: 'A Server API token only reaches that one server, which is all Liftoff needs. Don’t use the Account API token.',
+  posthog: 'Safer: a personal API key limited to this project. Read-only scopes are enough for Pulse.',
+  expo: 'Safer: a robot user’s token, so your own account’s token isn’t used.',
+  'apple-developer': 'Safer: a key with the App Manager role rather than Admin.',
+  'google-play': 'Safer: give the service account access to this app only (Play Console → Users and permissions), with release permissions rather than admin.',
+};
+
+// The limited kind of key, where Liftoff can tell a key is or isn't one.
+export const LIMITED_KIND = { stripe: 'a restricted key', github: 'a fine-grained token' };
+
+// Whether a connected key is a limited one, where its form says so: true
+// (limited), false (full access, and a limited kind exists), null (can't tell).
+export function keyLimited(id, values) {
+  if (id === 'stripe') {
+    const k = values.STRIPE_SECRET_KEY || '';
+    return /^rk_/.test(k) ? true : /^sk_/.test(k) ? false : null;
+  }
+  if (id === 'github') {
+    const k = values.GITHUB_TOKEN || '';
+    return /^github_pat_/.test(k) ? true : /^ghp_|^[0-9a-f]{40}$/.test(k) ? false : null;
+  }
+  return null;
+}
+
 // Why a value can't be this key, or null when it looks right.
 export function keyProblem(name, value) {
   const f = KEY_FORMATS[name];
   if (f) return f.check(value);
   if (!MULTILINE.has(name) && /\s/.test(value)) return `${name} is one line with no spaces. Copy it again from the service.`;
   return null;
+}
+
+function decryptValues(store, rec) {
+  const out = {};
+  for (const [k, box] of Object.entries(rec.values || {})) {
+    try {
+      out[k] = store.decrypt(box);
+    } catch {}
+  }
+  return out;
 }
 
 export function listUserAccounts(store, uid) {
@@ -181,6 +226,9 @@ export function listUserAccounts(store, uid) {
       connectedAt: rec?.connectedAt || null,
       // What the service said when the key was connected (never the key).
       check: rec?.check || null,
+      safer: SAFER[id] || null,
+      limited: rec && LIMITED_KIND[id] ? keyLimited(id, decryptValues(store, rec)) : null,
+      saferKind: LIMITED_KIND[id] || null,
       mode: rec?.check?.mode || null,
       source: rec?.source || null,
       store: rec ? 'cloud' : null,

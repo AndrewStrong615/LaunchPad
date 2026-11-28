@@ -120,7 +120,7 @@ const reportsDir = (ctx, uid, slug) => path.join(ctx.store.appDir(uid, slug), 'r
 
 // Run every check again, snapshot the result and give it a shareable link.
 export async function createReport(ctx, uid, slug) {
-  const { state } = await verifyApp(ctx, uid, slug);
+  const { state } = await verifyApp(ctx, uid, slug, null, { by: 'report' });
   const now = Date.now();
   const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state) });
   const id = ctx.store.newPublicId('rp');
