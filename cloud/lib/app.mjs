@@ -23,6 +23,7 @@ import { toTokens } from './brand.mjs';
 import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
 import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
+import { PROVIDERS } from './connect.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -30,6 +31,7 @@ const PAGES = {
   '/cloud.css': ['cloud.css', 'text/css; charset=utf-8'],
   '/cloud.js': ['cloud.js', 'text/javascript; charset=utf-8'],
   '/login.js': ['login.js', 'text/javascript; charset=utf-8'],
+  '/connect.js': ['connect.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/report.css': ['report.css', 'text/css; charset=utf-8'],
 };
@@ -39,6 +41,11 @@ const BADGE_PATH = /^\/b\/(bd_[A-Za-z0-9_-]{20})(\.svg)?$/;
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|fetch|curl|wget|python|node|go-http/i;
 const SID_COOKIE = 'lc_sid';
 const STATE_COOKIE = 'lc_oauth';
+// One-click account connect (lib/connect.mjs): where the person was, and the
+// state and PKCE verifier, until the service sends them back.
+const CONNECT_COOKIE = 'lc_connect';
+const CONNECT_PATH = /^\/connect\/([a-z]{1,20})(\/callback|\/finish)?$/;
+const NEXT = /^#[A-Za-z0-9!_.~%-]{0,120}$/;
 const THEMES = ['system', 'light', 'dark'];
 
 // Account settings kept on the user: how the app looks, the model runs
@@ -80,7 +87,13 @@ export function createApp(ctx) {
   // the safer-key advice in the assistant's name.
   const accountsOf = (uid) => {
     const last = ctx.keylog.last(uid);
-    return listUserAccounts(store, uid).map((a) => ({ ...a, safer: a.safer?.replaceAll('{assistant}', config.assistant) ?? null, ...(last[a.id] ? { lastUse: last[a.id] } : {}) }));
+    return listUserAccounts(store, uid).map((a) => ({
+      ...a,
+      safer: a.safer?.replaceAll('{assistant}', config.assistant) ?? null,
+      // One click instead of a key, where Liftoff has an OAuth app with the service (lib/connect.mjs).
+      connect: a.custom ? null : ctx.connect.view(a.id),
+      ...(last[a.id] ? { lastUse: last[a.id] } : {}),
+    }));
   };
   // Runs as the web app sees them: tokens, not dollars (lib/brand.mjs).
   const tokens = (usd) => toTokens(usd, config.tokensPerUsd);
@@ -190,6 +203,67 @@ export function createApp(ctx) {
     throw new HttpError(404, 'Not found');
   }
 
+  // ---------- one-click account connect ----------
+
+  async function connectRoute(req, res, url) {
+    const m = CONNECT_PATH.exec(url.pathname);
+    const id = m?.[1];
+    if (!m || !ctx.connect.on(id)) throw new HttpError(404, 'Not found');
+    const me = signedIn(req);
+    if (!me) {
+      if (req.method === 'GET') return redirect(res, '/login');
+      throw new HttpError(401, 'Sign in first');
+    }
+    const uid = me.user.id;
+    const clear = cookie(CONNECT_COOKIE, '', { maxAge: 0, secure, path: '/connect' });
+    const home = (query, next) => `/?${query}${NEXT.test(next || '') ? next : '#accounts'}`;
+
+    // Off to the service.
+    if (!m[2] && req.method === 'GET') {
+      limit(`connect:${uid}`, 30, 600000);
+      const next = NEXT.test(url.searchParams.get('next') || '') ? url.searchParams.get('next') : '#accounts';
+      const { location, state, verifier } = ctx.connect.start(id);
+      const value = Buffer.from(JSON.stringify({ s: state, v: verifier, i: id, u: uid, n: next })).toString('base64url');
+      return redirect(res, location, { 'set-cookie': cookie(CONNECT_COOKIE, sign(store.keys, value), { maxAge: 900, secure, path: '/connect' }) });
+    }
+
+    // Back from it: the state must be the one this browser left with, for this person.
+    const raw = unsign(store.keys, parseCookies(req)[CONNECT_COOKIE] || '');
+    let saved = null;
+    try {
+      saved = raw ? JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) : null;
+    } catch {}
+    const same = (given) => !!saved && saved.i === id && saved.u === uid && typeof given === 'string' && given.length === saved.s.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(saved.s));
+
+    if (m[2] === '/callback' && req.method === 'GET') {
+      // Netlify sends the token in the address's #fragment, which only the browser sees.
+      if (PROVIDERS[id].fragment) return page(res, 'connect.html');
+      if (!same(url.searchParams.get('state') || '')) return redirect(res, home(`connect=expired&service=${id}`), { 'set-cookie': clear });
+      if (url.searchParams.get('error') || !url.searchParams.get('code')) return redirect(res, home(`connect=denied&service=${id}`, saved.n), { 'set-cookie': clear });
+      limit(`connect-back:${uid}`, 30, 600000);
+      try {
+        const data = await ctx.connect.exchange(id, url.searchParams.get('code'), saved.v);
+        await ctx.connect.save(uid, id, data, { installationId: url.searchParams.get('configurationId'), teamId: url.searchParams.get('teamId') });
+      } catch (e) {
+        console.error(`[liftoff-cloud] connect ${id}:`, e?.message || e);
+        return redirect(res, home(`connect=failed&service=${id}`, saved.n), { 'set-cookie': clear });
+      }
+      return redirect(res, home(`connected=${id}`, saved.n), { 'set-cookie': clear });
+    }
+
+    if (m[2] === '/finish' && req.method === 'POST' && PROVIDERS[id].fragment) {
+      limit(`connect-back:${uid}`, 30, 600000);
+      const body = await readJson(req);
+      if (!same(String(body.state || ''))) throw new HttpError(400, 'This sign-in expired. Start it again from the Accounts page.');
+      if (body.error) return send(res, 200, { next: home(`connect=denied&service=${id}`, saved.n) }, undefined, { 'set-cookie': clear });
+      const token = String(body.access_token || '');
+      if (!/^[\w.~+/=-]{8,2000}$/.test(token)) throw new HttpError(400, 'The service sent no token.');
+      await ctx.connect.save(uid, id, { access_token: token, token_type: 'bearer' });
+      return send(res, 200, { next: home(`connected=${id}`, saved.n) }, undefined, { 'set-cookie': clear });
+    }
+    throw new HttpError(404, 'Not found');
+  }
+
   // ---------- deleting an account ----------
 
   // Keys mirrored into the Anthropic vault runs use go first: if that fails nothing is
@@ -248,6 +322,8 @@ export function createApp(ctx) {
         admin: ctx.records.isAdmin(user),
         // Admins see which details Liftoff's own legal pages still need.
         legal: ctx.records.isAdmin(user) ? { missing: legalMissing(config), payments: ctx.billing.enabled } : null,
+        // Admins see which services have one-click connect, and what to register for the rest.
+        connectSetup: ctx.records.isAdmin(user) ? ctx.connect.setup() : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
       });
@@ -665,6 +741,7 @@ export function createApp(ctx) {
       }
       if (url.pathname === '/healthz') return send(res, 200, { ok: true });
       if (url.pathname.startsWith('/auth/')) return await auth(req, res, url);
+      if (url.pathname.startsWith('/connect/')) return await connectRoute(req, res, url);
 
       if (req.method === 'GET') {
         if (ASSETS[url.pathname]) {

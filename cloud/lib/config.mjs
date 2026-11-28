@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { assistantName, tokensPerUsd } from './brand.mjs';
 import { legalConfig } from './legal.mjs';
+import { connectConfig } from './connect.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -53,6 +54,8 @@ export function loadConfig(env = process.env) {
     production,
     dataDir,
     secret,
+    // One-click account connect: the OAuth apps registered with each service (lib/connect.mjs).
+    connect: connectConfig(env),
     github: {
       clientId: env.GITHUB_CLIENT_ID || null,
       clientSecret: env.GITHUB_CLIENT_SECRET || null,

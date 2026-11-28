@@ -31,7 +31,7 @@ export const ACCOUNT_HOSTS = {
 
 // Identifiers that aren't secret and are used in URL paths, where vault
 // substitution doesn't happen: given to Claude as plain values instead.
-export const PLAIN_ENV = new Set(['CLOUDFLARE_ACCOUNT_ID', 'APP_STORE_CONNECT_KEY_ID', 'APP_STORE_CONNECT_ISSUER_ID']);
+export const PLAIN_ENV = new Set(['CLOUDFLARE_ACCOUNT_ID', 'APP_STORE_CONNECT_KEY_ID', 'APP_STORE_CONNECT_ISSUER_ID', 'VERCEL_TEAM_ID']);
 
 // Keys used to sign requests locally (App Store Connect .p8, Google service
 // account JSON) can't work as placeholders; they go to CI as GitHub secrets.
@@ -353,6 +353,17 @@ export async function syncVault(client, store, uid) {
   for (const [name, cred] of Object.entries(vault.creds)) {
     const w = want.get(name);
     if (w && cred.hash === fingerprint(w.value, w.hosts.join(','))) continue;
+    // Only the value changed (a renewed one-click token, lib/connect.mjs, or a
+    // new key for the same service): replaced in place, so a run that's going
+    // keeps the same credential and gets the new value.
+    if (w && cred.hosts && cred.hosts === w.hosts.join(',') && client.beta.vaults.credentials.update) {
+      try {
+        await client.beta.vaults.credentials.update(cred.id, { vault_id: vault.id, auth: { type: 'environment_variable', secret_value: w.value } });
+        vault.creds[name] = { ...cred, hash: fingerprint(w.value, w.hosts.join(',')) };
+        persist();
+        continue;
+      } catch {}
+    }
     try {
       await client.beta.vaults.credentials.archive(cred.id, { vault_id: vault.id });
     } catch {}
@@ -371,7 +382,7 @@ export async function syncVault(client, store, uid) {
         injection_location: { header: true, body: false },
       },
     });
-    vault.creds[w.name] = { id: c.id, hash: fingerprint(w.value, w.hosts.join(',')) };
+    vault.creds[w.name] = { id: c.id, hash: fingerprint(w.value, w.hosts.join(',')), hosts: w.hosts.join(',') };
     persist();
   }
   return vault.id;

@@ -207,6 +207,8 @@ export class RunManager {
   async launch(run, state, token) {
     const { store, config } = this.ctx;
     const client = this.client;
+    // A one-click connection that runs out within the half hour is renewed first (lib/connect.mjs).
+    await this.ctx.connect?.freshen(run.uid, { within: 30 * 60_000 });
     const vaultId = await syncVault(client, store, run.uid);
     // The keys this run gets, as placeholders, and where the vault adds them (lib/keylog.mjs).
     const given = sandboxEnvPlan(store, run.uid).vaulted;

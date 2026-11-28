@@ -613,6 +613,7 @@
       big(f) ? h('textarea', { name: f, class: 'in', required: true, spellcheck: 'false', placeholder: a.hints?.[f] || '' })
         : h('input', { name: f, type: /ACCOUNT_ID|KEY_ID|ISSUER_ID/.test(f) ? 'text' : 'password', autocomplete: 'off', spellcheck: 'false', required: true, placeholder: a.hints?.[f] || '' }))),
     err,
+    a.connect ? h('p', { class: 'small one-click' }, h('span', {}, `Or skip the key: sign in on ${a.label} and approve Liftoff.`), h('a', { class: 'btn', href: connectHref(a) }, icon('external'), `Connect with ${a.label}`)) : null,
     a.safer ? h('p', { class: 'small safer' }, icon('shield'), h('span', {}, a.safer)) : null,
     a.url ? h('p', { class: 'small' }, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, `Get a key from ${a.label}`, ' ', icon('external'))) : null,
     h('div', { class: 'acts' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save')));
@@ -746,6 +747,9 @@
         h('button', { class: 'btn', type: 'button', onclick: () => customDialog() }, icon('plus'), 'Add a service')));
   }
 
+  // One-click connect (lib/connect.mjs): off to the service, back to this same view.
+  const connectHref = (a) => `${a.connect.start}?next=${encodeURIComponent(location.hash || '#accounts')}`;
+
   function accountAction(a) {
     if (a.custom) return customAction(a);
     // GitHub through your sign-in: nothing to disconnect here, but a token can take its place.
@@ -758,10 +762,17 @@
       return h('span', { class: 'row' },
         h('span', { class: 'pill good' }, icon('check'), 'Connected'),
         h('button', { class: 'btn quiet', title: `Disconnect ${a.label}`, 'aria-label': `Disconnect ${a.label}`, onclick: (e) => busy(e.currentTarget, async () => {
-          if (!confirm(`Disconnect ${a.label}? Its key is deleted from Liftoff Cloud.`)) return;
+          if (!confirm(a.source === 'oauth'
+            ? `Disconnect ${a.label}? Liftoff deletes its access here. To take it back on ${a.label}’s side too, remove Liftoff Cloud in ${a.label}’s settings.`
+            : `Disconnect ${a.label}? Its key is deleted from Liftoff Cloud.`)) return;
           await api(`/api/accounts/${a.id}`, { method: 'DELETE' });
           await refresh(true);
         }) }, 'Disconnect'));
+    }
+    if (a.connect) {
+      return h('span', { class: 'row' },
+        h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Paste a ${a.label} key instead`, onclick: () => keyDialog(a) }, 'Use a key'),
+        h('a', { class: 'btn', href: connectHref(a), 'aria-label': `Connect ${a.label}: sign in on ${a.label}` }, icon('external'), 'Connect'));
     }
     return h('button', { class: 'btn', 'aria-label': `Connect ${a.label}`, onclick: () => keyDialog(a) }, icon('key'), 'Connect');
   }
@@ -1067,7 +1078,7 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
@@ -1084,6 +1095,25 @@
           h('ul', { class: 'legal-missing' }, missing.map((m) => h('li', { key: m.env }, h('b', { class: 'mono' }, m.env), h('span', { class: 'small' }, `${m.label}: ${m.hint}`)))),
         ] : h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, 'Every detail is filled in.')),
         h('div', { class: 'row legal-open' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))));
+  }
+
+  // One-click connect (admins only): which services have it, and for the
+  // rest, where to register Liftoff and the callback address to give.
+  function connectSetupCard(list) {
+    const on = list.filter((x) => x.on).length;
+    return h('section', { class: 'card narrow connect-setup' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'One-click connect'), h('span', { class: 'count' }, `${on}/${list.length}`), h('span', { class: 'end pill sm' }, 'Admin')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, 'People can connect these services by signing in instead of pasting a key, once Liftoff is registered with each one. Registering is free. Give the service the callback address below, then add the settings listed under it in Render, under Environment.'),
+        h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
+          Board.serviceTile({ id: x.id, label: x.label }),
+          h('div', { class: 'grow' },
+            h('div', { class: 'name' }, x.label, x.on ? h('span', { class: 'pill sm good' }, 'On') : h('span', { class: 'pill sm' }, 'Not set up')),
+            x.on ? null : [
+              h('div', { class: 'small' }, `Create ${x.kind}: `, h('a', { href: x.register, target: '_blank', rel: 'noopener' }, 'open', ' ', icon('external'))),
+              h('div', { class: 'small copy-row' }, 'Callback ', h('code', { class: 'mono' }, x.callback), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${x.label}'s callback address`, onclick: () => Board.copy(x.callback) }, icon('copy'))),
+              h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])),
+            ]))))));
   }
 
   // ---------- run records (admins only) ----------
@@ -2276,6 +2306,11 @@
     // Under a connected account: whether its key is a limited one, and when
     // Liftoff last used it (lib/keylog.mjs).
     accountRowMore: (a) => [
+      a.source === 'oauth' && a.check?.ok !== false ? h('div', { class: 'small acct-oauth' }, icon('checkCircle'), h('span', {}, `Signed in on ${a.label}. No key to look after: Liftoff renews its access when it needs to.`)) : null,
+      // The service stopped renewing (the person took the access back there).
+      a.source === 'oauth' && a.check?.ok === false ? h('div', { class: 'small acct-oauth lapsed' },
+        h('span', {}, a.connect ? `${a.label} stopped letting Liftoff renew its access. Connect again to keep using it.` : `${a.label} stopped letting Liftoff renew its access. Disconnect it, then add a key.`),
+        a.connect ? h('a', { class: 'btn sm', href: connectHref(a) }, icon('refresh'), 'Connect again') : null) : null,
       a.limited === false ? h('div', { class: 'small acct-safer' }, h('span', { class: 'pill sm warn', title: a.safer || '' }, 'Full access'),
         a.custom ? null : h('button', { class: 'linkish', type: 'button', onclick: () => keyDialog(a) }, `Swap it for ${a.saferKind}`))
         : a.limited === true ? h('div', { class: 'small acct-safer' }, h('span', { class: 'pill sm good' }, 'Limited key')) : null,
@@ -2340,6 +2375,25 @@
       }), 0);
     }
   } catch {}
+
+  // Back from connecting a service in one click (lib/connect.mjs).
+  {
+    const q = new URLSearchParams(location.search);
+    const label = (id) => ({ vercel: 'Vercel', netlify: 'Netlify', supabase: 'Supabase', sentry: 'Sentry', polar: 'Polar' })[id] || 'The service';
+    if (q.get('connected')) {
+      history.replaceState(history.state, '', location.pathname + location.hash);
+      setTimeout(() => toast(`${label(q.get('connected'))} connected`), 600);
+    } else if (q.get('connect')) {
+      history.replaceState(history.state, '', location.pathname + location.hash);
+      const who = label(q.get('service'));
+      const said = {
+        denied: `${who} wasn’t connected: the request was cancelled there.`,
+        expired: 'That sign-in took too long or came from another tab. Press Connect again.',
+        failed: `${who} sent you back, but Liftoff couldn’t finish connecting. Press Connect again, or use a key.`,
+      }[q.get('connect')];
+      if (said) setTimeout(() => toast(said), 600);
+    }
+  }
 
   // Back from Stripe Checkout.
   const back = new URLSearchParams(location.search).get('pass');

@@ -266,6 +266,11 @@ export class Watcher {
         for (const app of daily) this.startDaily(app.uid, app.slug);
         // Pull requests (lib/prs.mjs) carry on in the background like daily checks.
         if (this.cfg.on && this.ctx.prs && !this.prs) this.prs = this.ctx.prs.runDue().catch((e) => console.error('[liftoff-cloud] pull requests:', e?.stack || e)).finally(() => { this.prs = null; });
+        // While runs are going, their one-click connections are renewed before they run out (lib/connect.mjs).
+        if (this.ctx.connect && !this.renewing) {
+          const live = this.ctx.store.allRuns((r) => ['starting', 'running', 'needs-you'].includes(r.status));
+          if (live.length) this.renewing = this.ctx.connect.keepRunsFresh(live).catch((e) => console.error('[liftoff-cloud] renewing:', e?.stack || e)).finally(() => { this.renewing = null; });
+        }
         // The weekly digest (lib/digest.mjs), when it's due.
         if (this.cfg.on && this.ctx.digest && !this.digest) this.digest = this.ctx.digest.runDue().catch((e) => console.error('[liftoff-cloud] digest:', e?.stack || e)).finally(() => { this.digest = null; });
         await pool(uptime, UPTIME_AT_ONCE, ({ uid, slug }) => this.checkUptime(uid, slug).catch((e) => console.error(`[liftoff-cloud] uptime ${slug}:`, e?.message || e)));

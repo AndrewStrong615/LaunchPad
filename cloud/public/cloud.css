@@ -1041,7 +1041,8 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .keylog .line { align-items: flex-start; }
 .keylog .key-name { margin-left: 8px; font-size: 12px; color: var(--ink-2); }
 .keylog .mono { overflow-wrap: anywhere; }
-.keylog .when { white-space: nowrap; color: var(--muted); }
+.keylog .when { white-space: nowrap; color: var(--muted); margin-left: 8px; }
+.keylog .name .key-name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: baseline; }
 .keylog .card-body > .btn.quiet { margin: 8px 0 0 -15px; }
 .acct-used { margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
 .acct-safer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ink-2); }
@@ -1052,3 +1053,13 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 /* Purchases in Account settings. */
 .buys .line .btn { flex: none; }
 .buys-foot { padding-top: 12px; align-items: flex-start; gap: 10px; }
+.modal .one-click { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+.acct-oauth { display: flex; gap: 6px; align-items: flex-start; color: var(--ink-2); }
+.acct-oauth svg { flex: none; margin-top: 2px; color: var(--good); }
+.acct-oauth.lapsed { flex-direction: column; gap: 8px; }
+.acct-oauth.lapsed .btn svg { margin-top: 0; color: inherit; }
+.connect-setup .line { align-items: flex-start; }
+.connect-setup .name { display: flex; align-items: center; gap: 8px; }
+.connect-setup .copy-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
+.connect-setup code { overflow-wrap: anywhere; }
+.connect-wait { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 16px; color: var(--ink-2); }

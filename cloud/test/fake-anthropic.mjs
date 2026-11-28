@@ -208,6 +208,13 @@ export function fakeAnthropic(scenario = async () => {}) {
             calls.push(['vaults.credentials.archive', credId]);
             return {};
           },
+          async update(credId, { vault_id, ...params }) {
+            const c = vaults.get(vault_id).creds.get(credId);
+            if (!c) throw Object.assign(new Error('not found'), { status: 404, headers: {} });
+            c.params = { ...c.params, auth: { ...c.params.auth, ...params.auth } };
+            calls.push(['vaults.credentials.update', credId, params]);
+            return { id: credId };
+          },
         },
       },
     },

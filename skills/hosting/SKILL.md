@@ -12,7 +12,7 @@ description: Deploy a web app to production on Vercel (default), Netlify or Clou
 - Otherwise Vercel.
 
 ## Vercel
-1. `liftoff exec --only vercel -- npx vercel link --yes` (uses `VERCEL_TOKEN` via `--token $VERCEL_TOKEN` if needed).
+1. `liftoff exec --only vercel -- npx vercel link --yes` (uses `VERCEL_TOKEN` via `--token $VERCEL_TOKEN` if needed). When `VERCEL_TEAM_ID` is set (Vercel was connected to a team), add `--scope $VERCEL_TEAM_ID` to every `vercel` command.
 2. Push env vars: for each required var (Stripe, Supabase, PostHog, Sentry…) `liftoff exec --only vercel,<account> -- npx vercel env add NAME production` reading the value from the stored credentials. Never echo secrets.
 3. Deploy: `liftoff exec --only vercel -- npx vercel deploy --prod --yes`. Capture the URL. Record the project: `liftoff record hosting --resource vercel:project:<name>`.
 4. Connecting the Git repo gives preview deploys for pull requests (`vercel git connect`).

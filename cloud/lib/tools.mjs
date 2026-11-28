@@ -185,6 +185,8 @@ export function failedPurchaseTest(state) {
 export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run = null, ...extra } = {}) {
   const snap = ctx.store.loadApp(uid, slug);
   if (!snap) throw new HttpError(404, 'No such app');
+  // One-click connections whose access is about to run out are renewed first (lib/connect.mjs).
+  await ctx.connect?.freshen(uid);
   const keys = ctx.keylog?.track(uid);
   const results = await runVerify(snap, {
     failedTest: failedPurchaseTest(snap),
@@ -205,6 +207,7 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
 export async function pulseApp(ctx, uid, slug, { by = 'you' } = {}) {
   const snap = ctx.store.loadApp(uid, slug);
   if (!snap) throw new HttpError(404, 'No such app');
+  await ctx.connect?.freshen(uid);
   const keys = ctx.keylog?.track(uid);
   const snapshot = await collectPulse(snap, { env: userEnv(ctx.store, uid), fetch: keys?.fetch || ctx.safeFetch }).finally(() => keys?.done({ use: 'pulse', app: slug, by }));
   return ctx.store.updateApp(uid, slug, (s) => recordPulse(s, snapshot));

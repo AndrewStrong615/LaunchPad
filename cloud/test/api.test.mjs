@@ -404,7 +404,7 @@ test('a cloud run: Claude calls Liftoff tools, asks for approval and a choice, a
   assert.ok(sent.some((e) => e.type === 'user.interrupt'));
   assert.ok(sent.some((e) => e.type === 'user.tool_confirmation' && e.result === 'allow'));
 
-  // Changing a key replaces its vault credential on the next run.
+  // Changing a key updates its vault credential in place on the next run.
   await me.post('/api/accounts/stripe', { values: { STRIPE_SECRET_KEY: 'sk_test_rotated' } });
   r = await me.post('/api/apps/invoicely/runs', { steps: [] });
   assert.equal(r.status, 200);
@@ -412,7 +412,9 @@ test('a cloud run: Claude calls Liftoff tools, asks for approval and a choice, a
   await until(async () => client.calls.filter((c) => c[0] === 'sessions.create').length === 2 || (await me.get(`/api/apps/invoicely/runs/${second}`)).body.error).catch(() => {});
   assert.equal((await me.get(`/api/apps/invoicely/runs/${second}`)).body.error, null);
   assert.equal(client.calls.filter((c) => c[0] === 'sessions.create').length, 2);
-  assert.ok(client.calls.some((c) => c[0] === 'vaults.credentials.archive'));
+  const upd = client.calls.find((c) => c[0] === 'vaults.credentials.update');
+  assert.equal(upd?.[2].auth.secret_value, 'sk_test_rotated');
+  assert.ok(!client.calls.some((c) => c[0] === 'vaults.credentials.archive'), 'same hosts: no new credential');
   assert.equal(client.calls.filter((c) => c[0] === 'vaults.create').length, 1);
 });
 
