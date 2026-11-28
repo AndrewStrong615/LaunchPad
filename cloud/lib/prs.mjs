@@ -23,6 +23,9 @@ import { githubToken } from './importer.mjs';
 import { readJson, writeJson } from './store.mjs';
 
 const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+const KEEP_HISTORY_DAYS = 35; // checks remembered, for the weekly digest
+const KEEP_HISTORY = 500;
 const LIST = 20; // open pull requests looked at per app, newest first
 const PER_PASS = 3; // pull requests checked per app per pass
 const AT_ONCE = 2; // apps checked at the same time
@@ -55,7 +58,7 @@ export class PullChecks {
 
   load(uid, slug) {
     const r = readJson(this.file(uid, slug), {}) || {};
-    return { on: !!r.on, onAt: r.onAt || null, checkedAt: r.checkedAt || null, error: r.error || null, prs: Array.isArray(r.prs) ? r.prs : [] };
+    return { on: !!r.on, onAt: r.onAt || null, checkedAt: r.checkedAt || null, error: r.error || null, prs: Array.isArray(r.prs) ? r.prs : [], history: Array.isArray(r.history) ? r.history : [] };
   }
 
   // Read, change and write, never for an app that was removed meanwhile.
@@ -92,7 +95,10 @@ export class PullChecks {
     this.update(uid, slug, (r) => {
       r.on = !!on;
       r.onAt = on ? new Date(this.now()).toISOString() : null;
-      if (!on) r.prs = [];
+      if (!on) {
+        r.prs = [];
+        r.history = [];
+      }
       r.checkedAt = null;
       r.error = null;
     });
@@ -172,6 +178,9 @@ export class PullChecks {
       rec.error = null;
       // Only what's open now is kept; ones not reached this pass wait for the next.
       rec.prs = open.map((pr) => done.get(pr.number) || (before.get(pr.number)?.sha === pr.head?.sha ? { ...before.get(pr.number), title: clip(pr.title, 200) } : null)).filter(Boolean);
+      // What was checked, for the weekly digest (lib/digest.mjs).
+      const keepFrom = this.now() - KEEP_HISTORY_DAYS * DAY;
+      rec.history = [...rec.history, ...[...done.values()].map((e) => ({ at: e.at, number: e.number, result: e.result }))].filter((h) => Date.parse(h.at) > keepFrom).slice(-KEEP_HISTORY);
     });
     for (const entry of done.values()) {
       if (entry.result === 'problems') await this.alert(uid, state, entry);

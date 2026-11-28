@@ -130,6 +130,8 @@ test('pull requests are checked once turned on, and the answer goes to GitHub', 
     v = await view();
     assert.deepEqual(v.prs.map((p) => [p.number, p.result]), [[5, 'ok']]);
     assert.deepEqual(of(S('ccc5')).map((s) => s.state), ['pending', 'success']);
+    // Every check is remembered for the weekly digest, merged pull requests too.
+    assert.deepEqual(t.ctx.prs.load(uid, slug).history.map((h) => [h.number, h.result]).sort(), [[5, 'ok'], [5, 'problems'], [6, 'ok']]);
 
     // GitHub refusing the status doesn't lose the answer.
     gh.statusAnswer = 403;

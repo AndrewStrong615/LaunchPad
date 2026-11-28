@@ -21,6 +21,7 @@ import { LIVE, publicRun } from './runs.mjs';
 import { MODELS, STRONGEST_TIER, TIERS, modelFor, tierOf } from './agent.mjs';
 import { toTokens } from './brand.mjs';
 import { isRunId, isSlug } from './store.mjs';
+import { fixList } from './digest.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -238,6 +239,7 @@ export function createApp(ctx) {
         settings: CONFIG_KEYS,
         admin: ctx.records.isAdmin(user),
         alerts: ctx.alerts.view(uid),
+        digest: ctx.digest.view(uid),
       });
     }
 
@@ -247,6 +249,20 @@ export function createApp(ctx) {
       if (parts.length === 2 && M === 'POST') return ok(await ctx.alerts.set(uid, (await readJson(req)).url));
       if (parts.length === 2 && M === 'DELETE') return ok(ctx.alerts.remove(uid));
       if (parts[2] === 'test' && parts.length === 3 && M === 'POST') return ok(await ctx.alerts.test(uid));
+    }
+
+    // ----- The weekly digest (lib/digest.mjs): on or off, or one now -----
+    if (parts[0] === 'me' && parts[1] === 'digest') {
+      limit(`alerts:${uid}`, 20, 60000);
+      if (parts.length === 2 && M === 'POST') {
+        const { on } = await readJson(req);
+        if (typeof on !== 'boolean') throw new HttpError(400, 'Say on: true or on: false.');
+        return ok(ctx.digest.setOn(uid, on));
+      }
+      if (parts[2] === 'send' && parts.length === 3 && M === 'POST') {
+        await ctx.digest.send(uid, { now: true });
+        return ok(ctx.digest.view(uid));
+      }
     }
 
     // ----- Account settings -----
@@ -501,7 +517,13 @@ export function createApp(ctx) {
           limit(`run:${uid}`, 10, 3600000);
           const budgetUsd = ctx.billing.runBudget(uid, slug);
           const body = await readJson(req);
-          const run = await runs.start(uid, slug, { steps: body.steps || [], note: body.note || '', tier: body.tier ? String(body.tier) : null, budgetUsd });
+          // "Fix it": a run for what watching found broken, read here, never from the request.
+          let fix = null;
+          if (body.fix === true) {
+            fix = fixList(ctx.watch.load(uid, slug));
+            if (!fix.length) throw new HttpError(400, 'Nothing Liftoff watches on this app is broken right now.');
+          }
+          const run = await runs.start(uid, slug, { steps: fix ? [] : body.steps || [], note: body.note || '', tier: body.tier ? String(body.tier) : null, budgetUsd, fix });
           return ok(pub(run));
         }
         const id = rest[1];

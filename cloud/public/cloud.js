@@ -35,6 +35,7 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 17 5-5-5-5M15 12H4"/>',
     devices: '<rect x="2" y="5" width="14" height="10" rx="1.5"/><path d="M6 19h6M9 15v4"/><rect x="17" y="9" width="5" height="10" rx="1.2"/>',
@@ -832,6 +833,19 @@
       toast(`Sent a test to ${ch.label}`);
       repaint();
     });
+    // The weekly digest (lib/digest.mjs), to the same channel.
+    const dg = me.digest;
+    const digestOn = (on) => (e) => busy(e.currentTarget, async () => {
+      C.me.digest = await post('/api/me/digest', { on });
+      toast(on ? 'Weekly digest on' : 'Weekly digest off');
+      repaint();
+    });
+    const digestNow = (e) => busy(e.currentTarget, async () => {
+      C.me.digest = await post('/api/me/digest/send');
+      toast(`Sent this week’s digest to ${ch.label}`);
+      repaint();
+    });
+    const when = (iso) => new Date(iso).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' });
     const remove = (e) => busy(e.currentTarget, async () => {
       if (!confirm(`Stop sending alerts to ${ch.label}?`)) return;
       C.me.alerts = await api('/api/me/alerts', { method: 'DELETE' });
@@ -849,6 +863,12 @@
               h('div', { class: 'small' }, ch.lastError ? `The last alert didn’t go through: ${ch.lastError}` : ch.lastSentAt ? `Last message ${ago(ch.lastSentAt)}` : `Added ${ago(ch.addedAt)}`)),
             h('button', { class: 'btn', type: 'button', onclick: test }, 'Send a test'),
             h('button', { class: 'btn quiet', type: 'button', onclick: remove }, 'Remove')),
+          dg ? h('div', { class: 'line digest-line' },
+            h('span', { class: 'tile' }, icon('clock')),
+            h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Weekly digest'),
+              h('div', { class: 'small' }, dg.on ? `Each watched app’s week: uptime, what broke and what was fixed, pull requests and your numbers, with a Fix it link where something’s broken. Next one ${when(dg.next)}.` : 'Off. Alerts still come when something breaks.')),
+            dg.on ? h('button', { class: 'btn', type: 'button', onclick: digestNow }, 'Send one now') : null,
+            h('button', { class: dg.on ? 'btn quiet' : 'btn', type: 'button', onclick: digestOn(!dg.on) }, dg.on ? 'Turn off' : 'Turn on')) : null,
         ] : h('form', { class: 'alerts-form', onsubmit: save },
           h('label', { class: 'k', for: 'alert-hook' }, 'Slack or Discord webhook'),
           h('div', { class: 'row' },
@@ -1372,6 +1392,26 @@
     const u = w.uptime;
     const d = w.daily;
     const open = w.incidents.open;
+
+    // "Fix it": a run for what broke (lib/digest.mjs fixList). A domain is
+    // renewed by a person, so it isn't on the list.
+    const fixable = open.filter((i) => i.kind !== 'domain');
+    const runOpen = app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run : null;
+    const fixIt = (e) => busy(e.currentTarget, async () => {
+      if (!confirm(`Start a run for ${ai()} to fix ${fixable.map((i) => fixWord(i.title)).join(', ')}? It uses tokens from this app’s Launch Pass.`)) return;
+      const run = await post(`/api/apps/${app.slug}/runs`, { fix: true });
+      await openRun(app.slug, run.id);
+    });
+    const fixBlock = () => {
+      if (!fixable.length || !C.me?.claude.ok) return null;
+      const what = `${ai()} looks for the cause, fixes it, and proves the fix with Verify. Code changes come back for you to review before they go live.`;
+      if (locked(app)) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} Runs are part of the Launch Pass.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`)));
+      if (runOpen) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} A run is going on this app now.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openRun(app.slug, runOpen.id) }, icon('play'), 'Open the run')));
+      const left = tokensLeft(app);
+      return h('div', { class: 'watch-fix' },
+        h('p', { class: 'small' }, what, usedUp(app) ? ' This app’s tokens are used up.' : left === Infinity ? '' : ` Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, left))} from the ${tok(left)} left on the pass.`),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: fixIt, disabled: usedUp(app) }, icon('wrench'), 'Fix it')));
+    };
     const recent = w.incidents.recent;
     const label = { up: 'Up', down: 'Down', part: 'Partly down', none: 'Not checked' };
     const certLine = d?.cert && !d.cert.error && d.cert.days !== null ? `HTTPS certificate good for ${d.cert.days} more day${d.cert.days === 1 ? '' : 's'}` : null;
@@ -1387,6 +1427,7 @@
         u ? h('div', { class: 'watch-axis small', 'aria-hidden': 'true' }, h('span', {}, '24 hours ago'), h('span', {}, 'Now')) : null,
         open.length ? h('ul', { class: 'watch-incidents' }, open.map((i) => h('li', { key: i.id, class: 'open' }, icon('x'),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, i.title), h('div', { class: 'small' }, `${i.detail} · since ${ago(i.openedAt)}`))))) : null,
+        fixBlock(),
         h('ul', { class: 'watch-lines' },
           d ? h('li', { key: 'daily', class: d.failed ? 'bad' : '' }, icon(d.failed ? 'x' : 'checkCircle'), h('span', {}, `Every check ran again ${ago(d.at)}: ${d.passed} passed${d.failed ? `, ${d.failed} failing` : ''}. Next run ${soon(d.next)}.`)) : h('li', { key: 'daily', class: 'wait' }, icon('clock'), h('span', {}, 'Every check runs again within a few minutes, then once a day.')),
           certLine ? h('li', { key: 'cert', class: d.cert.days <= 14 || d.cert.trusted === false ? 'bad' : '' }, icon(d.cert.days <= 14 || d.cert.trusted === false ? 'x' : 'checkCircle'), h('span', {}, certLine)) : null,
@@ -1548,6 +1589,10 @@
           h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.claude.ok || !chosen.length || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
           h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? 'This app’s tokens are used up.' : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
   }
+
+  // What a run is for: its steps, or what it fixes.
+  const fixWord = (title) => String(title).replace(/: stopped passing$/, '');
+  const runTitle = (app, r) => (r.fix?.length ? `Fix ${r.fix.map((f) => f.title).join(', ')}` : r.steps.length ? r.steps.map((id) => stepLabel(app, id)).join(', ') : 'All remaining steps');
 
   async function startRun(slug, body) {
     const run = await post(`/api/apps/${slug}/runs`, body);
@@ -1886,8 +1931,15 @@
         h('dl', { class: 'kv' },
           h('div', {}, h('dt', {}, 'Mode'), h('dd', {}, run.tier ? tierLabel(run.tier) : '–')),
           h('div', {}, h('dt', {}, 'Changes'), h('dd', {}, run.pr ? h('a', { href: run.pr.url, target: '_blank', rel: 'noopener' }, icon('pr'), `Pull request #${run.pr.number}`) : run.mode === 'github' ? 'Draft pull request' : 'Patch and zip'))),
-        h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Steps')),
-        ids ? h('ul', { class: 'run-steps' }, ids.map((id) => {
+        run.fix?.length ? [
+          h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'What broke')),
+          h('ul', { class: 'run-steps' }, run.fix.map((f) => {
+            // Fixed once watching sees it pass again (the checks run again when the run ends).
+            const still = (app.cloud?.watch?.incidents?.open || []).some((i) => i.key === f.id);
+            return h('li', { class: still ? 'blocked' : 'done', key: f.id }, icon(still ? 'x' : 'checkCircle'), h('span', {}, still ? f.title : `${f.title}: fixed`));
+          })),
+        ] : h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Steps')),
+        run.fix?.length ? null : ids ? h('ul', { class: 'run-steps' }, ids.map((id) => {
           const s = app.steps.find((x) => x.id === id);
           const st = s?.status || 'todo';
           return h('li', { class: st, key: id }, icon(STEP_I[st] || 'circle'), h('span', {}, stepLabel(app, id)));
@@ -1900,11 +1952,11 @@
     const run = C.run;
     const head = h('div', { class: 'page-head run-head' },
       Board.avatar(app, true),
-      h('div', { class: 'grow' }, h('h1', {}, app.name), h('p', {}, run ? (run.steps.length ? run.steps.map((id) => stepLabel(app, id)).join(', ') : 'All remaining steps') : 'Launch run')),
+      h('div', { class: 'grow' }, h('h1', {}, app.name), h('p', {}, run ? runTitle(app, run) : 'Launch run')),
       h('div', { class: 'actions' },
         run && LIVE.has(run.status) ? h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/stop`); render(); }) }, icon('stop'), 'Stop') : null,
         run && !OPEN.has(run.status) && strongest() && run.tier !== strongest() && tiers().some((t) => t.id === strongest()) && C.me?.claude.ok
-          ? h('button', { class: 'btn', title: `Start a new run for the same steps in ${tierLabel(strongest())} mode`, onclick: (e) => busy(e.currentTarget, () => startRun(C.slug, { steps: run.steps, note: run.note || '', tier: strongest() })) }, icon('refresh'), `Try again with ${tierLabel(strongest())}`) : null,
+          ? h('button', { class: 'btn', title: `Start a new run for the same ${run.fix ? 'problems' : 'steps'} in ${tierLabel(strongest())} mode`, onclick: (e) => busy(e.currentTarget, () => startRun(C.slug, run.fix ? { fix: true, note: run.note || '', tier: strongest() } : { steps: run.steps, note: run.note || '', tier: strongest() })) }, icon('refresh'), `Try again with ${tierLabel(strongest())}`) : null,
         run && !OPEN.has(run.status) ? h('button', { class: 'btn', onclick: () => { C.runId = null; C.run = null; C.pick = {}; remember(); render(); } }, icon('plus'), 'New run') : null,
         h('button', { class: 'btn quiet', onclick: () => go('app', app.slug) }, `Back to ${app.name}`, icon('arrow'))));
 
@@ -1932,7 +1984,7 @@
     return h('section', { class: 'card history' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Earlier runs'), h('span', { class: 'count' }, past.length)),
       h('div', { class: 'card-body rows' }, past.slice(0, 10).map((r) => h('div', { class: 'line', key: r.id, role: 'button', tabindex: '0', onclick: () => openRun(app.slug, r.id), onkeydown: (e) => { if (e.key === 'Enter') openRun(app.slug, r.id); } },
-        h('div', { class: 'grow' }, h('div', { class: 'name' }, r.steps.length ? r.steps.map((id) => stepLabel(app, id)).join(', ') : 'All remaining steps'),
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, runTitle(app, r)),
           h('div', { class: 'small' }, `${ago(r.createdAt)} · ${tok(r.tokens)}`)),
         r.pr ? h('span', { class: 'pill sm' }, `PR #${r.pr.number}`) : null,
         runPill(r.status, true)))));
@@ -1964,7 +2016,7 @@
       welcome: { title: 'Welcome', render: welcomeView },
       settings: { title: 'Account settings', render: settingsView },
       records: { title: 'Run records', render: recordsView },
-      run: { get title() { const a = appOf(C.slug); return a ? `${a.name} · Launch run` : 'Launch run'; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
+      run: { get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
     navExtra: () => h('button', { class: 'nav' + (state.view === 'add' ? ' on' : ''), onclick: () => go('add') }, icon('plus'), h('span', {}, 'Add an app')),
     sideFoot: () => C.me ? h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
@@ -2050,6 +2102,21 @@
     history.replaceState(null, '', location.pathname + location.hash);
     const said = { ok: 'Pro is on. Liftoff keeps watching this app.', pending: 'Stripe is still confirming. Pro turns on as soon as it does.' }[backPro];
     if (said) setTimeout(() => toast(said), 600);
+  }
+
+  // From the weekly digest's "Fix it" link: bring the app's Fix it button into view.
+  if (new URLSearchParams(location.search).get('fix')) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    let tries = 0;
+    const find = () => {
+      const b = document.querySelector('.watch-fix');
+      if (b) {
+        b.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+        b.classList.add('flash');
+        b.querySelector('button')?.focus({ preventScroll: true });
+      } else if (++tries < 24) setTimeout(find, 250);
+    };
+    setTimeout(find, 300);
   }
 
   Board.start();

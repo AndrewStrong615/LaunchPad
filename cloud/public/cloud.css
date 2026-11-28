@@ -977,6 +977,11 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .watch-prs .watch-lines a:hover { text-decoration: underline; }
 .watch-prs .watch-lines li span { overflow-wrap: anywhere; }
 .watch-prs > .row > .btn.quiet:only-child { margin-left: -15px; }
+.watch-fix { margin: 2px 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.watch-fix > .small { margin: 0 0 10px; color: var(--ink-2); }
+.watch-fix.flash { animation: fix-flash 1.6s ease-out 1; }
+@keyframes fix-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--bad); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .watch-fix.flash { animation: none; outline: 2px solid var(--bad); } }
 .watch-plan { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-2); }
 .watch-plan > .small { margin: 0 0 8px; color: var(--ink-2); }
 .watch-plan.bad { margin-top: 12px; padding: 12px; border: 0; border-radius: 12px; background: var(--bad-soft); }
