@@ -21,6 +21,8 @@ import { HttpError } from './http.mjs';
 export const LIVE = new Set(['starting', 'running', 'needs-you']);
 const OPEN = new Set([...LIVE, 'budget']);
 const MAX_EVENTS = 600;
+// What a fix run is for, in a few words: "Legal pages" rather than "Legal pages: stopped passing".
+export const fixLabel = (f) => String(f.title || f.id).replace(/: stopped passing$/, '');
 const clip = (s, n) => (s && s.length > n ? `${s.slice(0, n)}…` : s || '');
 const textOf = (content) => (Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,6 +40,7 @@ export function publicRun(run, after = 0, rate = DEFAULT_TOKENS_PER_USD) {
     slug: run.slug,
     status: run.status,
     steps: run.steps,
+    fix: run.fix ? run.fix.map((f) => ({ id: f.id, title: fixLabel(f) })) : null,
     mode: run.mode,
     branch: run.branch || null,
     note: run.note || null,
@@ -131,7 +134,9 @@ export class RunManager {
 
   // tier: the mode the person picked (cruise, boost), or their default.
   // budgetUsd: what this run may spend (the Launch Pass can lower it).
-  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null } = {}) {
+  // fix: what watching found broken ("Fix it", lib/digest.mjs fixList). A fix
+  // run has no launch steps: it finds the cause of each and proves the fix.
+  async start(uid, slug, { steps = [], note = '', tier = null, budgetUsd = null, fix = null } = {}) {
     const ready = this.readiness();
     if (!ready.ok) throw new HttpError(503, ready.why);
     const { store, config } = this.ctx;
@@ -161,7 +166,7 @@ export class RunManager {
       status: 'starting',
       steps: ordered,
       mode,
-      branch: mode === 'github' ? `liftoff/launch-${day}-${crypto.randomBytes(2).toString('hex')}` : null,
+      branch: mode === 'github' ? `liftoff/${fix ? 'fix' : 'launch'}-${day}-${crypto.randomBytes(2).toString('hex')}` : null,
       note: String(note || '').trim().slice(0, 1000) || null,
       model: model || this.defaultModel(uid),
       createdAt: new Date().toISOString(),
@@ -171,14 +176,16 @@ export class RunManager {
       events: [],
       seq: 0,
     };
+    const line = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    if (fix?.length) run.fix = fix.slice(0, 10).map((f) => ({ id: line(f.id, 80), title: line(f.title, 160), detail: line(f.detail, 300), since: f.since || null }));
     this.live.set(run.id, run);
     this.ctx.records?.begin(run, state);
-    this.push(run, { kind: 'status', text: ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
+    this.push(run, { kind: 'status', text: run.fix ? `Starting a run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : ordered.length ? `Starting a run for ${ordered.map((id) => STEPS.find((s) => s.id === id)?.label || id).join(', ')}` : 'Starting a run for every step that is left' });
     this.save(run);
     store.updateApp(uid, slug, (s) => {
       // Starting a run on the steps shown means the plan, and what the app does, looks right.
       if (!s.profile?.confirmedAt) confirmProfile(s);
-      s.log.push({ at: run.createdAt, msg: `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
+      s.log.push({ at: run.createdAt, msg: run.fix ? `Started a cloud run to fix ${run.fix.map((f) => fixLabel(f)).join(', ')}` : `Started a cloud run (${ordered.length ? ordered.join(', ') : 'all remaining steps'})` });
     });
 
     // The slow part (vault, upload, session) happens after the response.
@@ -206,7 +213,7 @@ export class RunManager {
       run.uploadFileId = file.id;
       resources.push({ type: 'file', file_id: file.id, mount_path: '/app.zip' });
     }
-    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid) });
+    const text = kickoff({ state, steps: run.steps, mode: run.mode, branch: run.branch, envPlan: sandboxEnvPlan(store, run.uid), note: run.note, custom: listCustomServices(store, run.uid), fix: run.fix });
     const session = await client.beta.sessions.create({
       // The agent's prompt and tools, on the model picked for this run.
       agent: { type: 'agent_with_overrides', id: config.anthropic.agentId, model: { id: run.model || DEFAULT_MODEL, effort: EFFORT } },
@@ -363,7 +370,7 @@ export class RunManager {
     switch (ev.type) {
       case 'user.message': {
         const text = textOf(ev.content);
-        if (!run.events.some((e) => e.kind === 'kickoff')) this.push(run, { id: ev.id, at, kind: 'kickoff', text: `${this.name} got the launch brief`, detail: clip(text, 4000) });
+        if (!run.events.some((e) => e.kind === 'kickoff')) this.push(run, { id: ev.id, at, kind: 'kickoff', text: `${this.name} got the ${run.fix ? 'list of what broke' : 'launch brief'}`, detail: clip(text, 4000) });
         else if (!run.events.some((e) => e.id === ev.id) && !run.events.some((e) => e.kind === 'you' && e.text === text && !e.id)) this.push(run, { id: ev.id, at, kind: 'you', text: clip(text, 4000) });
         break;
       }
@@ -460,6 +467,10 @@ export class RunManager {
     this.push(run, { id: ev.id, at, kind: 'status', text: run.status === 'stopped' ? 'Stopped' : `${this.name} finished. Send a message to keep going.` });
     if (run.mode === 'upload') this.collectOutputs(run).catch(() => {});
     this.ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at, msg: `Cloud run ${run.status}` }));
+    // After "Fix it", every check runs again, so what the fix put right live
+    // (a service setting, say) closes now. Code fixes close once their pull
+    // request is merged and deployed, at the next daily check.
+    if (run.fix && run.status === 'finished') this.ctx.watch?.startDaily(run.uid, run.slug);
   }
 
   async onCustomTool(run, ev, answered, at) {

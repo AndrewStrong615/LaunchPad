@@ -172,6 +172,7 @@ export class Records {
         model: run.model || null,
         mode: run.mode || null,
         asked: [...(run.steps || [])],
+        ...(run.fix ? { fix: run.fix.map((f) => f.id) } : {}),
         budgetUsd: run.budgetUsd ?? null,
         before: snapshot(state),
       });

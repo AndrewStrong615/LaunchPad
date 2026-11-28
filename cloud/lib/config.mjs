@@ -6,6 +6,10 @@ import { assistantName, tokensPerUsd } from './brand.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
+const whole = (v, max, fallback) => (v !== undefined && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= max ? Number(v) : fallback);
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const dayOfWeek = (v, fallback) => (DAYS.includes(String(v ?? '').toLowerCase()) ? DAYS.indexOf(String(v).toLowerCase()) : whole(v, 6, fallback));
+const hourOfDay = (v, fallback) => whole(v, 23, fallback);
 
 export function loadConfig(env = process.env) {
   const port = Number(env.PORT || 8787);
@@ -94,6 +98,11 @@ export function loadConfig(env = process.env) {
       dailyHours: positive(env.LIFTOFF_DAILY_CHECK_HOURS, 24),
       // How often open pull requests are looked at, where checking them is on (lib/prs.mjs).
       prMinutes: positive(env.LIFTOFF_PR_CHECK_MINUTES, 10),
+      // The weekly digest (lib/digest.mjs): which day (0 Sunday … 6 Saturday)
+      // and hour, in UTC. Monday 15:00 UTC is morning in the Americas and
+      // afternoon in Europe.
+      digestDay: dayOfWeek(env.LIFTOFF_DIGEST_DAY, 1),
+      digestHour: hourOfDay(env.LIFTOFF_DIGEST_HOUR, 15),
     },
     // The Launch Pass and Pro, paid through Liftoff's own Stripe account. Off until the key is set.
     billing: {
