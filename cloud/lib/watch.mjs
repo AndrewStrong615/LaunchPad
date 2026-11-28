@@ -29,6 +29,7 @@ import { guardedLookup } from './safe-fetch.mjs';
 import { HttpError } from './http.mjs';
 import { pulseApp, verifyApp } from './tools.mjs';
 import { githubToken, rescan } from './importer.mjs';
+import { noteRefusal } from './github-auth.mjs';
 import { LIVE } from './runs.mjs';
 
 const MIN = 60_000;
@@ -372,6 +373,8 @@ export class Watcher {
           }
         }
       } catch (e) {
+        // GitHub turned the token down: set it aside, so the app asks for a new sign-in.
+        noteRefusal(ctx.store, uid, e);
         notes.push(`couldn't fetch new code: ${clip(e.message, 120)}`);
       }
     }

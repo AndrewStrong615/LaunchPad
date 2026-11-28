@@ -20,6 +20,7 @@ import { scanSecrets, storeScan } from '../../lib/scan.mjs';
 import { extractTarGz } from './archive.mjs';
 import { HttpError } from './http.mjs';
 import { githubToken } from './importer.mjs';
+import { noteRefusal } from './github-auth.mjs';
 import { readJson, writeJson } from './store.mjs';
 
 const MIN = 60_000;
@@ -174,6 +175,7 @@ export class PullChecks {
       open = await ctx.github.api(token, `/repos/${enc(owner)}/${enc(repo)}/pulls?state=open&sort=updated&direction=desc&per_page=${LIST}`);
       if (!Array.isArray(open)) throw new Error('GitHub sent no list');
     } catch (e) {
+      noteRefusal(ctx.store, uid, e);
       return this.update(uid, slug, (r) => {
         r.checkedAt = at;
         r.error = clip(`Couldn’t list the pull requests on GitHub: ${e.message}`, 300);

@@ -92,6 +92,8 @@
       return await fn();
     } catch (e) {
       toast(e.message, { bad: true });
+      // GitHub turned a token down: fetch the account again so the sign-in notice shows.
+      if (e.action) refresh(true).catch(() => {});
     } finally {
       C.busy = false;
       if (btn) btn.disabled = false;
@@ -186,7 +188,12 @@
   function loadRepos() {
     if (!canListRepos() || C.repos || C.reposLoading || C.reposFailed) return;
     C.reposLoading = true;
-    api('/api/github/repos').then((r) => { C.repos = r || []; repaint(); }).catch(() => { C.reposFailed = true; repaint(); }).finally(() => { C.reposLoading = false; });
+    api('/api/github/repos').then((r) => { C.repos = r || []; repaint(); }).catch((e) => {
+      C.reposFailed = true;
+      // GitHub turned the token down: fetch the account again so the sign-in notice shows now.
+      if (e.action) refresh(true).catch(() => {});
+      repaint();
+    }).finally(() => { C.reposLoading = false; });
   }
 
   function addForms() {
@@ -199,7 +206,9 @@
             h('option', { value: '' }, 'Pick one of your repositories…'),
             C.repos.map((r) => h('option', { value: r.url }, `${r.fullName}${r.private ? ' (private)' : ''}`))))
         : h('div', { class: 'small' }, 'No repositories found on your GitHub account.'))
-      : null;
+      // The list didn't load: say so, rather than the picker just not being there.
+      : signedIn && C.reposFailed ? h('div', { class: 'small' }, 'Couldn’t list your repositories from GitHub just now. Paste the repository’s link below instead.')
+        : null;
 
     const ghForm = h('form', { onsubmit: (e) => {
       e.preventDefault();
@@ -217,7 +226,9 @@
     h('label', { class: 'field' }, h('span', {}, 'Repository link'), repoField()),
     h('label', { class: 'field' }, h('span', {}, 'Branch ', h('span', { class: 'hint' }, '(optional, default branch if empty)')), h('input', { class: 'in', name: 'ref', type: 'text', placeholder: 'main', 'aria-label': 'Branch (optional)' })),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, icon('github'), 'Import'),
-      C.me && !signedIn ? h('span', { class: 'small' }, 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
+      C.me && !signedIn ? h('span', { class: 'small' }, C.me.github.problem
+        ? 'Public repos still import. Sign in to GitHub again (at the top of the page) to pick from your repositories and import private ones.'
+        : 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
 
     const upload = (f) => {
       if (!f) return;
@@ -750,9 +761,32 @@
   // One-click connect (lib/connect.mjs): off to the service, back to this same view.
   const connectHref = (a) => `${a.connect.start}?next=${encodeURIComponent(location.hash || '#accounts')}`;
 
+  // GitHub turned down every token Liftoff has (lib/github-auth.mjs). Signing
+  // in again gives Liftoff a new one and comes back to this same view.
+  const signInAgainHref = () => `/auth/github${location.hash ? `?next=${encodeURIComponent(location.hash)}` : ''}`;
+  const canSignInAgain = () => !!(C.me?.github.oauth && C.me.github.signedIn);
+  function githubNotice() {
+    const p = C.me?.github.problem;
+    if (!p) return null;
+    const signin = p === 'signin' && canSignInAgain();
+    return h('div', { class: 'note-box warn gh-notice', role: 'status', key: 'gh-notice' },
+      icon('github'),
+      h('span', { class: 'grow' }, signin
+        ? 'GitHub stopped accepting Liftoff’s access to your account, so Liftoff can’t fetch your code or open pull requests. Sign in to GitHub again to fix it.'
+        : 'GitHub turned down the token you added under Accounts, so Liftoff can’t fetch your code or open pull requests. Add a new token to fix it.'),
+      signin
+        ? h('a', { class: 'btn sm', href: signInAgainHref() }, icon('github'), 'Sign in to GitHub again')
+        : h('button', { class: 'btn sm', type: 'button', onclick: () => go('accounts') }, icon('key'), 'Add a new token'));
+  }
+
   function accountAction(a) {
     if (a.custom) return customAction(a);
     // GitHub through your sign-in: nothing to disconnect here, but a token can take its place.
+    if (a.via === 'signin' && a.refused) {
+      return h('span', { class: 'row' },
+        h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Use a ${a.label} token instead`, onclick: () => keyDialog(a) }, 'Use a token'),
+        canSignInAgain() ? h('a', { class: 'btn', href: signInAgainHref(), 'aria-label': 'Sign in to GitHub again' }, icon('github'), 'Sign in again') : null);
+    }
     if (a.via === 'signin') {
       return h('span', { class: 'row' },
         h('span', { class: 'pill good' }, icon('check'), 'Connected'),
@@ -860,6 +894,17 @@
     const connected = state.accounts.filter((a) => a.connected);
     const gh = me.github;
     const canPr = gh.signedIn && /\brepo\b/.test(gh.scope || '');
+    // GitHub stopped taking the sign-in (lib/github-auth.mjs).
+    if (gh.signedIn && gh.problem === 'signin') {
+      return h('section', { class: 'card narrow' },
+        h('div', { class: 'card-head' }, h('h2', {}, 'Connections')),
+        h('div', { class: 'card-body rows' },
+          h('div', { class: 'line' },
+            h('span', { class: 'tile' }, icon('github')),
+            h('div', { class: 'grow' }, h('div', { class: 'name' }, 'GitHub'),
+              h('div', { class: 'small' }, `Signed in as @${me.user.login}, but GitHub stopped accepting Liftoff’s access. Sign in again to fetch your code and open pull requests.`)),
+            gh.oauth ? h('a', { class: 'btn', href: signInAgainHref() }, icon('github'), 'Sign in again') : null)));
+    }
     return h('section', { class: 'card narrow' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Connections')),
       h('div', { class: 'card-body rows' },
@@ -2409,6 +2454,7 @@
     // On phones the sidebar is a strip, so your picture (Account settings) is up here.
     topbarEnd: () => (C.me ? h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user)) : null),
     appSource,
+    notice: githubNotice,
     sideFoot: () => C.me ? h('div', { class: 'side-foot' },
       h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
         meAvatar(C.me.user),
@@ -2442,6 +2488,10 @@
     // Under a connected account: whether its key is a limited one, and when
     // Liftoff last used it (lib/keylog.mjs).
     accountRowMore: (a) => [
+      // GitHub turned a token added here down (lib/github-auth.mjs).
+      a.id === 'github' && a.refused && !a.via ? h('div', { class: 'small acct-oauth lapsed' },
+        h('span', {}, C.me?.github.token ? 'GitHub turned this token down (it may have expired or been deleted), so Liftoff uses your GitHub sign-in instead. Add a new token, or disconnect this one.' : 'GitHub turned this token down. It may have expired or been deleted. Add a new one.'),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => keyDialog(a) }, icon('key'), 'Add a new token')) : null,
       a.source === 'oauth' && a.check?.ok !== false ? h('div', { class: 'small acct-oauth' }, icon('checkCircle'), h('span', {}, `Signed in on ${a.label}. No key to look after: Liftoff renews its access when it needs to.`)) : null,
       // The service stopped renewing (the person took the access back there).
       a.source === 'oauth' && a.check?.ok === false ? h('div', { class: 'small acct-oauth lapsed' },

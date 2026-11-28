@@ -16,6 +16,7 @@ import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccoun
 import { cleanCustomService, listCustomServices, removeCustomService, saveCustomService, testCustomKey } from './custom.mjs';
 import { checkKey } from './key-check.mjs';
 import { githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
+import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from './github-auth.mjs';
 import { pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
 import { MODELS, STRONGEST_TIER, TIERS, modelFor, tierOf } from './agent.mjs';
@@ -178,12 +179,17 @@ export function createApp(ctx) {
       if (!github.oauthEnabled) throw new HttpError(404, 'GitHub sign-in is not set up on this server.');
       limit(`auth:${ip}`, 30, 60000);
       const state = crypto.randomBytes(16).toString('base64url');
-      res.writeHead(302, { location: github.authorizeUrl(state), 'cache-control': 'no-store', 'set-cookie': cookie(STATE_COOKIE, sign(store.keys, state), { maxAge: 600, secure }) });
+      // Signing in again from inside the app comes back to the same view.
+      const next = NEXT.test(url.searchParams.get('next') || '') ? url.searchParams.get('next') : '';
+      res.writeHead(302, { location: github.authorizeUrl(state), 'cache-control': 'no-store', 'set-cookie': cookie(STATE_COOKIE, sign(store.keys, next ? `${state}${next}` : state), { maxAge: 600, secure }) });
       return res.end();
     }
     if (url.pathname === '/auth/github/callback' && req.method === 'GET') {
       limit(`auth:${ip}`, 30, 60000);
-      const want = unsign(store.keys, parseCookies(req)[STATE_COOKIE] || '');
+      const saved = unsign(store.keys, parseCookies(req)[STATE_COOKIE] || '') || '';
+      const at = saved.indexOf('#');
+      const want = at < 0 ? saved : saved.slice(0, at);
+      const next = at < 0 ? '' : saved.slice(at);
       const got = url.searchParams.get('state') || '';
       if (!want || want.length !== got.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))) return redirect(res, '/login?error=state');
       if (url.searchParams.get('error')) return redirect(res, '/login?error=denied');
@@ -195,8 +201,13 @@ export function createApp(ctx) {
       const secrets = store.getSecrets(user.id);
       secrets.github = store.encrypt(token);
       secrets.githubScope = scope;
+      // A new token: whatever GitHub said about the old one is over (lib/github-auth.mjs).
+      delete secrets.githubRefused;
       store.saveSecrets(user.id, secrets);
-      return startSession(res, user.id);
+      // Signing in again from inside the app replaces this browser's session.
+      const before = signedIn(req);
+      if (before?.user.id === user.id) store.deleteSession(before.sid);
+      return startSession(res, user.id, NEXT.test(next) ? `/${next}` : '/');
     }
     if (url.pathname === '/auth/dev' && req.method === 'POST') {
       if (!config.devLogin) throw new HttpError(404, 'Not found');
@@ -321,7 +332,8 @@ export function createApp(ctx) {
         user: { login: user.login, name: user.name, avatar: user.avatar, createdAt: user.createdAt || null, via: user.githubId ? 'github' : 'local' },
         prefs: publicPrefs(prefsOf(user)),
         assistant: { name: config.assistant },
-        github: { signedIn: !!secrets.github, token: !!githubToken(store, uid), oauth: github.oauthEnabled, scope: secrets.github ? secrets.githubScope || '' : null },
+        // problem: GitHub turned down every token Liftoff has ('signin' or 'token', lib/github-auth.mjs).
+        github: { signedIn: !!secrets.github, token: !!githubToken(store, uid), oauth: github.oauthEnabled, scope: secrets.github ? secrets.githubScope || '' : null, problem: githubProblem(store, uid) },
         claude: ready,
         tiers: meTiers(uid),
         limits: { uploadMb: Math.round(config.maxUploadBytes / 1048576), runBudgetTokens: tokens(config.runBudgetUsd), topUpTokens: tokens(10), maxRuns: config.maxRunsPerUser },
@@ -472,14 +484,15 @@ export function createApp(ctx) {
     }
 
     if (parts[0] === 'github' && parts[1] === 'repos' && M === 'GET') {
-      const token = githubToken(store, uid);
-      if (!token) return ok([]);
+      if (!githubToken(store, uid)) return ok([]);
       limit(`repos:${uid}`, 20, 60000);
-      try {
-        return ok(await github.listRepos(token));
-      } finally {
-        ctx.keylog?.github(uid, { detail: 'Listed your repositories', by: 'you' });
-      }
+      return ok(await withGitHub(ctx, uid, async (token) => {
+        try {
+          return await github.listRepos(token);
+        } finally {
+          ctx.keylog?.github(uid, { detail: 'Listed your repositories', by: 'you' });
+        }
+      }));
     }
 
     if (parts[0] === 'import') {
@@ -754,6 +767,7 @@ export function createApp(ctx) {
   return async function handle(req, res) {
     const origin = originOf();
     const url = new URL(req.url, origin);
+    let me = null;
     try {
       // Stripe's webhook for the Launch Pass and Pro: signed by Stripe, not sent from our pages.
       if (url.pathname === '/billing/stripe-webhook' && req.method === 'POST') {
@@ -814,7 +828,7 @@ export function createApp(ctx) {
       }
 
       if (url.pathname.startsWith('/api/')) {
-        const me = signedIn(req);
+        me = signedIn(req);
         if (!me) throw new HttpError(401, 'Sign in first');
         const zip = url.pathname === '/api/import/zip';
         if (req.method !== 'GET' && !zip && req.headers['content-length'] !== '0' && !String(req.headers['content-type'] || '').startsWith('application/json')) {
@@ -823,7 +837,14 @@ export function createApp(ctx) {
         return await api(req, res, url, me.user, me.sid);
       }
       throw new HttpError(404, 'Not found');
-    } catch (err) {
+    } catch (caught) {
+      let err = caught;
+      // GitHub turned a token down ("Bad credentials"): set it aside and say
+      // what fixes it, instead of GitHub's words (lib/github-auth.mjs).
+      if (isRefusal(err) && me) {
+        noteRefusal(store, me.user.id, err);
+        err = refusalReply(ctx, me.user.id);
+      }
       let status = 500;
       let message = 'Something went wrong on the server.';
       if (err instanceof HttpError) [status, message] = [err.status, err.message];
@@ -833,7 +854,8 @@ export function createApp(ctx) {
       } else if (typeof err?.status === 'number' && err.status >= 400 && err.status < 500) [status, message] = [err.status, err.message];
       else if (err?.constructor === Error && url.pathname.startsWith('/api/apps/')) [status, message] = [400, err.message]; // a rule in lib/state.mjs (unknown step, task…)
       if (status >= 500) console.error(`[liftoff-cloud] ${req.method} ${url.pathname}:`, err?.stack || err);
-      return send(res, status, { error: message });
+      // action: a button the page can offer ('github-signin', 'github-token').
+      return send(res, status, { error: message, ...(err?.action ? { action: err.action } : {}) });
     }
   };
 }

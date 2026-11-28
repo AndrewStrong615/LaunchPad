@@ -21,6 +21,7 @@
 //   { at, session, until, outcome: null | 'met' | 'refunded' | 'lapsed' | 'void',
 //     metAt, refund: { at, id, amount }, unmerged: { number, url }, waiting }
 import { githubToken } from './importer.mjs';
+import { noteRefusal } from './github-auth.mjs';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -182,6 +183,7 @@ export class DoneForYou {
       try {
         pr = await this.ctx.github.api(token, `/repos/${enc(repo.owner)}/${enc(repo.repo)}/pulls/${enc(pull.number)}`);
       } catch (e) {
+        noteRefusal(store, uid, e);
         return this.wait(uid, slug, `Couldn’t read pull request #${pull.number} on GitHub: ${e?.message || e}`);
       }
       if (!pr?.merged_at) return this.lapse(uid, slug, pull, pr?.state === 'closed' ? 'closed' : 'open');

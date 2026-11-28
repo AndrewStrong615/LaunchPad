@@ -11,6 +11,7 @@ import { DEFAULT_MODEL, EFFORT, MODELS, kickoff, modelFor, tierOf } from './agen
 import { DEFAULT_TOKENS_PER_USD, fromTokens, toTokens, tokenWord } from './brand.mjs';
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
+import { githubProblem, refusalReply } from './github-auth.mjs';
 import { zipDirectory } from './archive.mjs';
 import { approvalText, describeTool, NEEDS_APPROVAL, runTool } from './tools.mjs';
 import { listCustomServices } from './custom.mjs';
@@ -166,6 +167,8 @@ export class RunManager {
     if (mine.length >= config.maxRunsPerUser) throw new HttpError(429, `You can have ${config.maxRunsPerUser} runs going at once.`);
 
     const token = githubToken(store, uid);
+    // GitHub turned down every token: a run couldn't push its branch, so ask for a new sign-in first.
+    if (state.source?.type === 'github' && !token && githubProblem(store, uid)) throw refusalReply(this.ctx, uid);
     const mode = state.source?.type === 'github' && token ? 'github' : 'upload';
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const run = {
