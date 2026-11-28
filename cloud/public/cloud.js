@@ -1198,6 +1198,21 @@
     return recCard('Launch results', null, body, 'Public at /results');
   }
 
+  // ---------- Pro's weekly check-ups (lib/checkups.mjs): what they cost Liftoff ----------
+
+  function checkupsCard(cu) {
+    if (!cu) return null;
+    const note = h('p', { class: 'small' }, cu.on
+      ? `Pro apps from GitHub get a weekly check-up by ${ai()} when their code changed or a check broke. Liftoff pays for it out of Pro, up to ${usd(cu.capUsd)} each (LIFTOFF_CHECKUP_USD). Weeks with nothing to look at are skipped and cost nothing. Last 30 days:`
+      : 'Weekly check-ups are off (LIFTOFF_CHECKUPS=0).');
+    if (!cu.on) return recCard('Weekly check-ups', null, note);
+    return recCard('Weekly check-ups', null, [note, h('section', { class: 'stats', 'aria-label': 'Weekly check-ups' },
+      statTile('Apps on', String(cu.apps), 'Pro apps with check-ups on'),
+      statTile('Ran', String(cu.ran), `${Board.plural(cu.prs, 'pull request')} opened · ${cu.skipped} skipped`),
+      statTile('Cost', usd(cu.cost), cu.capped ? `${cu.capped} stopped at the limit` : 'None stopped at the limit'),
+      statTile('Per app', cu.perApp == null ? '–' : usd(cu.perApp), 'Out of each Pro month'))], 'Part of Pro');
+  }
+
   function recordsView() {
     const r = C.records;
     const head = h('div', { class: 'page-head' },
@@ -1209,7 +1224,7 @@
     if (!C.me.admin) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Run records are only for the admins of this server.'))];
     if (C.recordsError && !r) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.recordsError))];
     if (!r) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Loading the records…'))];
-    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.'))];
+    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups)];
 
     const stats = h('section', { class: 'stats', 'aria-label': 'Totals' },
       statTile('Runs', String(r.total), `${Board.plural(r.apps, 'app')} since ${new Date(r.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}`),
@@ -1262,7 +1277,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, resultsCard(r.results), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), playbookCard(r.playbook), byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // ---------- one app ----------
@@ -1602,6 +1617,35 @@
         h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: prToggle(false) }, 'Stop checking pull requests')));
     };
 
+    // Pro's weekly check-up (lib/checkups.mjs): the assistant looks the app over and fixes what broke.
+    const cu = app.cloud?.checkups;
+    const cuToggle = (on) => (e) => busy(e.currentTarget, async () => {
+      await post(`/api/apps/${app.slug}/watch/checkups`, { on });
+      toast(on ? 'Weekly check-ups are on' : 'Weekly check-ups are off');
+      await refresh(true);
+    });
+    const checkupBlock = () => {
+      if (!cu?.offer) return null;
+      const head = h('div', { class: 'k' }, 'Weekly check-up');
+      const what = `Once a week, when the code changed or a check broke, ${ai()} looks the app over, fixes what broke and opens a draft pull request for you to review. It’s part of Pro and uses none of this app’s tokens.`;
+      if (!cu.on) {
+        return h('div', { class: 'watch-checkup' }, head,
+          h('p', { class: 'small' }, what, cu.offer === 'free' ? ' Liftoff pays for it, so on free accounts it’s off until you turn it on.' : ''),
+          h('div', { class: 'row' }, h('button', { class: 'btn', onclick: cuToggle(true) }, icon('wrench'), 'Turn on weekly check-ups')));
+      }
+      const going = cu.current && OPEN.has(cu.current.status) ? cu.current : null;
+      const lines = cu.history.slice(0, 3).map((x, i) => h('li', { key: `cu${i}`, class: x.skipped ? 'wait' : '' },
+        icon(x.pr ? 'pr' : x.skipped ? 'clock' : 'checkCircle'),
+        h('span', {}, `${shortDay(x.at)}: ${x.note}`, x.pr ? [' · ', h('a', { href: x.pr.url, target: '_blank', rel: 'noopener' }, `pull request #${x.pr.number}`)] : null)));
+      return h('div', { class: 'watch-checkup' }, head,
+        h('p', { class: 'small' }, what),
+        going ? h('p', { class: 'small' }, `${ai()}’s check-up is going now.`) : h('p', { class: 'small watch-what' }, cu.nextAt ? `Next check-up ${Date.parse(cu.nextAt) - Date.now() > 86400000 ? `on ${shortDay(cu.nextAt)}` : soon(cu.nextAt)}.` : 'The first check-up is scheduled within a few minutes.'),
+        lines.length ? h('ul', { class: 'watch-lines' }, lines) : null,
+        h('div', { class: 'row' },
+          going ? h('button', { class: 'btn', onclick: () => openRun(app.slug, going.runId) }, icon('play'), 'Open the check-up') : null,
+          h('button', { class: 'btn quiet', onclick: cuToggle(false) }, 'Turn off weekly check-ups')));
+    };
+
     if (!w.watching) {
       const body = [h('p', { class: 'small watch-what' }, what)];
       if (w.why === 'no-live-url') body.push(h('p', { class: 'small watch-note' }, 'Add the live address under Deployments and watching starts on its own.'));
@@ -1609,7 +1653,7 @@
         const ended = w.pro?.via === 'ended';
         body.push(h('p', { class: 'small watch-note' }, ended
           ? `The 30 days of watching that came with this app’s Launch Pass ended on ${shortDay(w.pro.until)}. Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
-          : `Watching is part of Pro: ${price} for this app, and you can cancel any time. A Launch Pass includes the first 30 days.`),
+          : `Watching is part of Pro: ${price} for this app${app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off' ? `, with a weekly check-up by ${ai()}` : ''}, and you can cancel any time. A Launch Pass includes the first 30 days.`),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
         agree('Starting Pro, you agree to'));
       }
@@ -1668,6 +1712,7 @@
           h('ul', {}, recent.map((i) => h('li', { key: i.id }, h('span', { class: 'grow' }, i.title), h('span', { class: 'small' }, `${shortDay(i.openedAt)}, ${span(i.openedAt, i.closedAt)}`))))) : null,
         h('p', { class: 'small watch-alerts' }, C.me?.alerts?.channel ? `Alerts go to ${C.me.alerts.channel.label}.` : 'Get alerts in Slack or Discord: ', C.me?.alerts?.channel ? null : h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'add a webhook in Account settings')),
         prBlock(),
+        checkupBlock(),
         h('div', { class: 'row' },
           h('button', { class: 'btn', onclick: checkNow }, icon('refresh'), 'Check now'),
           h('button', { class: 'btn quiet', onclick: pause(true) }, 'Pause watching')),

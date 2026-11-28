@@ -249,6 +249,8 @@ export class Billing {
     let held = 0;
     for (const r of this.ctx.store.listRuns(uid, slug)) {
       const live = this.ctx.runs?.live?.get(r.id) || r;
+      // Pro's weekly check-ups are paid by Pro (lib/checkups.mjs), not the pass.
+      if (live.checkup) continue;
       const cost = live.cost ?? 0;
       spent += cost;
       if (OPEN_RUN.has(live.status)) held += Math.max(0, (live.budgetUsd ?? 0) - cost);
@@ -479,7 +481,7 @@ export class Billing {
       'line_items[0][price_data][unit_amount]': cents(this.cfg.proUsd),
       'line_items[0][price_data][recurring][interval]': 'month',
       'line_items[0][price_data][product_data][name]': 'Liftoff Pro',
-      'line_items[0][price_data][product_data][description]': `Liftoff watches ${String(state.name).slice(0, 80)}: its live site every few minutes, every launch check again each day, and alerts when something breaks.`,
+      'line_items[0][price_data][product_data][description]': `Liftoff watches ${String(state.name).slice(0, 80)}: its live site every few minutes, every launch check again each day, and alerts when something breaks.${this.ctx.config.checkups?.on && state.source?.type === 'github' ? ` Each week the code changed or a check broke, ${this.ctx.config.assistant} looks it over and opens a pull request with fixes.` : ''}`,
       'custom_text[submit][message]': this.termsLine(true),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
