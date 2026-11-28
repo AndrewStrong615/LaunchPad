@@ -23,6 +23,7 @@ import { createApp } from './lib/app.mjs';
 import { provision } from './lib/provision.mjs';
 import { modelFor } from './lib/agent.mjs';
 import { toTokens, tokenWord } from './lib/brand.mjs';
+import { legalMissing } from './lib/legal.mjs';
 
 // Everything the routes need. Tests pass fakes for `anthropic`, `fetch`
 // (GitHub, and Liftoff's own Stripe account), `safeFetch` (the services
@@ -70,6 +71,9 @@ export async function startCloud(config = loadConfig(), deps = {}) {
     server.once('error', reject);
     server.listen(config.port, config.host, resolve);
   });
+  // Liftoff's own legal pages show placeholders until these are set.
+  const missing = legalMissing(config);
+  if (config.billing.secretKey && missing.length) console.warn(`[liftoff-cloud] Payments are on, but /privacy, /terms and /refunds still show placeholders. Set ${missing.map((m) => m.env).join(', ')}.`);
   const resumed = ctx.runs.resumeAll();
   if (deps.watch?.autostart !== false) ctx.watch.start();
   const stop = async () => {

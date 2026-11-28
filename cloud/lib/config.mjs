@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { assistantName, tokensPerUsd } from './brand.mjs';
+import { legalConfig } from './legal.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -104,6 +105,8 @@ export function loadConfig(env = process.env) {
       digestDay: dayOfWeek(env.LIFTOFF_DIGEST_DAY, 1),
       digestHour: hourOfDay(env.LIFTOFF_DIGEST_HOUR, 15),
     },
+    // Who runs Liftoff, for its own privacy, terms and refund pages (lib/legal.mjs).
+    legal: legalConfig(env),
     // The Launch Pass and Pro, paid through Liftoff's own Stripe account. Off until the key is set.
     billing: {
       secretKey: env.LIFTOFF_STRIPE_SECRET_KEY || null,

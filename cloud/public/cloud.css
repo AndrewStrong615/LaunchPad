@@ -994,6 +994,34 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 /* A watched site that's down: the sidebar's live dot turns red too. */
 .nav .end:has(.watch-down) .status-dot.live { background: var(--bad-dot); box-shadow: none; }
 
+/* Liftoff's own legal pages: next to every button that pays, at the foot of
+   the sidebar and of Account settings, and the admins' card. */
+.agree { margin: 8px 0 0; color: var(--muted); }
+.agree a, .side-legal a, .settings-legal a, .legal-open a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.agree a:hover, .side-legal a:hover, .settings-legal a:hover, .legal-open a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.watch-plan + .agree { margin-top: 2px; }
+.pass-gone { margin: 12px 18px 0; }
+.pass-gone .i { flex: none; }
+.side-foot { display: flex; flex-direction: column; gap: 6px; }
+.side-legal { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 0 10px; font-size: 11.5px; color: var(--faint); }
+.side-legal a { text-decoration: none; }
+.settings-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 4px; color: var(--muted); }
+.legal-missing { list-style: none; margin: 10px 0 0; padding: 0; }
+.legal-missing li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line-2); }
+.legal-missing li:first-child { border-top: 0; }
+.legal-missing .mono { font-size: 12.5px; }
+.legal-card .note-box { margin-top: 10px; }
+.legal-open { gap: 16px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+@media (max-width: 820px) {
+  .side-foot { flex-direction: row; }
+  .side-legal { display: none; }
+}
+.signin-agree { margin: 14px 2px 0; text-wrap: pretty; }
+.signin-agree a, .signin-legal a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.signin-agree a:hover, .signin-legal a:hover { color: var(--ink); text-decoration-color: currentColor; }
+.signin-legal { display: inline-flex; gap: 14px; }
+.signin-legal a { text-decoration: none; }
+
 /* The key-use log on the Accounts page (lib/keylog.mjs). */
 .keylog .line { align-items: flex-start; }
 .keylog .key-name { margin-left: 8px; font-size: 12px; color: var(--ink-2); }
