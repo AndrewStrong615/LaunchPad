@@ -434,6 +434,39 @@ test('detects monorepos, Capacitor, existing auth and payments, and the package 
   assert.deepEqual(c.platforms, ['ios', 'web']);
 });
 
+test('detects Node apps that run their own web server, and leaves static sites and libraries alone', () => {
+  // Plain node:http with its home page as a static file: a server, not a static site.
+  const plain = makeApp('node-plain', {
+    'package.json': { name: 'test-shop', type: 'module', scripts: { start: 'node server.js' }, dependencies: { stripe: '23' } },
+    'server.js': "import http from 'node:http';\nhttp\n  .createServer((req, res) => res.end('hi'))\n  .listen(3000);",
+    'public/index.html': '<h1>Shop</h1>',
+  });
+  const p = detectProject(plain);
+  assert.equal(p.framework, 'Node.js');
+  assert.deepEqual(p.platforms, ['web']);
+  assert.deepEqual(p.payments, ['stripe']);
+
+  const api = makeApp('node-express', { 'package.json': { name: 'api', main: 'index.js', dependencies: { express: '5', stripe: '23' } }, 'index.js': '' });
+  assert.equal(detectProject(api).framework, 'Express');
+  assert.deepEqual(detectProject(api).platforms, ['web']);
+  const nest = makeApp('node-nest', { 'package.json': { name: 'nest', scripts: { start: 'nest start' }, dependencies: { '@nestjs/core': '11', express: '5' } } });
+  assert.equal(detectProject(nest).framework, 'NestJS');
+
+  // A front-end framework still wins (Next.js with a custom Express server stays Next.js).
+  const next = makeApp('node-next', { 'package.json': { name: 'n', scripts: { start: 'node server.js' }, dependencies: { next: '15', express: '5' } } });
+  assert.equal(detectProject(next).framework, 'Next.js');
+
+  // A static site with a start script that doesn't run a server, and a library
+  // that depends on Express with nothing to start it.
+  const site = makeApp('node-static', { 'package.json': { name: 's', scripts: { start: 'node build.js' } }, 'build.js': "console.log('built')", 'index.html': '<h1>Hi</h1>' });
+  assert.equal(detectProject(site).framework, 'Static site');
+  const lib = makeApp('node-lib', { 'package.json': { name: 'express-thing', dependencies: { express: '5' } } });
+  assert.equal(detectProject(lib).framework, 'Unknown');
+  // An entry outside the app is never read.
+  const out = makeApp('node-outside', { 'package.json': { name: 'o', scripts: { start: 'node ../node-plain/server.js' } } });
+  assert.equal(detectProject(out).framework, 'Unknown');
+});
+
 // ---------- 17. fixture apps ----------
 
 for (const [name, expect] of Object.entries({
