@@ -188,7 +188,12 @@
   function loadRepos() {
     if (!canListRepos() || C.repos || C.reposLoading || C.reposFailed) return;
     C.reposLoading = true;
-    api('/api/github/repos').then((r) => { C.repos = r || []; repaint(); }).catch(() => { C.reposFailed = true; repaint(); }).finally(() => { C.reposLoading = false; });
+    api('/api/github/repos').then((r) => { C.repos = r || []; repaint(); }).catch((e) => {
+      C.reposFailed = true;
+      // GitHub turned the token down: fetch the account again so the sign-in notice shows now.
+      if (e.action) refresh(true).catch(() => {});
+      repaint();
+    }).finally(() => { C.reposLoading = false; });
   }
 
   function addForms() {
@@ -201,7 +206,9 @@
             h('option', { value: '' }, 'Pick one of your repositories…'),
             C.repos.map((r) => h('option', { value: r.url }, `${r.fullName}${r.private ? ' (private)' : ''}`))))
         : h('div', { class: 'small' }, 'No repositories found on your GitHub account.'))
-      : null;
+      // The list didn't load: say so, rather than the picker just not being there.
+      : signedIn && C.reposFailed ? h('div', { class: 'small' }, 'Couldn’t list your repositories from GitHub just now. Paste the repository’s link below instead.')
+        : null;
 
     const ghForm = h('form', { onsubmit: (e) => {
       e.preventDefault();
@@ -219,7 +226,9 @@
     h('label', { class: 'field' }, h('span', {}, 'Repository link'), repoField()),
     h('label', { class: 'field' }, h('span', {}, 'Branch ', h('span', { class: 'hint' }, '(optional, default branch if empty)')), h('input', { class: 'in', name: 'ref', type: 'text', placeholder: 'main', 'aria-label': 'Branch (optional)' })),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, icon('github'), 'Import'),
-      C.me && !signedIn ? h('span', { class: 'small' }, 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
+      C.me && !signedIn ? h('span', { class: 'small' }, C.me.github.problem
+        ? 'Public repos still import. Sign in to GitHub again (at the top of the page) to pick from your repositories and import private ones.'
+        : 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
 
     const upload = (f) => {
       if (!f) return;
