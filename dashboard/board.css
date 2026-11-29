@@ -536,10 +536,10 @@ details[open]::details-content { block-size: auto; }
 .check .wait-note { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .cat summary .cat-bad { color: var(--bad); display: inline-flex; }
 .cat summary .cat-bad .i { width: 14px; height: 14px; }
-.proof-key { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 18px; border-bottom: 1px solid var(--line-2); }
-.proof-key > span { display: inline-flex; align-items: center; gap: 6px; }
-.proof-key .i { width: 14px; height: 14px; color: var(--muted); }
-.proof-key .box { width: 12px; height: 12px; border: 1.5px solid var(--faint); border-radius: 4px; }
+/* One line under a checks card's head: what the list is and whether it counts. */
+.list-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--line-2); line-height: 1.45; }
+.list-note .i { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--muted); }
+.list-note .box { flex: none; width: 12px; height: 12px; margin-top: 3px; border: 1.5px solid var(--faint); border-radius: 4px; }
 .verify-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 18px; background: var(--surface-2); border-bottom: 1px solid var(--line-2); }
 .verify-sum .vs-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 13px; color: var(--muted); flex: 1 1 100%; min-width: 0; }
 .verify-sum .vs-when { color: var(--ink-2); font-weight: 550; }

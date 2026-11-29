@@ -33,10 +33,34 @@ export function isProvable(ctx, uid, state, item) {
 }
 
 // The same question for every check of one app, working out the services once.
+// The code scan proves checks too (lib/scan.mjs applyScan): secrets in shipped
+// code, the App Store pre-scan and what the payment webhook does.
 export function provableFor(ctx, uid, state) {
   const uses = usesFor(ctx.store, uid, state);
   const stripe = stripeConnected(ctx.store, uid);
-  return (item) => item === 'sec-keys' || canProve(state, item, { uses, stripeConnected: stripe });
+  const scanned = new Set((state.lastScan?.findings || []).map((f) => f.id));
+  return (item) => item === 'sec-keys' || scanned.has(item) || canProve(state, item, { uses, stripeConnected: stripe });
+}
+
+// A check counts toward readiness when Liftoff ticked it: Verify or the code
+// scan proved it, or the scan found it in the code.
+export const provenTick = (c) => !!c.done && (c.by === 'verified' || c.by === 'auto');
+
+// Marks each check of a summary (lib/state.mjs summarize) with whether Liftoff
+// proves it, and counts readiness from those alone. The owner's own checks,
+// the ones Liftoff can't check, are their word: counted apart (own*), never in
+// checksDone or the readiness percent.
+export function withProof(ctx, uid, state, summary) {
+  const proves = provableFor(ctx, uid, state);
+  summary.checklist = summary.checklist.map((c) => ({ ...c, proves: proves(c.id) }));
+  const liftoff = summary.checklist.filter((c) => c.proves);
+  const own = summary.checklist.filter((c) => !c.proves);
+  return Object.assign(summary, {
+    checksDone: liftoff.filter(provenTick).length,
+    checksTotal: liftoff.length,
+    ownDone: own.filter((c) => c.done).length,
+    ownTotal: own.length,
+  });
 }
 
 // Takes back ticks by hand on checks Liftoff proves (lib/verify.mjs
@@ -45,7 +69,7 @@ export function takeBackHandTicks(ctx, uid, s) {
   const back = dropHandTicks(s, provableFor(ctx, uid, s));
   if (back.length) {
     const n = back.length;
-    s.log.push({ at: new Date().toISOString(), msg: `${n} tick${n === 1 ? '' : 's'} by hand taken back: Liftoff proves ${n === 1 ? 'that check' : 'those checks'} itself, with Verify` });
+    s.log.push({ at: new Date().toISOString(), msg: `${n} hand tick${n === 1 ? '' : 's'} removed: Liftoff proves ${n === 1 ? 'that check' : 'those'}` });
   }
   return back;
 }

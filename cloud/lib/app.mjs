@@ -9,6 +9,7 @@ import { featuresOf } from '../../lib/profile.mjs';
 import { nextAction } from '../../lib/advice.mjs';
 import { costReport } from '../../lib/costs.mjs';
 import { ACCOUNTS, CHECKLIST, stepsFor } from '../../lib/catalog.mjs';
+import { VERIFIABLE } from '../../lib/verify.mjs';
 import { ASSETS } from '../../lib/server.mjs';
 import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
@@ -17,7 +18,7 @@ import { cleanCustomService, listCustomServices, removeCustomService, saveCustom
 import { checkKey } from './key-check.mjs';
 import { githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
 import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from './github-auth.mjs';
-import { provableFor, pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp } from './tools.mjs';
+import { provableFor, pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp, withProof } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
 import { ENGINES, MODELS, STRONGEST_TIER, TIERS, engineSpec, modelFor, tierOf } from './agent.mjs';
 import { toTokens } from './brand.mjs';
@@ -109,16 +110,18 @@ export function createApp(ctx) {
   // Everything the Flight Board shows for one app, plus what the cloud adds.
   function view(uid, state, accounts = accountsOf(uid)) {
     const s = summarize(state, { accounts, custom: listCustomServices(store, uid) });
-    // Which checks Liftoff proves itself: the page shows those without a box to tick.
-    const proves = provableFor(ctx, uid, state);
-    s.checklist = s.checklist.map((c) => ({ ...c, proves: proves(c.id) }));
+    // The next action reads every check, before readiness narrows to the proven ones.
+    const next = nextAction(s, s.pulse, { web: true, assistant: config.assistant });
+    // Which checks Liftoff proves itself: the page shows those without a box
+    // to tick, and only those count toward readiness.
+    withProof(ctx, uid, state, s);
     const all = runs.list(uid, state.slug);
     const latest = all[0] || null;
     const src = state.source || {};
     return {
       ...s,
       root: src.type === 'github' ? `github.com/${src.fullName}@${src.ref}` : src.filename || 'uploaded code',
-      nextAction: nextAction(s, s.pulse, { web: true, assistant: config.assistant }),
+      nextAction: next,
       costs: costReport(s),
       cloud: {
         source: { type: src.type, fullName: src.fullName, url: src.url, ref: src.ref, private: src.private, filename: src.filename, importedAt: src.importedAt, commit: src.commit },
@@ -370,7 +373,7 @@ export function createApp(ctx) {
       const accounts = accountsOf(uid);
       const state = slug ? store.loadApp(uid, slug) : null;
       const apps = store.listApps(uid).map((s) => store.loadApp(uid, s)).filter(Boolean)
-        .map((s) => summarize(s, { accounts })).map(({ name, slug: sl, checksDone, checksTotal }) => ({ name, slug: sl, checksDone, checksTotal }));
+        .map((s) => withProof(ctx, uid, s, summarize(s, { accounts }))).map(({ name, slug: sl, checksDone, checksTotal }) => ({ name, slug: sl, checksDone, checksTotal }));
       const gh = githubProblem(store, uid);
       return ok(await ctx.help.ask(uid, body, {
         app: state ? view(uid, state, accounts) : null,
@@ -641,7 +644,10 @@ export function createApp(ctx) {
         const done = body.done !== false;
         // What Liftoff proves itself only Verify ticks (lib/verify.mjs canProve).
         const item = CHECKLIST.find((c) => c.id === rest[1]);
-        if (done && item && provableFor(ctx, uid, state)(item.id)) throw new HttpError(400, `Liftoff checks “${item.title}” itself, so it can’t be ticked by hand. Press Verify to check it.`);
+        if (done && item && provableFor(ctx, uid, state)(item.id)) {
+          const inCode = (state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id);
+          throw new HttpError(400, inCode ? 'Liftoff checks this in your code. Fix it, then Rescan.' : 'Liftoff checks this itself. Press Verify.');
+        }
         return save((s) => setCheck(s, rest[1], done, 'you'));
       }
       if (rest[0] === 'profile' && rest.length === 1 && M === 'POST') {

@@ -1567,7 +1567,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'Found in your code'), h('span', { class: 'count' }, scan.failing.length), h('span', { class: 'end sub' }, `Scanned ${ago(scan.at)}`)),
       h('div', { class: 'card-body' }, h('ul', { class: 'list-tight findings' }, scan.failing.map((f) => {
         const item = app.checklist.find((c) => c.id === f.id);
-        return h('li', {}, h('b', {}, problemTitle(item, f.id)), h('div', { class: 'small' }, f.detail));
+        return h('li', { title: f.detail }, h('b', {}, problemTitle(item, f.id)), h('div', { class: 'small' }, Board.brief(f.detail, 90)));
       }))));
   }
 

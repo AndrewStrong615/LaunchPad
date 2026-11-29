@@ -133,7 +133,7 @@ test('sign-in, origin checks and the plain API', async (t) => {
   // Checks Liftoff proves itself (Stripe's products here) only Verify ticks.
   r = await me.post('/api/apps/invoicely/checklist/pay-products', { done: true });
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /Liftoff checks “Products and prices created in test mode” itself, so it can’t be ticked by hand/);
+  assert.match(r.body.error, /^Liftoff checks this itself\. Press Verify\.$/);
   r = await me.post('/api/apps/invoicely/checklist/pay-entitlement', { done: true });
   assert.equal(r.body.checklist.find((c) => c.id === 'pay-entitlement').by, 'you');
   assert.equal(r.body.checklist.find((c) => c.id === 'pay-entitlement').proves, false);
