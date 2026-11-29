@@ -98,6 +98,24 @@ export function lightProof(c) {
   return { ...c, verify: { ...verify, proofs: proof.length } };
 }
 
+// Who is asking: sign-in limits, new accounts per network, badge clicks.
+// Render runs behind Cloudflare, which puts the caller's address in
+// CF-Connecting-IP (and True-Client-IP) and replaces any a caller sends.
+// X-Forwarded-For only gets proxies appended, and the socket's own address
+// is the proxy's, the same for everyone: those are the fallback with no
+// Cloudflare in front (running locally).
+const CLIENT_HEADERS = ['cf-connecting-ip', 'true-client-ip'];
+export const clientOf = (req) => {
+  for (const h of CLIENT_HEADERS) {
+    const v = String(req.headers[h] || '').trim();
+    if (v) return v;
+  }
+  return String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress || 'ip';
+};
+// Whether clientOf tells callers apart: Cloudflare named the caller, or
+// there's no proxy (off production). Otherwise everyone may look alike.
+export const knownClient = (req, production) => !production || CLIENT_HEADERS.some((h) => String(req.headers[h] || '').trim());
+
 // A small fixed-window limiter, per process.
 function limiter() {
   const hits = new Map();
@@ -241,7 +259,7 @@ export function createApp(ctx) {
   // ---------- sign-in ----------
 
   async function auth(req, res, url) {
-    const ip = req.socket.remoteAddress || 'ip';
+    const ip = clientOf(req);
     if (url.pathname === '/auth/github' && req.method === 'GET') {
       if (!github.oauthEnabled) throw new HttpError(404, 'GitHub sign-in is not set up on this server.');
       limit(`auth:${ip}`, 30, 60000);
@@ -263,6 +281,10 @@ export function createApp(ctx) {
       const { token, scope } = await github.exchangeCode(url.searchParams.get('code') || '');
       const gh = await github.getUser(token);
       let user = store.findUserByGithubId(gh.id);
+      // New accounts from one network each day are capped, so nobody farms
+      // free accounts from one machine (lib/guard.mjs). Signing in again is
+      // never capped, and nobody is when callers can't be told apart.
+      if (!user && knownClient(req, config.production) && !ctx.guard.signup(ip)) return redirect(res, '/login?error=signups');
       const profile = { login: gh.login, name: gh.name || gh.login, avatar: gh.avatar_url || null, githubId: gh.id };
       user = user ? store.saveUser({ ...user, ...profile }) : store.createUser(profile);
       const secrets = store.getSecrets(user.id);
@@ -393,7 +415,8 @@ export function createApp(ctx) {
     const ok = (body) => send(res, 200, body);
 
     if (parts[0] === 'me' && parts.length === 1 && M === 'GET') {
-      const ready = runs.readiness();
+      // Whether this person can start runs: the server, then Liftoff's AI limits (lib/guard.mjs).
+      const ready = ctx.guard.readyFor(uid, runs.readiness());
       const secrets = store.getSecrets(uid);
       return ok({
         user: { login: user.login, name: user.name, avatar: user.avatar, createdAt: user.createdAt || null, via: user.githubId ? 'github' : 'local' },
@@ -517,7 +540,7 @@ export function createApp(ctx) {
     if (parts[0] === 'records' && M === 'GET' && ctx.records.isAdmin(user)) {
       limit(`records:${uid}`, 60, 60000);
       // The numbers, and every note Pilot left for later launches (lib/playbook.mjs).
-      if (parts.length === 1) return ok({ ...ctx.records.summary(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review(), done: ctx.done.review(), help: ctx.help.review() });
+      if (parts.length === 1) return ok({ ...ctx.records.summary(), guard: ctx.guard.review(), playbook: ctx.playbook.review(), results: ctx.outcomes.review(), checkups: ctx.checkups.review(), done: ctx.done.review(), help: ctx.help.review() });
       if (parts[1] === 'export' && parts.length === 2) {
         const body = ctx.records.all().map((r) => `${JSON.stringify(r)}\n`).join('');
         res.writeHead(200, {
@@ -527,6 +550,30 @@ export function createApp(ctx) {
           'x-content-type-options': 'nosniff',
         });
         return res.end(body);
+      }
+    }
+
+    // Liftoff's AI spend today (lib/guard.mjs): an admin pauses it, changes
+    // the daily limits, stops every run, or pauses it for one person.
+    if (parts[0] === 'records' && parts[1] === 'guard' && M === 'POST' && ctx.records.isAdmin(user)) {
+      limit(`records:${uid}`, 60, 60000);
+      const body = await readJson(req);
+      if (parts.length === 2) {
+        if ('paused' in body) {
+          if (typeof body.paused !== 'boolean') throw new HttpError(400, 'paused is true or false.');
+          ctx.guard.setPaused(body.paused, user.login);
+        }
+        if ('dailyUsd' in body || 'personUsd' in body) ctx.guard.setLimits({ dailyUsd: body.dailyUsd, personUsd: body.personUsd });
+        return ok({ guard: ctx.guard.review() });
+      }
+      if (parts[2] === 'stop' && parts.length === 3) {
+        const stopped = await ctx.guard.stopAll();
+        return ok({ stopped, guard: ctx.guard.review() });
+      }
+      if (parts[2] === 'people' && parts.length === 4 && /^u_[a-z0-9]{6,32}$/.test(parts[3])) {
+        if (typeof body.paused !== 'boolean') throw new HttpError(400, 'paused is true or false.');
+        ctx.guard.setBlocked(parts[3], body.paused, user.login);
+        return ok({ guard: ctx.guard.review() });
       }
     }
 
@@ -853,9 +900,6 @@ export function createApp(ctx) {
 
   // ---------- shared reports and badges ----------
 
-  // Who is asking, for counting badge clicks. Render's proxy adds the
-  // caller's address last; anything before it came from the caller.
-  const clientOf = (req) => String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress || 'ip';
   const PUBLIC_CACHE = { 'cache-control': 'public, max-age=300', 'x-robots-tag': 'noindex' };
 
   function shared(req, res, url) {

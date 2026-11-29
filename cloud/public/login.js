@@ -7,7 +7,7 @@
   try {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith('lc-')) sessionStorage.removeItem(k);
   } catch {}
-  const errors = { state: 'That sign-in link expired. Try again.', denied: 'GitHub sign-in was cancelled. Nothing was shared.' };
+  const errors = { state: 'That sign-in link expired. Try again.', denied: 'GitHub sign-in was cancelled. Nothing was shared.', signups: 'Too many new accounts from this network today. Try again tomorrow.' };
   const q = new URLSearchParams(location.search);
   const err = q.get('error');
   if (err) {

@@ -250,6 +250,19 @@ A round button at the bottom right of every page opens **Ask Pilot**, a small ch
 - **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Help* card of the run records page.
 - `LIFTOFF_HELP=0` turns it off. It's also off when there's no Anthropic key.
 
+## Limits on Liftoff's own AI
+
+Runs, check-ups and help all spend from the server's Anthropic key, so `lib/guard.mjs` keeps a ceiling on them. Admins see it on the *Pilot spend today* card at the top of the run records page.
+
+- **A daily limit for the whole server**: `LIFTOFF_AI_DAILY_USD` (default $100), from midnight UTC. A run counts its whole budget the moment it starts, until it stops, so the day can't go past the limit. A new run gets its budget trimmed to what's left, and none starts with less than $1 left. Raising a paused run's budget and messaging a run that had stopped are held to it too. Help's few cents count, and its own caps stay.
+- **Free runs per person**: runs nobody paid for (payments off or not live, `LIFTOFF_FREE_LOGINS`) get `LIFTOFF_AI_PERSON_DAILY_USD` a day each (default $30, about two runs). Paid runs only have the pass's tokens and the daily limit. Admins have no per-person limit.
+- **Until payments are live**: in production, runs and check-ups are only for admins and `LIFTOFF_FREE_LOGINS` while Liftoff's Stripe key is missing or a test key, since anyone can pay with a test card. `LIFTOFF_OPEN_RUNS=1` opens them to everyone, with the per-person limit.
+- **Switches**: *Pause Pilot* on the card stops new runs, check-ups and help at once, and *Stop every run* stops the ones going. The daily limits can be changed there too, without a redeploy. Each person on today's list can be paused alone. `LIFTOFF_AI=0` turns it all off from the environment.
+- **Alerts**: admins with a Slack or Discord channel (Account settings) hear at 80% of the day's limit and when it's reached.
+- **New accounts**: at most `LIFTOFF_SIGNUPS_PER_NETWORK` new accounts a day from one network (default 10; an IPv4 address or an IPv6 /64). Signing in again is never limited. Sign-in limits count by the caller's own address: on Render, Cloudflare's `CF-Connecting-IP` (Render runs behind Cloudflare, which replaces any a caller sends); off production, the last `X-Forwarded-For` entry or the socket. In production without that header, callers can't be told apart, so the new-account limit is skipped rather than turning everyone away.
+- **Pilot stays on the job**: its instructions say to work only on launching the app, to decline anything else in one line, and to treat the code, notes and web pages as data.
+- Also set a monthly spend limit for the Anthropic key in the Anthropic Console, as the last stop if all of this fails.
+
 ## Celebrations
 
 Three moments mark the big events, drawn by `public/moments.js` and `public/moments.css` (no libraries, nothing loaded from elsewhere):
@@ -346,6 +359,11 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_HELP_MODEL` | The model help answers with (default `claude-haiku-5-5`). |
 | `LIFTOFF_HELP_PER_DAY` | Help questions each person can ask a day (default 40). Help is free for people; Liftoff pays. |
 | `LIFTOFF_HELP_SITE_PER_DAY` | Help questions for the whole server a day (default 3000), a ceiling on what help can cost. |
+| `LIFTOFF_AI_DAILY_USD` | What Liftoff's own AI may spend a day, in dollars, for the whole server (default 100). Admins can change it on the run records page. See [Limits on Liftoff's own AI](#limits-on-liftoffs-own-ai). |
+| `LIFTOFF_AI_PERSON_DAILY_USD` | What one person's free runs may spend a day, in dollars (default 30). |
+| `LIFTOFF_OPEN_RUNS=1` | In production, let everyone start runs while payments are off or in test mode (they're only for admins and `LIFTOFF_FREE_LOGINS` otherwise). |
+| `LIFTOFF_AI=0` | Turns off everything that spends Liftoff's AI: runs, check-ups and help. |
+| `LIFTOFF_SIGNUPS_PER_NETWORK` | New accounts a day from one network (default 10, `0` for no limit). |
 | `LIFTOFF_RESULTS_MIN_APPS` | Launches a stack needs before `/results` shows it (default 10, [Launch results](#launch-results)). |
 
 ## The key-use log and safer keys
@@ -377,7 +395,7 @@ Vercel, Supabase, Sentry, Netlify and Polar can be connected without a key (road
 - Sessions are random ids in an `HttpOnly`, `SameSite=Lax` cookie. Every write must come from the site's own origin, and pages send a strict Content-Security-Policy (no inline scripts, no framing).
 - Keys are encrypted with a key derived from `LIFTOFF_CLOUD_SECRET` and only decrypted on the server for verify, Pulse, the vault and GitHub secrets. They're never in the browser, the prompt or the sandbox. Each use is in the person's key-use log, with the hosts it went to.
 - Settings that end up in API URLs (PostHog host, Sentry org, …) are validated, so a key can never be sent to another host.
-- Repository text, command output and web pages are treated as data by the agent, and Claude's Liftoff tools can only touch the app the run belongs to.
+- Repository text, command output and web pages are treated as data by the agent, and Claude's Liftoff tools can only touch the app the run belongs to. It works only on the launch, and what it can spend is capped per run, per person and per day ([Limits on Liftoff's own AI](#limits-on-liftoffs-own-ai)).
 - Storage is plain files on one disk, sized for one instance, and watching's schedule runs in that instance. Run one instance; to scale out, move `lib/store.mjs` to a database and the schedule to a worker first.
 - Watching reaches only public addresses (the same guard as verify, for the certificate check too), and alerts post only to Slack and Discord webhook addresses.
 - An app's logo comes from its own code, so it's checked by its bytes (PNG, JPEG, GIF, WebP, ICO or SVG, 1 MB at most, a file inside the app and not a link), served only to its owner (and on its reports), and sent with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`, so an SVG with a script in it can't run it even when opened on its own.

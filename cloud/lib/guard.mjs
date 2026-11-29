@@ -1,0 +1,501 @@
+// The AI guard: a ceiling on what Liftoff's own AI may cost, so a stranger
+// (or a bug) can't run up the bill on the server's Anthropic key.
+//
+// Every run (launch, Fix it, check-up, Done for you) asks here first, and
+// gets its budget trimmed to what today has left. What a run may still
+// spend counts the moment it starts, so the day's total never goes past the
+// limit: a run that's going holds its whole budget until it stops. Help in
+// the corner keeps its own caps (lib/help.mjs) and its few cents count too.
+//
+// What it keeps an eye on:
+// - A daily limit for the whole server (LIFTOFF_AI_DAILY_USD, $100 unless
+//   set; an admin can change it on Run records without a redeploy).
+// - Free runs, the ones nobody paid for (payments off or not live yet,
+//   LIFTOFF_FREE_LOGINS): a daily limit per person (LIFTOFF_AI_PERSON_DAILY_USD, $30).
+// - In production, until payments are live, runs are only for admins and
+//   LIFTOFF_FREE_LOGINS: a test card buys nothing real (LIFTOFF_OPEN_RUNS=1 lifts this).
+// - A pause switch for admins, a switch per person, and LIFTOFF_AI=0 to turn it all off.
+// - New accounts per network per day (LIFTOFF_SIGNUPS_PER_NETWORK, 10).
+// Admins hear about it in their Slack or Discord channel at 80% and 100% of the day.
+//
+//   guard/settings.json      what admins switched: paused, the limits, people paused
+//   guard/<YYYY-MM-DD>.json  the day's ledger: each run that held or spent money that day (UTC)
+import fs from 'node:fs';
+import path from 'node:path';
+import { HttpError } from './http.mjs';
+import { readJson, writeJson } from './store.mjs';
+import { toTokens, tokenWord } from './brand.mjs';
+
+// A run's session is going, or paused at its budget: it holds what it may still spend.
+const OPEN = new Set(['starting', 'running', 'needs-you', 'budget']);
+const DAY = 86_400_000;
+const KEEP_DAYS = 30;
+const NEAR = 0.8;
+const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
+const whole = (v, fallback) => (v !== undefined && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : fallback);
+const yes = (v) => ['1', 'true', 'yes', 'on'].includes(String(v ?? '').toLowerCase());
+const usd = (n) => `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`;
+
+export const LIMITS = { dailyUsd: [1, 10000], personUsd: [1, 1000] };
+
+export function guardConfig(env = {}) {
+  return {
+    off: env.LIFTOFF_AI === '0',
+    dailyUsd: Math.min(positive(env.LIFTOFF_AI_DAILY_USD, 100), LIMITS.dailyUsd[1]),
+    personUsd: Math.min(positive(env.LIFTOFF_AI_PERSON_DAILY_USD, 30), LIMITS.personUsd[1]),
+    openRuns: yes(env.LIFTOFF_OPEN_RUNS),
+    // 0: no limit on new accounts.
+    signupsPerNetwork: whole(env.LIFTOFF_SIGNUPS_PER_NETWORK, 10),
+  };
+}
+
+// What kind of work a run is, for the admin's list.
+const kindOf = (run) => (run.checkup ? 'checkup' : run.done ? 'done' : run.fix ? 'fix' : 'launch');
+
+// What a ledger entry costs today: what it spent since the day began, and
+// while it's open, what it may still spend.
+const spentOf = (e) => Math.max(0, (e.cost || 0) - (e.from || 0));
+const heldOf = (e) => (e.open ? Math.max(0, (e.budget || 0) - (e.cost || 0)) : 0);
+const shareOf = (e) => spentOf(e) + heldOf(e);
+
+// One network for counting new accounts: an IPv4 address, or an IPv6 /64
+// (one machine can hold a whole /64).
+export function networkOf(ip) {
+  const s = String(ip || '').trim().toLowerCase();
+  const v4 = /(?:^|:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (v4) return v4[1];
+  if (!s.includes(':')) return s || 'unknown';
+  const [head, tail = ''] = s.split('::');
+  const a = head ? head.split(':') : [];
+  const b = s.includes('::') && tail ? tail.split(':') : [];
+  const groups = s.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+export class Guard {
+  constructor(ctx, { now = () => Date.now() } = {}) {
+    this.ctx = ctx;
+    this.now = now;
+    this.dir = path.join(ctx.config.dataDir, 'guard');
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    this.settings = this.loadSettings();
+    this.day = null;
+    this.signups = { day: null, by: new Map(), refused: 0 };
+  }
+
+  get cfg() {
+    return this.ctx.config.guard || guardConfig();
+  }
+
+  get name() {
+    return this.ctx.config.assistant;
+  }
+
+  // ---------- what admins switched ----------
+
+  loadSettings() {
+    const s = readJson(path.join(this.dir, 'settings.json'), {}) || {};
+    const within = (v, [lo, hi]) => (Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
+    return {
+      paused: s.paused?.at ? { at: s.paused.at, by: s.paused.by || null } : null,
+      dailyUsd: within(s.dailyUsd, LIMITS.dailyUsd),
+      personUsd: within(s.personUsd, LIMITS.personUsd),
+      blocked: s.blocked && typeof s.blocked === 'object' ? s.blocked : {},
+    };
+  }
+
+  saveSettings() {
+    writeJson(path.join(this.dir, 'settings.json'), this.settings);
+  }
+
+  // The limits in force: an admin's, else the server's settings.
+  get dailyUsd() {
+    return this.settings.dailyUsd ?? this.cfg.dailyUsd;
+  }
+
+  get personUsd() {
+    return this.settings.personUsd ?? this.cfg.personUsd;
+  }
+
+  // ---------- the day's ledger ----------
+
+  dayOf(ms) {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  file(day) {
+    return path.join(this.dir, `${day}.json`);
+  }
+
+  today() {
+    const day = this.dayOf(this.now());
+    if (this.day?.day === day) return this.day;
+    const saved = readJson(this.file(day), null);
+    if (saved?.day === day) {
+      this.day = { runs: {}, alerted: {}, refused: 0, ...saved };
+      return this.day;
+    }
+    // A new day: runs still going carry on into it, counted from what they had spent.
+    const before = this.day || readJson(this.file(this.dayOf(this.now() - DAY)), null);
+    const runs = {};
+    for (const [id, e] of Object.entries(before?.runs || {})) if (e.open) runs[id] = { ...e, from: e.cost || 0 };
+    this.day = { day, runs, alerted: {}, refused: 0 };
+    this.write();
+    this.prune();
+    return this.day;
+  }
+
+  write() {
+    try {
+      writeJson(this.file(this.day.day), this.day);
+    } catch (e) {
+      console.error('[liftoff-cloud] AI guard:', e.message);
+    }
+  }
+
+  prune() {
+    const oldest = this.dayOf(this.now() - KEEP_DAYS * DAY);
+    try {
+      for (const f of fs.readdirSync(this.dir)) if (/^\d{4}-\d{2}-\d{2}\.json$/.test(f) && f.slice(0, 10) < oldest) fs.rmSync(path.join(this.dir, f), { force: true });
+    } catch {}
+  }
+
+  helpUsd() {
+    try {
+      return Number(this.ctx.help?.today?.().usd) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  // Today in dollars: what runs spent, what open runs may still spend, help.
+  totals(d = this.today()) {
+    let spent = 0;
+    let held = 0;
+    for (const e of Object.values(d.runs)) {
+      spent += spentOf(e);
+      held += heldOf(e);
+    }
+    const help = this.helpUsd();
+    return { spent: money(spent), held: money(held), help: Math.round(help * 10000) / 10000, used: spent + held + help };
+  }
+
+  left() {
+    return Math.max(0, this.dailyUsd - this.totals().used);
+  }
+
+  // What this person's free runs took today.
+  personUsed(uid, d = this.today()) {
+    return Object.values(d.runs).reduce((n, e) => n + (e.uid === uid && e.free ? shareOf(e) : 0), 0);
+  }
+
+  // lib/runs.mjs calls this each time a run is saved.
+  track(run) {
+    if (!run?.id || !run.uid) return;
+    const d = this.today();
+    const open = OPEN.has(run.status);
+    let e = d.runs[run.id];
+    if (!e) {
+      const startedToday = this.dayOf(Date.parse(run.createdAt) || this.now()) === d.day;
+      // A run from an earlier day that isn't going spends nothing today.
+      if (!open && !startedToday) return;
+      e = d.runs[run.id] = { uid: run.uid, kind: kindOf(run), free: !!run.free, from: startedToday ? 0 : money(run.cost) };
+    }
+    const next = { budget: money(run.budgetUsd), cost: money(run.cost), open };
+    if (e.budget === next.budget && e.cost === next.cost && e.open === next.open) return;
+    Object.assign(e, next);
+    this.write();
+    this.watchLevel(d);
+  }
+
+  // After a restart: runs that were going hold their budgets at once.
+  seed() {
+    const { store, runs } = this.ctx;
+    let n = 0;
+    for (const r of store.allRuns((x) => OPEN.has(x.status))) {
+      this.track(runs?.live?.get(r.id) || r);
+      n++;
+    }
+    return n;
+  }
+
+  // ---------- who may use it ----------
+
+  isAdmin(uid) {
+    const user = uid ? this.ctx.store.getUser(uid) : null;
+    return !!user && !!this.ctx.records?.isAdmin(user);
+  }
+
+  // Payments that are real money. In production, only a live Stripe key is:
+  // anyone can pay with a test card. Off production, test mode stands in for
+  // paying, so the paid path can be tried.
+  get liveMoney() {
+    if (!this.ctx.billing?.enabled) return false;
+    return !this.ctx.config.production || /^(sk|rk)_live_/.test(this.ctx.config.billing?.secretKey || '');
+  }
+
+  // In production, until payments are live, runs are for admins and free logins.
+  get lockOn() {
+    return !!this.ctx.config.production && !this.liveMoney && !this.cfg.openRuns;
+  }
+
+  locked(uid, admin = this.isAdmin(uid)) {
+    return this.lockOn && !admin && !this.ctx.billing?.free(uid);
+  }
+
+  // A run nobody paid for: payments are off or not live, or a free login.
+  free(uid) {
+    return !this.liveMoney || !!this.ctx.billing?.free(uid);
+  }
+
+  // Why this person can't use the AI at all right now, or null.
+  // what: who's turned away, as the person reads it (the assistant, or Help).
+  stopped(uid, what = this.name) {
+    if (this.cfg.off) return { status: 503, why: `${what} is turned off on this server for now.` };
+    if (this.settings.paused) return { status: 503, why: `${what} is paused for a little while. Try again later.` };
+    if (uid && this.settings.blocked[uid]) {
+      const email = this.ctx.config.legal?.email;
+      return { status: 403, why: `${what} is off for this account.${email ? ` Write to ${email} if that's a mistake.` : ''}` };
+    }
+    return null;
+  }
+
+  lockedWhy() {
+    return `Runs with ${this.name} open once payments are live. The free scan and checks work now.`;
+  }
+
+  fullWhy() {
+    return `${this.name} has reached today's limit on this server. It's back at midnight UTC.`;
+  }
+
+  personWhy() {
+    return `That's today's ${tokenWord(toTokens(this.personUsd, this.ctx.config.tokensPerUsd))} of free runs. More at midnight UTC.`;
+  }
+
+  refuse(d, status, why) {
+    d.refused = (d.refused || 0) + 1;
+    this.write();
+    return new HttpError(status, why);
+  }
+
+  // How much of `want` dollars may be spent now: trimmed to what today has
+  // left, and for a free run, to what's left of the person's day. Throws when
+  // less than a dollar is left.
+  fit(uid, want, { free, admin }) {
+    const d = this.today();
+    const left = this.dailyUsd - this.totals(d).used;
+    if (left < 1) {
+      this.full(d);
+      throw this.refuse(d, 429, this.fullWhy());
+    }
+    let budget = Math.min(want, left);
+    if (free && !admin) {
+      const mine = this.personUsd - this.personUsed(uid, d);
+      if (mine < 1) throw this.refuse(d, 429, this.personWhy());
+      budget = Math.min(budget, mine);
+    }
+    return money(budget);
+  }
+
+  // A run is about to start: its budget, trimmed, and whether it's free.
+  // Throws (with what to tell the person) when it can't start.
+  admit(uid, { budgetUsd } = {}) {
+    const no = this.stopped(uid);
+    if (no) throw new HttpError(no.status, no.why);
+    const admin = this.isAdmin(uid);
+    if (this.locked(uid, admin)) throw new HttpError(402, this.lockedWhy());
+    const free = this.free(uid);
+    return { budgetUsd: this.fit(uid, money(budgetUsd ?? this.ctx.config.runBudgetUsd), { free, admin }), free };
+  }
+
+  // A run paused at its budget gets `add` more dollars: how much of it may go.
+  more(run, add) {
+    const no = this.stopped(run.uid);
+    if (no) throw new HttpError(no.status, no.why);
+    const admin = this.isAdmin(run.uid);
+    if (this.locked(run.uid, admin)) throw new HttpError(402, this.lockedWhy());
+    return this.fit(run.uid, add, { free: !!run.free, admin });
+  }
+
+  // A message to a run that had stopped working starts its session again,
+  // which may spend the rest of its budget. Returns a lower budget to set when
+  // today has less left than that, or null.
+  reopen(run) {
+    const no = this.stopped(run.uid);
+    if (no) throw new HttpError(no.status, no.why);
+    if (this.today().runs[run.id]?.open) return null;
+    const rest = Math.max(0, (run.budgetUsd || 0) - (run.cost || 0));
+    if (rest <= 0) return null;
+    const allowed = this.fit(run.uid, rest, { free: !!run.free, admin: this.isAdmin(run.uid) });
+    return allowed < rest ? money((run.cost || 0) + allowed) : null;
+  }
+
+  // Help in the corner: only the switches (its own caps keep it cheap).
+  helpStopped(uid) {
+    return this.stopped(uid, 'Help');
+  }
+
+  // What /api/me says about runs for this person.
+  readyFor(uid, ready) {
+    if (!ready?.ok) return ready;
+    const no = this.stopped(uid);
+    if (no) return { ok: false, why: no.why };
+    const admin = this.isAdmin(uid);
+    if (this.locked(uid, admin)) return { ok: false, why: this.lockedWhy() };
+    if (this.left() < 1) return { ok: false, why: this.fullWhy() };
+    if (this.free(uid) && !admin && this.personUsd - this.personUsed(uid) < 1) return { ok: false, why: this.personWhy() };
+    return ready;
+  }
+
+  // ---------- telling admins ----------
+
+  watchLevel(d) {
+    if (d.alerted.near || this.totals(d).used < this.dailyUsd * NEAR) return;
+    d.alerted.near = new Date(this.now()).toISOString();
+    this.write();
+    this.tellAdmins(`Liftoff: ${this.name} has used ${usd(Math.round(this.totals(d).used))} of today's ${usd(this.dailyUsd)} AI limit.`);
+  }
+
+  full(d) {
+    if (d.alerted.full) return;
+    d.alerted.full = new Date(this.now()).toISOString();
+    this.write();
+    this.tellAdmins(`Liftoff: ${this.name} hit today's ${usd(this.dailyUsd)} AI limit, so new runs wait until midnight UTC. Raise it on Run records if that's wrong.`);
+  }
+
+  tellAdmins(text) {
+    console.warn(`[liftoff-cloud] ${text}`);
+    const { store, alerts, config } = this.ctx;
+    if (!alerts) return;
+    const link = `${config.publicUrl}/#!records`;
+    for (const uid of store.listUsers()) {
+      if (!this.isAdmin(uid)) continue;
+      alerts.send(uid, `${text}\n${link}`).catch(() => {});
+    }
+  }
+
+  // ---------- new accounts ----------
+
+  // A new account from this address: false once its network made today's worth.
+  signup(ip) {
+    const max = this.cfg.signupsPerNetwork;
+    if (!max) return true;
+    const day = this.dayOf(this.now());
+    if (this.signups.day !== day) this.signups = { day, by: new Map(), refused: 0 };
+    const key = networkOf(ip);
+    const n = this.signups.by.get(key) || 0;
+    if (n >= max) {
+      this.signups.refused++;
+      return false;
+    }
+    this.signups.by.set(key, n + 1);
+    return true;
+  }
+
+  // ---------- what admins do ----------
+
+  setPaused(on, by) {
+    this.settings.paused = on ? { at: new Date(this.now()).toISOString(), by: by || null } : null;
+    this.saveSettings();
+  }
+
+  // dailyUsd / personUsd: dollars, or null for the server's own setting.
+  setLimits({ dailyUsd, personUsd } = {}) {
+    const pick = (v, key) => {
+      if (v === undefined) return this.settings[key];
+      if (v === null || v === '') return null;
+      const n = Number(v);
+      const [lo, hi] = LIMITS[key];
+      if (!Number.isFinite(n) || n < lo || n > hi) throw new HttpError(400, `Pick between ${usd(lo)} and ${usd(hi)}.`);
+      return Math.round(n * 100) / 100;
+    };
+    const next = { dailyUsd: pick(dailyUsd, 'dailyUsd'), personUsd: pick(personUsd, 'personUsd') };
+    Object.assign(this.settings, next);
+    this.saveSettings();
+    // A higher limit can be crossed again today.
+    const d = this.today();
+    if (d.alerted.near && this.totals(d).used < this.dailyUsd * NEAR) delete d.alerted.near;
+    if (d.alerted.full && this.left() >= 1) delete d.alerted.full;
+    this.write();
+  }
+
+  setBlocked(uid, on, by) {
+    const user = this.ctx.store.getUser(uid);
+    if (!user) throw new HttpError(404, 'No such person');
+    if (on && this.isAdmin(uid)) throw new HttpError(400, "Admins can't be paused.");
+    if (on) this.settings.blocked[uid] = { login: user.login, at: new Date(this.now()).toISOString(), by: by || null };
+    else delete this.settings.blocked[uid];
+    this.saveSettings();
+  }
+
+  // Stop every run that's going, on every account.
+  async stopAll() {
+    const { store, runs } = this.ctx;
+    let n = 0;
+    for (const r of store.allRuns((x) => OPEN.has((runs.live.get(x.id) || x).status))) {
+      try {
+        await runs.stop(r.uid, r.slug, r.id);
+        n++;
+      } catch (e) {
+        console.error(`[liftoff-cloud] stopping ${r.id}:`, e?.message || e);
+      }
+    }
+    return n;
+  }
+
+  // ---------- the admin's card on Run records ----------
+
+  review(days = 7) {
+    const d = this.today();
+    const t = this.totals(d);
+    const people = new Map();
+    for (const e of Object.values(d.runs)) {
+      const p = people.get(e.uid) || { usd: 0, runs: 0, going: 0, free: false };
+      p.usd += shareOf(e);
+      p.runs++;
+      if (e.open) p.going++;
+      if (e.free) p.free = true;
+      people.set(e.uid, p);
+    }
+    const loginOf = (uid) => this.ctx.store.getUser(uid)?.login || 'deleted account';
+    const top = [...people.entries()].sort(([, a], [, b]) => b.usd - a.usd).slice(0, 8)
+      .map(([uid, p]) => ({ uid, login: loginOf(uid), usd: money(p.usd), runs: p.runs, going: p.going, free: p.free, admin: this.isAdmin(uid), blocked: !!this.settings.blocked[uid] }));
+    const history = [];
+    for (let i = 1; i < days; i++) {
+      const day = this.dayOf(this.now() - i * DAY);
+      const old = readJson(this.file(day), null);
+      if (!old?.runs) continue;
+      const entries = Object.values(old.runs);
+      history.push({ day, usd: money(entries.reduce((n, e) => n + spentOf(e), 0)), runs: entries.length, refused: old.refused || 0 });
+    }
+    return {
+      off: this.cfg.off,
+      paused: this.settings.paused,
+      dailyUsd: this.dailyUsd,
+      personUsd: this.personUsd,
+      defaults: { dailyUsd: this.cfg.dailyUsd, personUsd: this.cfg.personUsd },
+      // Runs only for admins and free logins until payments are live (production only).
+      locked: this.lockOn,
+      liveMoney: this.liveMoney,
+      today: {
+        day: d.day,
+        used: money(t.used),
+        spent: t.spent,
+        held: t.held,
+        help: t.help,
+        left: money(Math.max(0, this.dailyUsd - t.used)),
+        runs: Object.keys(d.runs).length,
+        going: Object.values(d.runs).filter((e) => e.open).length,
+        people: people.size,
+        refused: d.refused || 0,
+        signupsRefused: this.signups.day === d.day ? this.signups.refused : 0,
+        near: d.alerted.near || null,
+        full: d.alerted.full || null,
+      },
+      people: top,
+      blocked: Object.entries(this.settings.blocked).map(([uid, b]) => ({ uid, login: b.login, at: b.at })),
+      history,
+    };
+  }
+}

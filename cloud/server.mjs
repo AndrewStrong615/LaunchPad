@@ -25,6 +25,7 @@ import { KeyLog } from './lib/keylog.mjs';
 import { Connect } from './lib/connect.mjs';
 import { Alerts } from './lib/alerts.mjs';
 import { Help } from './lib/help.mjs';
+import { Guard } from './lib/guard.mjs';
 import { createApp } from './lib/app.mjs';
 import { provision } from './lib/provision.mjs';
 import { modelFor } from './lib/agent.mjs';
@@ -65,6 +66,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.connect = new Connect(ctx);
   ctx.alerts = new Alerts(ctx);
   ctx.help = new Help(ctx, { now: watch?.now });
+  ctx.guard = new Guard(ctx, { now: watch?.now });
   ctx.watch.on((uid, slug, ev) => ctx.alerts.incident(uid, slug, ev));
   return ctx;
 }
@@ -91,6 +93,8 @@ export async function startCloud(config = loadConfig(), deps = {}) {
   const taken = sweepHandTicks(ctx);
   if (taken) console.log(`[liftoff-cloud] Took back ${taken} tick(s) by hand on checks Liftoff proves itself`);
   const resumed = ctx.runs.resumeAll();
+  // Runs that were going hold their budgets against today's AI limit (lib/guard.mjs).
+  ctx.guard.seed();
   if (deps.watch?.autostart !== false) {
     ctx.watch.start();
     ctx.checkups.start();
@@ -120,6 +124,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`  assistant: ${config.assistant}, ${config.tokensPerUsd} tokens to the dollar of Claude time`);
   const help = ctx.help.view(null);
   console.log(`  help: ${help.on ? `${config.help.model}, free, ${help.perDay} messages a day each, ${config.help.sitePerDay} for the whole server` : help.why}`);
+  const g = ctx.guard.review(1);
+  console.log(`  AI limits: ${config.guard.off ? 'off (LIFTOFF_AI=0)' : `$${g.dailyUsd} a day for the server, $${g.personUsd} a day of free runs each${g.paused ? ', paused by an admin' : ''}${g.locked ? ', runs only for admins and LIFTOFF_FREE_LOGINS until payments are live' : ''}`}`);
   console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${config.engines?.lite?.on ? ', with Lite for light work' : ''}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
   if (config.runModel && !modelFor(config.runModel)) console.log(`  LIFTOFF_RUN_MODEL=${config.runModel} isn't one of the modes or models runs can use, so runs default to ${ctx.runs.defaultModel()}`);
   for (const sig of ['SIGTERM', 'SIGINT']) {

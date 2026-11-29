@@ -241,7 +241,7 @@ export class Help {
   }
 
   view(uid) {
-    const why = this.problem();
+    const why = this.problem() || this.ctx.guard?.helpStopped(uid)?.why;
     if (why) return { on: false, why };
     const d = this.today();
     return { on: true, perDay: this.cfg.perDay, left: Math.max(0, this.cfg.perDay - (d.users[uid] || 0)) };
@@ -284,6 +284,9 @@ export class Help {
   async ask(uid, body, page = {}) {
     const why = this.problem();
     if (why) throw new HttpError(503, why);
+    // An admin paused Liftoff's AI, or this account (lib/guard.mjs).
+    const stopped = this.ctx.guard?.helpStopped(uid);
+    if (stopped) throw new HttpError(stopped.status, stopped.why);
     const messages = cleanMessages(body?.messages);
     const d = this.today();
     if ((d.users[uid] || 0) >= this.cfg.perDay) {

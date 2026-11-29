@@ -119,6 +119,8 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.
 - **Runs or reports are locked**: the app needs a Launch Pass (Plan tab).
+- **"Runs open once payments are live"**: this server doesn't sell runs yet. The free scan, Verify and checks work meanwhile.
+- **"{assistant} has reached today's limit" or "is paused"**: Liftoff keeps a daily ceiling on its own AI. New runs wait until midnight UTC or until it's back on. Runs already going keep going.
 - **The purchase test can't start**: check the Stripe test key on Accounts, the preview address, and that the Purchase flow test step is done.
 - **A key shows Key turned down**: the service stopped accepting it. Connect again, or add a new key.
 - **The site shows Down**: open the Live tab for what failed, then *Fix it*, or fix it yourself and wait for the next check.

@@ -7,6 +7,7 @@ import { legalConfig } from './legal.mjs';
 import { connectConfig } from './connect.mjs';
 import { helpConfig } from './help.mjs';
 import { liteSteps } from './engine.mjs';
+import { guardConfig } from './guard.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -98,6 +99,10 @@ export function loadConfig(env = process.env) {
     maxRunsPerUser: Number(env.LIFTOFF_MAX_ACTIVE_RUNS || 3),
     // The help assistant in the corner of every page (lib/help.mjs): its model and daily caps.
     help: helpConfig(env),
+    // What Liftoff's own AI may cost (lib/guard.mjs): a daily limit for the
+    // server, one for each person's free runs, runs only for admins and free
+    // logins until payments are live, new accounts per network, LIFTOFF_AI=0.
+    guard: guardConfig(env),
     maxUploadBytes: Number(env.LIFTOFF_MAX_UPLOAD_MB || 50) * MB,
     maxSourceBytes: Number(env.LIFTOFF_MAX_SOURCE_MB || 200) * MB,
     maxSourceFiles: Number(env.LIFTOFF_MAX_SOURCE_FILES || 40000),
