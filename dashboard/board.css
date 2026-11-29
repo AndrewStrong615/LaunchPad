@@ -525,7 +525,7 @@ details[open]::details-content { block-size: auto; }
 .check .by { font-size: 11px; color: var(--faint); }
 .check .why { display: block; font-size: 12px; color: var(--bad); margin-top: 2px; }
 .btn .i.spin { animation: spin 1s linear infinite; }
-/* Checks Liftoff proves itself: a status instead of a box to tick. */
+/* Checks Liftoff proves itself: a shield instead of a box to tick. */
 .check.proved { cursor: default; }
 .check .state { flex: none; width: 17px; height: 17px; margin-top: 2px; display: grid; place-items: center; color: var(--faint); }
 .check .state .i { width: 17px; height: 17px; }
@@ -533,27 +533,27 @@ details[open]::details-content { block-size: auto; }
 .check .state.no { color: var(--bad); }
 .check .state.found { color: var(--muted); }
 .check.proved.ok .tx, .check.proved.found .tx { color: var(--muted); }
-.check .wait, .check .found-it { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
-.check .by.lp { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.check .by.lp .i { width: 12px; height: 12px; }
-.check.proved.ok .by.lp { color: var(--good); }
-.proof-legend { padding: 12px 18px 2px; color: var(--ink-2); display: grid; gap: 6px; }
-.proof-legend p { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
-.proof-legend .i { width: 14px; height: 14px; margin-top: 2px; color: var(--muted); }
-.verify-sum { margin: 12px 18px 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line-2); display: grid; gap: 8px; }
-.verify-sum .vs-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.verify-sum .vs-head .small { color: var(--muted); }
-.verify-sum .vs-counts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); }
+.check .wait-note { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.cat summary .cat-bad { color: var(--bad); display: inline-flex; }
+.cat summary .cat-bad .i { width: 14px; height: 14px; }
+.proof-key { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 18px; border-bottom: 1px solid var(--line-2); }
+.proof-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.proof-key .i { width: 14px; height: 14px; color: var(--muted); }
+.proof-key .box { width: 12px; height: 12px; border: 1.5px solid var(--faint); border-radius: 4px; }
+.verify-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 18px; background: var(--surface-2); border-bottom: 1px solid var(--line-2); }
+.verify-sum .vs-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 13px; color: var(--muted); flex: 1 1 100%; min-width: 0; }
+.verify-sum .vs-when { color: var(--ink-2); font-weight: 550; }
 .verify-sum .vs-counts span { display: inline-flex; align-items: center; gap: 5px; }
 .verify-sum .vs-counts .i { width: 14px; height: 14px; }
 .verify-sum .vs-counts .ok { color: var(--good); }
 .verify-sum .vs-counts .no { color: var(--bad); }
-.verify-sum .vs-counts .wait { color: var(--ink-2); }
-.verify-sum .vs-lead { color: var(--muted); margin-top: 2px; }
-.verify-sum .vs-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
-.verify-sum .vs-needs li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.verify-sum .vs-needs .grow { flex: 1; min-width: 12em; }
-.verify-sum .vs-needs .n { color: var(--muted); }
+.verify-sum .vs-fixes { display: flex; flex-wrap: wrap; gap: 6px; }
+.vs-fix { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-solid); color: var(--ink); font: inherit; font-size: 12.5px; white-space: nowrap; }
+button.vs-fix { cursor: pointer; transition: background-color var(--fast), border-color var(--fast); }
+button.vs-fix:hover { background: var(--hover); border-color: var(--line-strong); }
+button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vs-fix .n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 11px; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+.vs-fix .i { width: 13px; height: 13px; color: var(--muted); }
 .next { display: flex; gap: 16px; align-items: flex-start; padding: 18px; overflow: hidden; }
 .next::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(500px 160px at 0% 0%, var(--accent-soft), transparent 70%); }
 .next > * { position: relative; }
