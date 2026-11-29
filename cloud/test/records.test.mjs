@@ -187,7 +187,7 @@ test('admins get the numbers by stack, step and model, and every record as JSON 
   assert.equal(s.byStack.length, 1);
   assert.equal(s.byStack[0].label, 'Next.js · web');
   assert.equal(s.byStack[0].runs, 2);
-  assert.deepEqual(s.byModel.map((m) => [m.label, m.runs]), [['Cruise · Claude Sonnet 5.5', 2]], 'admins see the mode and the real model');
+  assert.deepEqual(s.byModel.map((m) => [m.label, m.runs]), [['Cruise', 2]], 'admins see the mode, not the model');
   const step = (id) => s.bySteps.find((x) => x.id === id);
   assert.deepEqual([step('database').label, step('database').tried, step('database').done, step('database').rate], ['Database', 1, 1, 100]);
   assert.deepEqual([step('payments').tried, step('payments').blocked, step('payments').rate], [1, 1, 0]);
@@ -224,6 +224,6 @@ test('the numbers: failing checks and errors are counted, open runs left out of 
   assert.deepEqual(s.errors, [{ text: 'Claude kept hitting errors and stopped.', n: 1 }]);
   assert.equal(s.byStack[0].label, 'Expo · android + ios');
   assert.deepEqual(s.byStack[0].topFailure, { id: 'pay-restore', title: 'Restore purchases works', n: 2 });
-  assert.equal(s.byModel[0].label, 'Boost · Claude Opus 5.5');
+  assert.equal(s.byModel[0].label, 'Boost');
   assert.equal(s.recent[0].outcome, 'running');
 });

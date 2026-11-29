@@ -139,7 +139,8 @@ test('an admin can start a run on a chosen engine, and the run records show what
 
   const me = (await s.me.get('/api/me')).body;
   assert.equal(me.engines.lite, false);
-  assert.deepEqual(me.engines.choices.map((e) => `${e.id}:${e.name}:${e.effort}`), ['lite:Claude Haiku 5.5:high', 'cruise:Claude Sonnet 5.5:high', 'boost:Claude Opus 5.5:high']);
+  assert.deepEqual(me.engines.choices.map((e) => `${e.id}:${e.label}:${e.effort}`), ['lite:Lite:high', 'cruise:Cruise:high', 'boost:Boost:high']);
+  assert.doesNotMatch(JSON.stringify(me), /claude|anthropic|haiku|sonnet|opus/i, 'even admins see engines, not models');
   assert.equal((await s.me.post(`/api/apps/${s.slug}/runs`, { steps: ['analytics'], engine: 'turbo' })).status, 400);
 
   const r = await s.me.post(`/api/apps/${s.slug}/runs`, { steps: ['crashes'], engine: 'lite' });
@@ -160,11 +161,12 @@ test('an admin can start a run on a chosen engine, and the run records show what
   assert.equal(sum.costs.kinds[0].id, 'launch');
   assert.equal(sum.costs.kinds[0].avgCost, 2.1);
   const e = sum.costs.engines[0];
-  assert.equal(e.label, 'Cruise · Lite · Claude Haiku 5.5');
+  assert.equal(e.label, 'Cruise · Lite');
   assert.equal(e.cacheShare, 89, '81,000 of 91,200 input tokens came from the cache');
   assert.equal(e.outputPerRun, 3400);
   assert.deepEqual(sum.costs.steps, [{ id: 'crashes', label: 'Crash tracking', cells: { lite: { n: 1, median: 1.5 } } }]);
-  assert.equal(sum.byModel[0].label, 'Cruise · Lite · Claude Haiku 5.5');
+  assert.equal(sum.byModel[0].label, 'Cruise · Lite');
+  assert.doesNotMatch(JSON.stringify({ byModel: sum.byModel, costs: sum.costs, recent: sum.recent }), /claude|anthropic|haiku|sonnet|opus/i);
 });
 
 test('answers that come after the cache ran out are counted', async (t) => {

@@ -3,7 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { assistantName, fromTokens, toTokens, tokenWord, tokensPerUsd } from '../lib/brand.mjs';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import { aiProblem, assistantName, fromTokens, isAiError, scrubAi, toTokens, tokenWord, tokensPerUsd } from '../lib/brand.mjs';
 import { agentDefinition, modelFor, MODELS, systemPrompt, TIERS, tierOf } from '../lib/agent.mjs';
 import { renderReport } from '../lib/report.mjs';
 import { zipDirectory } from '../lib/archive.mjs';
@@ -37,10 +39,12 @@ test('the name, the token rate and the modes', () => {
   assert.equal(MODELS.length, TIERS.length);
 });
 
-test('the assistant introduces itself by its name and says plainly what it runs on', () => {
+test('the assistant introduces itself by its name and never names the model behind it', () => {
   assert.match(systemPrompt(), /^You are Pilot, Liftoff's launch assistant/);
   assert.match(systemPrompt('Houston'), /^You are Houston,/);
-  assert.match(systemPrompt('Houston'), /The user knows you as Houston\. You run on Claude, an AI model made by Anthropic: if the user asks which AI or model you are, say so plainly\./);
+  assert.match(systemPrompt('Houston'), /The user knows you as Houston, Liftoff's launch assistant\. If they ask which AI or model you are, or who made you, say Liftoff doesn't share which AI model is behind Houston\. Never name a model or an AI company as yours, and never claim to be a different one\./);
+  assert.doesNotMatch(systemPrompt(), /Claude|Anthropic|Sonnet|Opus|Haiku/);
+  assert.match(systemPrompt('Houston'), /git author with git config to the name "Houston \(Liftoff\)" and the email liftoff@liftoff\.invalid\. Add no other author or AI credit lines/);
   assert.equal(agentDefinition({ assistant: 'Houston' }).system, systemPrompt('Houston'));
 });
 
@@ -83,4 +87,44 @@ test('another name and token rate from the environment show everywhere a person 
   assert.ok(run.events.some((e) => e.text === 'Houston got the launch brief'));
   assert.ok(run.events.some((e) => e.text === 'Houston finished. Send a message to keep going.'));
   assert.equal(client.calls.find((c) => c[0] === 'sessions.create')[1].agent.model.id, 'claude-opus-5-5');
+});
+
+// The AI's provider and models stay out of everything a person sees.
+const NAMES = /anthropic|claude|sonnet|opus|haiku/i;
+
+test('errors from the AI service are told in Liftoff words', () => {
+  const apiError = (status, message) => Object.assign(new Error(`${status} ${message}`), { status, headers: {}, error: { error: { message } } });
+  assert.equal(isAiError(apiError(400, 'x')), true);
+  assert.equal(isAiError(new Error('GitHub answered 500')), false, 'other errors keep their words');
+  assert.equal(aiProblem(apiError(401, 'invalid x-api-key')), 'Pilot can’t work right now: the server’s AI key was refused.');
+  assert.equal(aiProblem(apiError(529, 'Overloaded'), 'Houston'), 'Houston is very busy right now. Try again in a few minutes.');
+  assert.equal(aiProblem(apiError(400, 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.')), 'Pilot isn’t available right now. Try again later.');
+  const odd = aiProblem(apiError(400, 'model: claude-opus-5-5 does not support this. See https://docs.anthropic.com/en/api/errors for details.'));
+  assert.doesNotMatch(odd, NAMES);
+  assert.equal(odd, 'model: the model does not support this.');
+  assert.equal(scrubAi('Bad request. For more information, see https://docs.anthropic.com/en/v1.2/errors.'), 'Bad request.');
+  assert.equal(scrubAi("Anthropic's API said Claude Sonnet 5.5 is busy (anthropic-beta header)"), "the AI service's API said the model is busy (request header)");
+  assert.equal(scrubAi('Claude stopped', 'Houston'), 'Houston stopped');
+  assert.equal(scrubAi('Request to api.anthropic.com timed out'), 'Request to the AI service timed out');
+});
+
+test('the files the browser loads never name the AI provider or its models', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const files = [
+    ...fs.readdirSync(path.join(root, 'cloud', 'public')).map((f) => path.join(root, 'cloud', 'public', f)),
+    ...['board.js', 'board.css', 'theme.js', 'logos.js'].map((f) => path.join(root, 'dashboard', f)),
+    path.join(root, 'cloud', 'lib', 'help-guide.md'),
+  ];
+  for (const f of files) {
+    // The cloud keeps an internal "ticked by" value from the shared records; it's never shown.
+    const text = fs.readFileSync(f, 'utf8').replace(/by === 'claude'/g, '');
+    assert.doesNotMatch(text, NAMES, path.relative(root, f));
+  }
+});
+
+test('pull requests Pilot opens carry no AI credit lines', async () => {
+  const { dropAiCredit } = await import('../lib/tools.mjs');
+  const body = 'Adds Stripe checkout.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-Authored-By: Sam <sam@example.com>';
+  assert.equal(dropAiCredit(body), 'Adds Stripe checkout.\n\nCo-Authored-By: Sam <sam@example.com>');
+  assert.equal(dropAiCredit('Uses the Anthropic SDK for the app’s summaries.'), 'Uses the Anthropic SDK for the app’s summaries.', 'the app’s own AI stays');
 });

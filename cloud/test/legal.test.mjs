@@ -36,7 +36,8 @@ test('the privacy, terms and refund pages are public, and show placeholders unti
     assert.match(terms, /\$99, or what Stripe’s checkout page shows/, 'the price billing charges');
     assert.match(terms, /Pro is \$29 a month per app/);
     assert.match(terms, /5,000 tokens for runs/);
-    assert.match(terms, /Pilot runs on Claude, an AI model made by Anthropic/);
+    assert.match(terms, /Pilot works in a private sandbox with a copy of your code\./);
+    assert.doesNotMatch(terms, /Claude|Anthropic/);
     const refunds = (await page(t.base, '/refunds')).html;
     assert.match(refunds, /Within 14 days of buying it, you get a full refund if the pass has used fewer than 1,500 of its tokens/);
     assert.match(refunds, /A dispute of any Pro payment ends Pro straight away/);

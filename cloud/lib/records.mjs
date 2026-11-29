@@ -71,7 +71,7 @@ export function stackOf(state) {
 export const stackLabel = (s) => `${s?.framework || 'Unknown framework'} · ${(s?.platforms || []).join(' + ') || 'web'}`;
 
 // Each checklist item in one word: proven (by verify), failed (verify said
-// no), ticked (by Claude, the person or the scan), or open.
+// no), ticked (by the assistant, the person or the scan), or open.
 function checkWord(c) {
   if (!c) return 'open';
   if (c.verify?.ok === false) return 'failed';
@@ -307,9 +307,9 @@ function groupBy(rs, keyOf) {
 
 const stepLabel = (id) => STEPS.find((s) => s.id === id)?.label || id;
 const checkTitle = (id) => CHECKLIST.find((c) => c.id === id)?.title || id;
-// Admins see the mode and the real model behind it, e.g. "Cruise · Claude Sonnet 5.5".
-const modelLabel = (id) => { const m = MODELS.find((x) => x.id === id); return m ? `${m.label} · ${m.name}` : id || 'Unknown model'; };
-// And with an engine (lib/engine.mjs): "Cruise · Lite · Claude Haiku 5.5".
+// Admins see the mode and, when it handed work on, the engine behind it:
+// "Cruise", or "Cruise · Lite" (lib/engine.mjs). No model names, even here.
+const modelLabel = (id) => MODELS.find((x) => x.id === id)?.label || 'Other engine';
 const engineIdOf = (r) => r.engine || engineOf(r.model) || 'unknown';
 const tierIdOf = (r) => r.tier || MODELS.find((m) => m.id === r.model)?.tier || null;
 function runLabel(r) {
@@ -317,7 +317,7 @@ function runLabel(r) {
   const tier = tierIdOf(r);
   if (!e) return modelLabel(r.model);
   const mode = tier ? tierLabel(tier) : e.label;
-  return mode === e.label ? `${e.label} · ${e.name}` : `${mode} · ${e.label} · ${e.name}`;
+  return mode === e.label ? e.label : `${mode} · ${e.label}`;
 }
 
 // What kind of run it was, for the cost per kind.
@@ -386,10 +386,10 @@ export function costSummary(records) {
     }
     return { id, label: stepLabel(id), cells };
   }).filter((s) => Object.keys(s.cells).length).sort((a, b) => STEPS.findIndex((s) => s.id === a.id) - STEPS.findIndex((s) => s.id === b.id));
-  return { kinds, engines, steps, engineNames: ENGINES.map(({ id, label, name }) => ({ id, label, name })) };
+  return { kinds, engines, steps, engineNames: ENGINES.map(({ id, label }) => ({ id, label })) };
 }
 
-// What the admin page shows: totals, then by stack, step and model, then
+// What the admin page shows: totals, then by stack, step and engine, then
 // the checks and errors that come up most.
 export function summarize(records) {
   const byStack = groupBy(records, (r) => stackLabel(r.stack)).map(([label, rs]) => ({
@@ -399,7 +399,7 @@ export function summarize(records) {
     topFailure: top(rs.flatMap((r) => (r.failing || []).map((f) => f.id)), 1).map(([id, n]) => ({ id, title: checkTitle(id), n }))[0] || null,
   })).sort((a, b) => b.runs - a.runs || a.label.localeCompare(b.label));
 
-  const byModel = groupBy(records, (r) => runLabel(r)).map(([label, rs]) => ({ id: rs[0].model || '', label, ...tally(rs) })).sort((a, b) => b.runs - a.runs);
+  const byModel = groupBy(records, (r) => runLabel(r)).map(([label, rs]) => ({ id: engineIdOf(rs[0]), label, ...tally(rs) })).sort((a, b) => b.runs - a.runs);
 
   const stepIds = [...new Set(records.flatMap((r) => (r.steps || []).map((s) => s.id)))];
   const bySteps = stepIds.map((id) => {

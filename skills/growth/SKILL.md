@@ -1,6 +1,6 @@
 ---
 name: growth
-description: Build in the growth basics while Claude is already in the code - activation event, store review prompt, in-app feedback, email capture, and a launch kit (Product Hunt, X, Reddit, press kit). Used by the growth basics launch step and by next-action advice.
+description: Build in the growth basics while you're already in the code - activation event, store review prompt, in-app feedback, email capture, and a launch kit (Product Hunt, X, Reddit, press kit). Used by the growth basics launch step and by next-action advice.
 ---
 
 # Growth basics

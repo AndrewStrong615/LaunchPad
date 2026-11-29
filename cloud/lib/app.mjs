@@ -25,7 +25,7 @@ import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from 
 import { provableFor, pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp, withProof } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
 import { ENGINES, MODELS, STRONGEST_TIER, TIERS, engineSpec, modelFor, tierOf } from './agent.mjs';
-import { toTokens } from './brand.mjs';
+import { aiProblem, toTokens } from './brand.mjs';
 import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
 import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
@@ -584,7 +584,7 @@ export function createApp(ctx) {
         assistant: { name: config.assistant },
         // problem: GitHub turned down every token Liftoff has ('signin' or 'token', lib/github-auth.mjs).
         github: { signedIn: !!secrets.github, token: !!githubToken(store, uid), oauth: github.oauthEnabled, scope: secrets.github ? secrets.githubScope || '' : null, problem: githubProblem(store, uid) },
-        claude: ready,
+        ai: ready,
         // The ways in besides GitHub this server has (lib/signin.mjs).
         signin: ctx.signin.options(),
         tiers: meTiers(uid),
@@ -598,7 +598,7 @@ export function createApp(ctx) {
         // Admins see which ways in besides GitHub are on, and what to register for the rest (lib/signin.mjs).
         signinSetup: ctx.records.isAdmin(user) ? ctx.signin.setup() : null,
         // Admins can start a run on a chosen engine, to compare them (lib/engine.mjs).
-        engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, name: x.name, effort: x.effort }; }) } : null,
+        engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, effort: x.effort }; }) } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
         // The help assistant in the corner (lib/help.mjs): on or not, and today's messages left.
@@ -1219,8 +1219,9 @@ export function createApp(ctx) {
       let message = 'Something went wrong on the server.';
       if (err instanceof HttpError) [status, message] = [err.status, err.message];
       else if (typeof err?.status === 'number' && err.headers !== undefined) {
-        // An Anthropic API error: never pass its status through (a 401 would sign the user out).
-        [status, message] = [502, `The AI service behind runs answered ${err.status}: ${String(err.error?.error?.message || err.message).slice(0, 300)}`];
+        // An error from the AI service: never pass its status through (a 401
+        // would sign the user out), and say it in Liftoff's words (lib/brand.mjs).
+        [status, message] = [502, aiProblem(err, config.assistant).slice(0, 300)];
       } else if (typeof err?.status === 'number' && err.status >= 400 && err.status < 500) [status, message] = [err.status, err.message];
       else if (err?.constructor === Error && url.pathname.startsWith('/api/apps/')) [status, message] = [400, err.message]; // a rule in lib/state.mjs (unknown step, task…)
       if (status >= 500) console.error(`[liftoff-cloud] ${req.method} ${url.pathname}:`, err?.stack || err);
