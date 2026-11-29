@@ -43,7 +43,7 @@ test('what the code doesn\'t have yet stays in the launch until the owner says t
   assert.deepEqual(ids(sum.steps).sort(), STEPS.filter((x) => (!x.platforms || x.platforms.includes('web')) && x.id !== 'safety').map((x) => x.id).sort());
   assert.ok(keys(s).includes('stripe-activate'));
   assert.deepEqual(ids(sum.leftOut), ['safety']);
-  assert.equal(sum.leftOut[0].for, 'uses AI models or takes file uploads or shows what people post');
+  assert.equal(sum.leftOut[0].for, 'uses AI models, takes file uploads or shows what people post');
 
   // The owner says it's a simple site: a short launch.
   for (const f of ['payments', 'accounts', 'database', 'email']) state.setFeature(s, f, false);
