@@ -76,10 +76,11 @@ export class Checkups {
   //   why: what's missing when there's no offer
   status(uid, state, r = this.load(uid, state.slug)) {
     const w = this.ctx.watch.status(uid, state);
-    let offer = w.pro.via === 'pro' ? 'pro' : w.pro.via === 'free' ? 'free' : null;
+    // The Watch plan is watching without the check-up: 'watch-plan' says so.
+    let offer = w.pro.via === 'pro' && w.pro.level !== 'watch' ? 'pro' : w.pro.via === 'free' ? 'free' : null;
     let why = null;
     if (!this.cfg.on) why = 'off';
-    else if (!offer) why = 'not-pro';
+    else if (!offer) why = w.pro.via === 'pro' ? 'watch-plan' : 'not-pro';
     else if (state.source?.type !== 'github') why = 'not-github';
     else if (!githubToken(this.ctx.store, uid)) why = 'no-token';
     else if (!w.watching) why = 'not-watched';

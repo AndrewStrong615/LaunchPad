@@ -29,11 +29,11 @@ test('the privacy, terms and refund pages are public, and show placeholders unti
       assert.match(r.headers.get('content-security-policy'), /script-src 'self'/, 'the same strict policy as every page');
       assert.doesNotMatch(r.html, /<script/i, 'no scripts at all');
       assert.match(r.html, /<mark class="fill">\[Contact email\]<\/mark>/, `${p} marks what's missing`);
-      assert.match(r.html, /Last updated November 28, 2026/);
+      assert.match(r.html, /Last updated November 29, 2026/);
     }
     const terms = (await page(t.base, '/terms')).html;
     assert.match(terms, /<mark class="fill">\[Business name\]<\/mark> \(“Liftoff”/);
-    assert.match(terms, /\$149, or what Stripe’s checkout page shows/, 'the price billing charges');
+    assert.match(terms, /\$99, or what Stripe’s checkout page shows/, 'the price billing charges');
     assert.match(terms, /Pro is \$29 a month per app/);
     assert.match(terms, /5,000 tokens for runs/);
     assert.match(terms, /Pilot runs on Claude, an AI model made by Anthropic/);
@@ -75,7 +75,7 @@ test('what counts as set', () => {
   assert.equal(legalConfig({ LIFTOFF_LEGAL_NAME: '   ' }).name, null);
   assert.equal(legalConfig({ LIFTOFF_REFUND_DAYS: '-3' }).refundDays, 14);
   assert.equal(legalConfig({ LIFTOFF_REFUND_DAYS: '0' }).refundDays, 0);
-  assert.equal(legalConfig({ LIFTOFF_LEGAL_UPDATED: 'yesterday' }).updated, '2026-11-28');
+  assert.equal(legalConfig({ LIFTOFF_LEGAL_UPDATED: 'yesterday' }).updated, '2026-11-29');
   assert.equal(renderLegal('nope', cfg({})), null);
 });
 

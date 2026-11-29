@@ -329,7 +329,7 @@ test('only small and medium web apps from GitHub can buy Done for you, and only 
   assert.match(o.body.error, /isn’t offered on this server/);
   // The plain Launch Pass still works, at its own price.
   assert.equal((await off.me.post(`/api/apps/${off.slug}/pass`)).status, 200);
-  assert.equal(off.f.created.at(-1)['line_items[0][price_data][unit_amount]'], '14900');
+  assert.equal(off.f.created.at(-1)['line_items[0][price_data][unit_amount]'], '9900');
   assert.equal(off.f.created.at(-1)['metadata[plan]'], undefined);
   assert.equal(off.t.ctx.done.review().on, false);
   assert.doesNotMatch(await (await fetch(`${off.t.base}/refunds`)).text(), /Done for you/);

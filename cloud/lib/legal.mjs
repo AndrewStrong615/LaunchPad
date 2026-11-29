@@ -15,7 +15,7 @@ import { PRO_DAYS_WITH_PASS } from './billing.mjs';
 import { toTokens, tokenWord } from './brand.mjs';
 
 // The day the wording below last changed. Bump it with any change to the text.
-export const LEGAL_UPDATED = '2026-11-28';
+export const LEGAL_UPDATED = '2026-11-29';
 
 // The details only the person running Liftoff can give, by setting.
 export const LEGAL_FIELDS = [
@@ -87,6 +87,8 @@ function facts(config) {
     ai: esc(config.assistant),
     pass: esc(usd(b.passUsd)),
     pro: esc(usd(b.proUsd)),
+    // Watch, the smaller monthly plan, when it's offered.
+    watch: b.watchUsd ? esc(usd(b.watchUsd)) : null,
     tokens: esc(tokenWord(toTokens(b.claudeUsd, rate))),
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
@@ -115,7 +117,7 @@ function terms(f) {
     ]),
 
     h2('service', '2. What Liftoff does'),
-    p('Liftoff Cloud helps you take an app you built to launch. Free, for every app: importing it from GitHub or a zip, the scan, Verify, Pulse, the Flight Board and the launch score. Paid, per app: the Launch Pass (section 6) and Pro (section 7).'),
+    p(`Liftoff Cloud helps you take an app you built to launch. Free, for every app: importing it from GitHub or a zip, the scan (leaked keys included), Verify, Pulse, the Flight Board and the launch score. Paid, per app: the Launch Pass (section 6) and the monthly plans${f.watch ? ', Watch and Pro' : ', Pro'} (section 7).`),
     p('We improve Liftoff all the time, so features change. If we take away something you’ve paid for and haven’t been able to use yet, we refund that part.'),
 
     h2('code', '3. Your code and your apps'),
@@ -151,13 +153,15 @@ function terms(f) {
       f.done ? `<b>Done for you</b> is a Launch Pass for a small or medium web app from GitHub at ${f.done.usd}, with ${f.done.tokens} for runs. ${f.ai} does every launch step in one run, without stopping to ask about tokens, and opens a pull request for you to merge. It comes with a guarantee: if the app isn’t Launch certified within ${f.done.days} days of buying it, Liftoff refunds the payment by itself, as the <a href="/refunds#guarantee">Refund Policy</a> explains. It’s offered once per app.` : null,
     ]),
 
-    h2('pro', '7. Pro'),
+    h2('pro', f.watch ? '7. Watch and Pro' : '7. Pro'),
     ul([
-      `Pro is ${f.pro} a month per app, for Liftoff watching it once it’s live: its site every few minutes, every launch check again each day, and an alert when something breaks.`,
+      f.watch ? `Watch is ${f.watch} a month per app, for Liftoff watching it once it’s live: its site every few minutes, every launch check again each day (leaked keys included), and an alert when something breaks.` : null,
+      f.watch ? `Pro is ${f.pro} a month per app: everything in Watch${f.checkups ? ', plus the weekly check-up below' : ''}.` : `Pro is ${f.pro} a month per app, for Liftoff watching it once it’s live: its site every few minutes, every launch check again each day, and an alert when something breaks.`,
       f.checkups ? `For apps from GitHub, Pro also includes a weekly check-up: when the app’s code changed or a check broke that week, ${f.ai} looks it over, fixes what it can and opens a draft pull request for you to review. Nothing changes in your app until you merge it. It doesn’t use the Launch Pass’s tokens, and you can turn it off on the app’s page.` : null,
-      'It renews each month until you cancel. Cancel any time on the app’s page or on Stripe’s billing page. Watching carries on until the end of the month you’ve paid for, and nothing more is charged.',
-      `Added during the ${f.days} days that come with a Launch Pass, Pro charges nothing until those days end. Cancel before then and you pay nothing.`,
-      'If a payment fails, Stripe tries again for a while and watching carries on. If it keeps failing, Pro ends.',
+      `${f.watch ? 'Each plan' : 'It'} renews each month until you cancel. Cancel any time on the app’s page or on Stripe’s billing page. Watching carries on until the end of the month you’ve paid for, and nothing more is charged.`,
+      f.watch ? 'You can switch an app between Watch and Pro on its page. Stripe works out the difference for the rest of the month and adds it to, or takes it off, your next bill.' : null,
+      `Added during the ${f.days} days that come with a Launch Pass, ${f.watch ? 'a plan' : 'Pro'} charges nothing until those days end. Cancel before then and you pay nothing.`,
+      `If a payment fails, Stripe tries again for a while and watching carries on. If it keeps failing, ${f.watch ? 'the plan' : 'Pro'} ends.`,
       'Before a price change applies to your plan, we tell you in Liftoff at least 30 days ahead, so you can cancel first.',
     ]),
 
@@ -232,24 +236,24 @@ function refunds(f) {
       'A refund under the guarantee takes the pass back from its app, like any refund (see below). The guarantee comes once per app.',
     ]) : null,
 
-    h2('pro', 'Pro'),
+    h2('pro', f.watch ? 'Watch and Pro' : 'Pro'),
     ul([
       'Cancel any time, and you won’t be charged again. We don’t refund part of a month.',
-      'Forgot to cancel? Ask within 7 days of a renewal, and we refund that month and end Pro straight away.',
+      `Forgot to cancel? Ask within 7 days of a renewal, and we refund that month and end ${f.watch ? 'the plan' : 'Pro'} straight away.`,
       `The ${f.days} days of watching that come with a Launch Pass are free, so there’s nothing to refund for them.`,
     ]),
 
     h2('what-changes', 'What a refund changes'),
     ul([
-      'A refunded Launch Pass is taken back from its app as soon as Stripe tells Liftoff: runs that are going stop, new runs can’t start, the purchase test and new launch reports lock, the watching days that came with it end, and a Pro plan that hasn’t charged yet is cancelled.',
+      `A refunded Launch Pass is taken back from its app as soon as Stripe tells Liftoff: runs that are going stop, new runs can’t start, the purchase test and new launch reports lock, the watching days that came with it end, and a ${f.watch ? 'Watch or Pro' : 'Pro'} plan that hasn’t charged yet is cancelled.`,
       'The app’s “Launch certified” badge goes back to “launch report”, and its report pages say the certificate was withdrawn. The reports stay up until you take them down.',
       `Buy a pass for the same app again and it starts a new ${f.days} days. Tokens used before the refund still count against it.`,
-      'A refund of the Pro month you’re in ends Pro straight away. A refund for an earlier month doesn’t change your plan.',
+      f.watch ? 'A refund of the Watch or Pro month you’re in ends that plan straight away. A refund for an earlier month doesn’t change your plan.' : 'A refund of the Pro month you’re in ends Pro straight away. A refund for an earlier month doesn’t change your plan.',
       'A partial refund, given as a goodwill credit, changes nothing.',
     ]),
 
     h2('disputes', 'Disputes and chargebacks'),
-    p('Please write to us before you dispute a payment with your bank: it’s quicker for both of us. While a Launch Pass payment is disputed, the pass is on hold, just as if it were refunded. If the dispute closes with the payment standing, the pass comes back. A dispute of any Pro payment ends Pro straight away.'),
+    p(`Please write to us before you dispute a payment with your bank: it’s quicker for both of us. While a Launch Pass payment is disputed, the pass is on hold, just as if it were refunded. If the dispute closes with the payment standing, the pass comes back. A dispute of any Pro payment ends Pro straight away.${f.watch ? ' The same goes for Watch.' : ''}`),
 
     h2('rights', 'Your rights'),
     p('Nothing here takes away rights you have under the consumer law where you live.'),

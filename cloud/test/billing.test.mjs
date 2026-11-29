@@ -56,7 +56,7 @@ async function setup({ env = PAID.env, anthropic } = {}) {
 test('with billing off, nothing is locked', async () => {
   const { t, me, slug, pass } = await setup({ env: {} });
   try {
-    assert.deepEqual(await pass(), { enabled: false, unlocked: true, off: { passUsd: 149, proUsd: 29, doneUsd: null } });
+    assert.deepEqual(await pass(), { enabled: false, unlocked: true, off: { passUsd: 99, watchUsd: 9, proUsd: 29, doneUsd: null } });
     assert.equal((await me.post(`/api/apps/${slug}/pass`)).status, 404);
     assert.equal((await me.post(`/api/apps/${slug}/report`)).status, 200);
   } finally {
@@ -71,7 +71,7 @@ test('the paid parts need a Launch Pass, and Checkout grants it', async () => {
     assert.equal(p.enabled, true);
     assert.equal(p.unlocked, false);
     assert.equal(p.testMode, true);
-    assert.deepEqual(p.price, { usd: 149, tokens: 5000, runTokens: 1500 }, 'the pass is charged in dollars and shown with its tokens, and what one run may use');
+    assert.deepEqual(p.price, { usd: 99, tokens: 5000, runTokens: 1500 }, 'the pass is charged in dollars and shown with its tokens, and what one run may use');
     // This app doesn't take payments yet, so the purchase test isn't sold to it.
     assert.deepEqual(p.includes, ['Pilot runs the launch steps in the cloud', 'Launch reports and the “Launch certified” badge', '30 days of Liftoff watching the live app, with alerts']);
     assert.match(p.later, /purchase test is for apps that take payments through Stripe/);
@@ -86,7 +86,7 @@ test('the paid parts need a Launch Pass, and Checkout grants it', async () => {
     for (const [what, pathname] of [['runs', 'runs'], ['purchase test', 'proof'], ['report', 'report']]) {
       const r = await me.post(`/api/apps/${slug}/${pathname}`, {});
       assert.equal(r.status, 402, what);
-      assert.match(r.body.error, /part of the Launch Pass for this app \(\$149, once\)/, what);
+      assert.match(r.body.error, /part of the Launch Pass for this app \(\$99, once\)/, what);
     }
 
     // Checkout, on Liftoff's own Stripe account.
@@ -96,7 +96,7 @@ test('the paid parts need a Launch Pass, and Checkout grants it', async () => {
     const form = stripe.created[0];
     assert.match(form['line_items[0][price_data][product_data][description]'], /cloud runs with Pilot and 5,000 tokens, the purchase test, the launch report and badge, and 30 days of watching\.$/);
     assert.equal(form.mode, 'payment');
-    assert.equal(form['line_items[0][price_data][unit_amount]'], '14900');
+    assert.equal(form['line_items[0][price_data][unit_amount]'], '9900');
     assert.equal(form['line_items[0][price_data][currency]'], 'usd');
     assert.equal(form['metadata[uid]'], uid);
     assert.equal(form['metadata[slug]'], slug);
@@ -133,7 +133,7 @@ test('the paid parts need a Launch Pass, and Checkout grants it', async () => {
     // Every checkout and payment is in the billing log, without names or emails.
     const log = fs.readFileSync(path.join(t.dataDir, 'billing', 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(log.map((l) => l.event), ['checkout', 'paid']);
-    assert.equal(log[1].amount, 14900);
+    assert.equal(log[1].amount, 9900);
     assert.equal(log[1].via, 'return');
     assert.doesNotMatch(JSON.stringify(log), /Local developer/);
   } finally {

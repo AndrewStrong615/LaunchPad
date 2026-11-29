@@ -142,12 +142,16 @@ export function loadConfig(env = process.env) {
     },
     // Who runs Liftoff, for its own privacy, terms and refund pages (lib/legal.mjs).
     legal: legalConfig(env),
-    // The Launch Pass and Pro, paid through Liftoff's own Stripe account. Off until the key is set.
+    // The Launch Pass, Watch and Pro, paid through Liftoff's own Stripe account. Off until the key is set.
     billing: {
       secretKey: env.LIFTOFF_STRIPE_SECRET_KEY || null,
       webhookSecret: env.LIFTOFF_STRIPE_WEBHOOK_SECRET || null,
-      passUsd: positive(env.LIFTOFF_PASS_USD, 149),
-      // Pro, the monthly plan per app for watching it (lib/watch.mjs).
+      passUsd: positive(env.LIFTOFF_PASS_USD, 99),
+      // The monthly plans per app (lib/watch.mjs). Watch: every check again
+      // each day, uptime and alerts, with no runs, so it costs Liftoff almost
+      // nothing. LIFTOFF_WATCH_USD=0 stops offering it. Pro: Watch plus the
+      // weekly check-up by the assistant (lib/checkups.mjs).
+      watchUsd: env.LIFTOFF_WATCH_USD === undefined || env.LIFTOFF_WATCH_USD === '' ? 9 : Number(env.LIFTOFF_WATCH_USD) > 0 ? Number(env.LIFTOFF_WATCH_USD) : null,
       proUsd: positive(env.LIFTOFF_PRO_USD, 29),
       claudeUsd: positive(env.LIFTOFF_PASS_CLAUDE_USD, 50),
       // Done for you (lib/done.mjs): a Launch Pass where Pilot does every step,
