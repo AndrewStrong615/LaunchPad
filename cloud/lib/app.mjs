@@ -13,6 +13,7 @@ import { costReport } from '../../lib/costs.mjs';
 import { ACCOUNTS, CHECKLIST, stepsFor } from '../../lib/catalog.mjs';
 import { VERIFIABLE } from '../../lib/verify.mjs';
 import { CODE_CHECKS } from '../../lib/checks-code.mjs';
+import { CODE_READ } from '../../lib/checks-security.mjs';
 import { ASSETS } from '../../lib/server.mjs';
 import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
@@ -73,6 +74,15 @@ function prefsOf(user) {
 }
 const publicPrefs = (prefs) => ({ theme: prefs.theme, tier: tierOf(prefs.model), onboarded: prefs.onboarded });
 
+// A check in the app view: its proof is counted, not sent (the check's own
+// route has it).
+export function lightProof(c) {
+  const proof = c.verify?.proof;
+  if (!Array.isArray(proof)) return c;
+  const { proof: _, ...verify } = c.verify;
+  return { ...c, verify: { ...verify, proofs: proof.length } };
+}
+
 // A small fixed-window limiter, per process.
 function limiter() {
   const hits = new Map();
@@ -131,6 +141,9 @@ export function createApp(ctx) {
     // Which checks Liftoff proves itself: the page shows those without a box
     // to tick, and only those count toward readiness.
     withProof(ctx, uid, state, s);
+    // The proof behind each check is fetched when someone opens it (GET
+    // /api/apps/:slug/checks/:id), so the app list stays small.
+    s.checklist = s.checklist.map(lightProof);
     const all = runs.list(uid, state.slug);
     const latest = all[0] || null;
     const src = state.source || {};
@@ -141,7 +154,7 @@ export function createApp(ctx) {
       costs: costReport(s),
       cloud: {
         source: { type: src.type, fullName: src.fullName, url: src.url, ref: src.ref, private: src.private, filename: src.filename, importedAt: src.importedAt, commit: src.commit },
-        scan: state.lastScan ? { at: state.lastScan.at, failing: state.lastScan.findings.filter((f) => !f.ok && s.checklist.some((c) => c.id === f.id)) } : null,
+        scan: state.lastScan ? { at: state.lastScan.at, failing: state.lastScan.findings.filter((f) => !f.ok && s.checklist.some((c) => c.id === f.id)).map(({ id, ok, detail }) => ({ id, ok, detail })) } : null,
         run: latest ? { id: latest.id, status: latest.status, pending: latest.pending.length, tokens: tokens(latest.cost), pr: latest.pr || null, createdAt: latest.createdAt } : null,
         runs: all.length,
         proof: ctx.proof.view(uid, state),
@@ -591,6 +604,14 @@ export function createApp(ctx) {
         res.writeHead(200, logoHeaders(logo.type, logo.body.length));
         return res.end(logo.body);
       }
+      if (rest[0] === 'checks' && rest[1] && rest.length === 2 && M === 'GET') {
+        // One check with its proof: the requests Liftoff made and what came
+        // back, the code it read, and what a pass doesn't prove.
+        const item = CHECKLIST.find((c) => c.id === rest[1]);
+        const cur = state.checklist?.[rest[1]];
+        if (!item || !cur) throw new HttpError(404, 'No such check for this app');
+        return ok({ id: item.id, title: item.title, limits: item.limits || null, done: !!cur.done, by: cur.by || null, at: cur.at || null, verify: cur.verify || null });
+      }
       if (rest[0] === 'rescan' && M === 'POST') {
         limit(`import:${uid}`, 20, 3600000);
         await rescan(ctx, uid, slug);
@@ -682,7 +703,7 @@ export function createApp(ctx) {
         // What Liftoff proves itself only Verify ticks (lib/verify.mjs canProve).
         const item = CHECKLIST.find((c) => c.id === rest[1]);
         if (done && item && provableFor(ctx, uid, state)(item.id)) {
-          const inCode = item.id in CODE_CHECKS || ((state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id));
+          const inCode = item.id in CODE_CHECKS || CODE_READ.has(item.id) || ((state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id));
           throw new HttpError(400, inCode ? 'Liftoff checks this in your code. Fix it, then Rescan.' : 'Liftoff checks this itself. Press Verify.');
         }
         return save((s) => setCheck(s, rest[1], done, 'you'));

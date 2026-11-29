@@ -759,6 +759,34 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* The app's tile tips its hat. */
 .hero .avatar.lg { transition: transform var(--slow) var(--spring); }
 .hero .avatar.lg:hover { transform: rotate(-5deg) scale(1.05); }
+/* The proof behind a check: a toggle on the row, and what Liftoff asked,
+   what came back and the code it read, under it. */
+.proof-btn { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 6px 0 8px; margin-top: -1px; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--faint); font: inherit; font-size: 11.5px; cursor: pointer; transition: color var(--fast), background-color var(--fast), border-color var(--fast); }
+.proof-btn .i { width: 13px; height: 13px; transition: transform var(--mid) var(--ease); }
+.proof-btn:hover, .proof-btn:focus-visible { color: var(--ink); background: var(--hover); border-color: var(--line); }
+.proof-btn[aria-expanded="true"] { color: var(--ink); }
+.proof-btn[aria-expanded="true"] .i { transform: rotate(90deg); }
+.proof { margin: 2px 0 10px 27px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-solid); font-size: 12.5px; animation: proof-in var(--mid) var(--ease); }
+@keyframes proof-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.proof-head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; font-size: 12px; margin-bottom: 6px; }
+.proof-head .when { font-weight: 400; color: var(--faint); }
+.proof-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.proof-line { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: baseline; }
+.proof-line .src { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proof-line .body { min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.proof-line .where { font-family: var(--mono); font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.proof-line code { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.proof-line .ans { color: var(--muted); overflow-wrap: anywhere; }
+.proof-wait { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.proof-wait.bad { color: var(--bad); }
+.proof-limits { margin: 8px 0 0; color: var(--muted); }
+.proof-limits b { font-weight: 600; color: var(--ink); }
+.cat-note { color: var(--muted); padding: 2px 0 6px; }
+@media (max-width: 560px) {
+  .proof { margin-left: 0; }
+  .proof-line { grid-template-columns: 1fr; gap: 2px; }
+}
+
 
 /* ---------- motion off ---------- */
 @media (prefers-reduced-motion: reduce) {
@@ -769,3 +797,4 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   body::before { animation: none !important; }
   .step.running::after, .glow-border::after { animation: none !important; }
 }
+
