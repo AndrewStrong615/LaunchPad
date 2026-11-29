@@ -17,6 +17,7 @@
 // Neither needs a private key on this server.
 import crypto from 'node:crypto';
 import { HttpError } from './http.mjs';
+import { signInEmail } from './signin-email.mjs';
 
 const whole = (v, fallback) => (v !== undefined && v !== '' && Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : fallback);
 const clip = (s, n) => (typeof s === 'string' ? s.trim().slice(0, n) : '');
@@ -39,7 +40,10 @@ export const maskEmail = (email) => {
 const CODE_MINUTES = 15;
 const CODE_TRIES = 5;
 // Per address: a few codes each quarter hour, and a day's worth.
-const PER_ADDRESS = { window: 15 * 60_000, max: 3, day: 10 };
+// Per address: 3 codes in 15 minutes and 10 a day, with a wait between them
+// that grows (30 seconds after the first code, a minute after the second).
+const PER_ADDRESS = { window: 15 * 60_000, max: 3, day: 10, gap: 30_000 };
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export function signinConfig(env = {}, production = env.NODE_ENV === 'production') {
   // Tests and the free test kit point these at stand-ins. Production never does.
@@ -265,18 +269,38 @@ export class SignIn {
     return this.sent.day === new Date(this.now()).toISOString().slice(0, 10) ? this.sent.n : 0;
   }
 
+  // When this address can get its next code, and what it's waiting for.
+  nextSend(email, now = this.now()) {
+    const times = (this.asked.get(email) || []).filter((t) => now - t < 86_400_000);
+    const recent = times.filter((t) => now - t < PER_ADDRESS.window);
+    if (times.length >= PER_ADDRESS.day) return { at: times[times.length - PER_ADDRESS.day] + 86_400_000, why: 'day' };
+    if (recent.length >= PER_ADDRESS.max) return { at: recent[recent.length - PER_ADDRESS.max] + PER_ADDRESS.window, why: 'window' };
+    if (recent.length) return { at: recent.at(-1) + PER_ADDRESS.gap * recent.length, why: 'gap' };
+    return { at: now, why: null };
+  }
+
+  // Seconds until this address can get another code (0 means now).
+  againIn(email, now = this.now()) {
+    return Math.max(0, Math.ceil((this.nextSend(email, now).at - now) / 1000));
+  }
+
   // A code and a link for this address. Says nothing about whether an
   // account has it. Returns the code's id, kept in the browser's cookie so
-  // the code only works where it was asked for (the link works anywhere).
+  // the code only works where it was asked for (the link works anywhere),
+  // and how many seconds until it can ask again.
   async sendCode(email) {
     const now = this.now();
     const day = new Date(now).toISOString().slice(0, 10);
     if (this.sent.day !== day) this.sent = { day, n: 0 };
     if (this.sent.n >= this.cfg.email.daily) throw new HttpError(503, 'Email sign-in is busy today. Use another way in, or try again tomorrow.');
-    const times = (this.asked.get(email) || []).filter((t) => now - t < 86_400_000);
-    if (times.filter((t) => now - t < PER_ADDRESS.window).length >= PER_ADDRESS.max || times.length >= PER_ADDRESS.day) {
-      throw new HttpError(429, 'Several codes went to this address just now. Check your inbox, or wait 15 minutes.');
+    const wait = this.nextSend(email, now);
+    if (wait.at > now) {
+      const secs = Math.ceil((wait.at - now) / 1000);
+      if (wait.why === 'day') throw new HttpError(429, 'That’s 10 codes for this address today. Use another way in, or try again tomorrow.');
+      if (wait.why === 'window') throw new HttpError(429, `Three codes went to this address just now. Check your inbox and spam, or ask again in ${plural(Math.ceil(secs / 60), 'minute')}.`);
+      throw new HttpError(429, `Wait ${plural(secs, 'second')}, then ask for a new code.`);
     }
+    const times = (this.asked.get(email) || []).filter((t) => now - t < 86_400_000);
     const id = b64(18);
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const link = b64(32);
@@ -290,7 +314,7 @@ export class SignIn {
     if (this.asked.size > 20000) for (const [k, v] of this.asked) if (!v.some((t) => now - t < 86_400_000)) this.asked.delete(k);
     this.codes.set(id, entry);
     this.byLink.set(entry.link, id);
-    return id;
+    return { id, again: this.againIn(email, now) };
   }
 
   drop(id) {
@@ -305,12 +329,12 @@ export class SignIn {
     const c = typeof id === 'string' ? this.codes.get(id) : null;
     if (!c || this.now() > c.exp) {
       if (c) this.drop(id);
-      throw new HttpError(400, 'That code expired. Ask for a new one.');
+      throw new HttpError(400, 'That code expired. Send a new code.');
     }
-    if (c.tries >= CODE_TRIES) throw new HttpError(429, 'Too many tries. Ask for a new code.');
+    if (c.tries >= CODE_TRIES) throw new HttpError(429, 'Too many tries. Send a new code.');
     c.tries++;
     const digits = String(typed ?? '').replace(/\D/g, '');
-    if (!same(sha(digits), c.code)) throw new HttpError(400, c.tries >= CODE_TRIES ? 'Too many tries. Ask for a new code.' : 'That code isn’t right. Check the email and try again.');
+    if (!same(sha(digits), c.code)) throw new HttpError(400, c.tries >= CODE_TRIES ? 'Too many tries. Send a new code.' : 'That code isn’t right. Check the email and try again.');
     this.drop(id);
     return c.email;
   }
@@ -329,25 +353,9 @@ export class SignIn {
 
   async mail(to, code, link) {
     const e = this.cfg.email;
-    const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
-    const subject = `${spaced} is your Liftoff sign-in code`;
-    const text = [
-      `Your Liftoff sign-in code: ${spaced}`,
-      '',
-      'Or sign in with this link:',
-      link,
-      '',
-      `Both work once, for ${CODE_MINUTES} minutes. If you didn’t ask for this, ignore this email.`,
-    ].join('\n');
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Liftoff sign-in code</title></head><body style="margin:0;padding:24px;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#14161a">
-<div style="max-width:440px;margin:0 auto;background:#fff;border:1px solid #e4e6ea;border-radius:14px;padding:28px">
-<p style="margin:0 0 6px;font-size:15px;font-weight:600">Your Liftoff sign-in code</p>
-<p style="margin:0 0 20px;font-size:32px;letter-spacing:6px;font-weight:700;font-family:ui-monospace,Menlo,monospace">${spaced}</p>
-<p style="margin:0 0 20px"><a href="${link}" style="display:inline-block;background:#14161a;color:#fff;text-decoration:none;padding:10px 18px;border-radius:9px;font-size:14px;font-weight:600">Sign in to Liftoff</a></p>
-<p style="margin:0;font-size:13px;color:#5b616b">Both work once, for ${CODE_MINUTES} minutes. If you didn&rsquo;t ask for this, ignore this email.</p>
-</div></body></html>`;
+    const { subject, text, html } = signInEmail({ code, link, minutes: CODE_MINUTES, publicUrl: this.ctx.config.publicUrl });
     if (e.log) {
-      console.log(`[liftoff-cloud] sign-in email to ${to}: code ${spaced}, link ${link}`);
+      console.log(`[liftoff-cloud] sign-in email to ${to}: code ${code.slice(0, 3)} ${code.slice(3)}, link ${link}`);
       return;
     }
     let res;

@@ -73,8 +73,17 @@
     for (const el of document.querySelectorAll('.login-actions > *, #perm, .first-time')) el.hidden = true;
     $('link').hidden = false;
     $('link-go').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-      const r = await post('/auth/email/link', { token });
-      location.href = r.next || '/';
+      try {
+        const r = await post('/auth/email/link', { token });
+        location.href = r.next || '/';
+      } catch (err) {
+        // Used or expired: the way back to a new code takes the button's place.
+        $('link-intro').hidden = true;
+        $('link-go').hidden = true;
+        $('link-back').hidden = false;
+        $('link-back').focus();
+        throw err;
+      }
     }));
     $('link-go').focus();
     return;
@@ -115,18 +124,50 @@
 
   // Email: a code to type here, or the link in the same email.
   const codeIn = $('code').elements.code;
+  const again = $('code-again');
+  let asked = '';
+  let timer = null;
+  // "Send a new code" waits a little between emails (the server says how long).
+  const countdown = (secs) => {
+    clearInterval(timer);
+    const until = Date.now() + Math.max(0, Number(secs) || 0) * 1000;
+    const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      again.disabled = left > 0;
+      again.textContent = left <= 0 ? 'Send a new code' : left >= 60 ? `Send a new code in ${Math.ceil(left / 60)} min` : `Send a new code in ${left}s`;
+      if (left <= 0) clearInterval(timer);
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+  };
+  const codeSent = (r, text) => {
+    $('code-to').textContent = text;
+    codeIn.value = '';
+    codeIn.focus();
+    countdown(r.again ?? 30);
+  };
   $('email').addEventListener('submit', (e) => {
     e.preventDefault();
     const email = e.currentTarget.elements.email.value.trim();
     if (!email) return e.currentTarget.elements.email.focus();
     busy(e.submitter, async () => {
       const r = await post('/auth/email', { email });
+      asked = email;
       for (const el of document.querySelectorAll('.login-actions > *, #perm, .first-time')) el.hidden = true;
-      $('code-to').textContent = `We sent a code to ${r.to}. It works for 15 minutes.`;
       $('code').hidden = false;
-      codeIn.value = '';
-      codeIn.focus();
+      codeSent(r, `We sent a code to ${r.to}. It works for 15 minutes.`);
     });
+  });
+  again.addEventListener('click', async () => {
+    again.disabled = true;
+    showError('');
+    try {
+      const r = await post('/auth/email', { email: asked });
+      codeSent(r, `We sent a new code to ${r.to}. Earlier codes no longer work.`);
+    } catch (e) {
+      showError(e.message);
+      again.disabled = false;
+    }
   });
   const sendCode = (btn) => busy(btn, async () => {
     const r = await post('/auth/email/code', { code: codeIn.value });
@@ -146,6 +187,7 @@
     }
   });
   $('code-back').addEventListener('click', () => {
+    clearInterval(timer);
     showError('');
     showChoices();
     $('email').elements.email.focus();

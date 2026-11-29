@@ -54,11 +54,16 @@
           <p class="small" id="code-to" role="status">We sent a code to your email.</p>
           <label class="field"><span>6-digit code</span><input class="in code-in" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" required></label>
           <button class="btn primary big" type="submit">Sign in</button>
-          <p class="small code-more">No email? Check spam, or <button class="link" type="button" id="code-back">use another address</button>.</p>
+          <div class="code-more">
+            <button class="link" type="button" id="code-again" disabled>Send a new code</button>
+            <button class="link" type="button" id="code-back">Use another address</button>
+          </div>
+          <p class="small code-hint">No email after a minute? Check your spam folder.</p>
         </form>
         <div class="email-link" id="link" hidden>
-          <p class="small">You opened a sign-in link from your email.</p>
+          <p class="small" id="link-intro">You opened a sign-in link from your email.</p>
           <button class="btn primary big" type="button" id="link-go">Sign in to Liftoff</button>
+          <a class="btn primary big" id="link-back" href="/login" hidden>Get a new code</a>
         </div>
         <form method="post" action="/auth/dev" id="dev" hidden>
           <button class="btn big" type="submit">

@@ -162,8 +162,42 @@ test('each way in is off until its settings are set, and the sign-in page says G
   assert.match(html, /Continue with Google/);
   assert.match(html, /Continue with Apple/);
   assert.match(html, /Email me a code/);
+  assert.match(html, /id="code-again" disabled>Send a new code</);
+  assert.match(html, /id="code-back">Use another address</);
   assert.doesNotMatch(html, /style=|<script>[^<]/);
   assert.match(fs.readFileSync(path.join(PUBLIC, 'login.js'), 'utf8'), /signups: 'Too many new accounts from this network today/);
+});
+
+test('the sign-in email: logo, a big code, a one-tap button, dark mode and a plain-text copy', async (t) => {
+  const { srv, f, open } = await start();
+  t.after(() => srv.stop());
+  await open().post('/auth/email', { email: 'mo@example.org' });
+  const mail = f.mail.at(-1);
+  const code = f.lastCode();
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  assert.equal(mail.subject, `${spaced} is your Liftoff sign-in code`);
+  // HTML for email apps: tables, a hosted logo by the name in text, dark mode where supported.
+  assert.match(mail.html, new RegExp(`<img src="${srv.base.replace(/[.:/]/g, '\\$&')}/email/logo\\.png" width="36" height="36" alt=""`));
+  assert.match(mail.html, /<meta name="color-scheme" content="light dark">/);
+  assert.match(mail.html, /@media \(prefers-color-scheme:dark\)/);
+  assert.match(mail.html, /\[data-ogsc\] \.ink/);
+  assert.match(mail.html, /<meta name="format-detection" content="telephone=no/);
+  assert.match(mail.html, new RegExp(`>${spaced}</span>`));
+  assert.match(mail.html, /<a href="[^"]+\/login\?signin=[A-Za-z0-9_-]+" target="_blank"[^>]*>Sign in to Liftoff<\/a>/);
+  assert.match(mail.html, /It works once, for 15 minutes\. Didn’t ask for it\? Ignore this email\./, 'preview text');
+  assert.doesNotMatch(mail.html, /<svg|<script|font:\d/);
+  // The same thing in plain text.
+  assert.match(mail.text, new RegExp(`^Your Liftoff sign-in code: ${spaced}\n`));
+  assert.match(mail.text, /Nobody can sign in without the code\./);
+  assert.match(mail.text, /\/login\?signin=/);
+  // The logo is served to any email app.
+  const r = await fetch(`${srv.base}/email/logo.png`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+  assert.equal(r.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  const png = Buffer.from(await r.arrayBuffer());
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  assert.equal(png.readUInt32BE(16), 108);
 });
 
 test('Google: a new account by its checked address, the same one next time, and every check on the way back', async (t) => {
@@ -265,12 +299,15 @@ test('Apple: its form post waits for the browser, and the token must be signed b
 test('Email: a code that works once where it was asked for, a link that works once anywhere, and limits on both', async (t) => {
   const { srv, f, open } = await start();
   t.after(() => srv.stop());
+  // The sign-in clock, moved on by hand to get past the wait between codes.
+  let shift = 0;
+  srv.ctx.signin.now = () => Date.now() + shift;
   const b = open();
   let r = await b.post('/auth/email', { email: 'not an email' });
   assert.equal(r.status, 400);
   r = await b.post('/auth/email', { email: '  Lin@Example.org ' });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { sent: true, to: 'l••@example.org' });
+  assert.deepEqual(r.body, { sent: true, to: 'l••@example.org', again: 30 });
   const mail = f.mail.at(-1);
   assert.deepEqual(mail.to, ['lin@example.org']);
   assert.equal(mail.from, ALL.LIFTOFF_SIGNIN_EMAIL_FROM);
@@ -301,6 +338,7 @@ test('Email: a code that works once where it was asked for, a link that works on
   assert.equal(r.status, 400);
 
   // The link, on another device, once. The sign-in page opens even for someone signed in.
+  shift += 31_000;
   r = await b.post('/auth/email', { email: 'lin@example.org' });
   const link = f.lastLink();
   assert.equal((await b.get(`/login?signin=${link}`)).status, 200);
@@ -324,21 +362,48 @@ test('Email: a code that works once where it was asked for, a link that works on
   r = await c.post('/auth/email/code', { code: right });
   assert.equal(r.status, 429);
 
-  // Only the newest code for an address works.
+  // Send a new code: a short wait first (30 seconds, then a minute), and
+  // only the newest code for an address works.
   const d = open();
-  await d.post('/auth/email', { email: 'two@example.org' });
+  r = await d.post('/auth/email', { email: 'two@example.org' });
+  assert.equal(r.body.again, 30);
   const first = f.lastCode();
   const firstLink = f.lastLink();
-  await d.post('/auth/email', { email: 'two@example.org' });
-  if (first !== f.lastCode()) assert.equal((await d.post('/auth/email/code', { code: first })).status, 400);
-  assert.equal((await open().post('/auth/email/link', { token: firstLink })).status, 400);
-
-  // A few codes per address per quarter hour.
-  r = await d.post('/auth/email', { email: 'two@example.org' });
-  assert.equal(r.status, 200);
+  const sent = f.mail.length;
   r = await d.post('/auth/email', { email: 'two@example.org' });
   assert.equal(r.status, 429);
-  assert.match(r.body.error, /wait 15 minutes/);
+  assert.equal(r.body.error, 'Wait 30 seconds, then ask for a new code.');
+  assert.equal(f.mail.length, sent, 'nothing sent while waiting');
+  shift += 31_000;
+  r = await d.post('/auth/email', { email: 'two@example.org' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.again, 60);
+  if (first !== f.lastCode()) assert.equal((await d.post('/auth/email/code', { code: first })).status, 400);
+  assert.equal((await open().post('/auth/email/link', { token: firstLink })).status, 400);
+  // The new code works.
+  r = await d.post('/auth/email/code', { code: f.lastCode() });
+  assert.equal(r.status, 200);
+
+  // Three codes per address per quarter hour, then the wait says how long.
+  shift += 61_000;
+  r = await d.post('/auth/email', { email: 'two@example.org' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.again, 15 * 60 - 92);
+  shift += 61_000;
+  r = await d.post('/auth/email', { email: 'two@example.org' });
+  assert.equal(r.status, 429);
+  assert.match(r.body.error, /^Three codes went to this address just now\. Check your inbox and spam, or ask again in 13 minutes\.$/);
+
+  // Ten a day per address, whatever the network.
+  for (let i = 0; i < 10; i++) {
+    shift += 16 * 60_000;
+    r = await open({ ip: `203.0.113.${50 + i}` }).post('/auth/email', { email: 'busy@example.org' });
+    assert.equal(r.status, 200, `code ${i + 1}`);
+  }
+  shift += 16 * 60_000;
+  r = await open({ ip: '203.0.113.70' }).post('/auth/email', { email: 'busy@example.org' });
+  assert.equal(r.status, 429);
+  assert.match(r.body.error, /10 codes for this address today/);
 
   // Resend saying no: a plain message, nothing about Resend.
   f.mailStatus = 429;
