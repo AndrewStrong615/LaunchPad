@@ -27,6 +27,7 @@ import tls from 'node:tls';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { checklistFor } from '../../lib/catalog.mjs';
+import { onSite } from '../../lib/state.mjs';
 import { readJson, writeJson } from './store.mjs';
 import { guardedLookup } from './safe-fetch.mjs';
 import { HttpError } from './http.mjs';
@@ -248,11 +249,13 @@ export class Watcher {
     return { watching: !why, why, pro };
   }
 
-  // The address the uptime check asks for: the health path when one is set.
+  // The address the uptime check asks for: the live address itself, or the
+  // health path on its site when one is set. An app under a path (a GitHub
+  // Pages project site) is checked there, not at the host's root.
   target(state) {
     if (!state.liveUrl) return null;
     try {
-      return new URL(state.config?.['health.path'] || '/', state.liveUrl).href;
+      return state.config?.['health.path'] ? onSite(state.liveUrl, state.config['health.path']) : new URL(state.liveUrl).href;
     } catch {
       return state.liveUrl;
     }
@@ -345,8 +348,17 @@ export class Watcher {
       detail = `didn't answer (${clip(e.cause?.code || e.code || e.message, 120)})`;
     }
     const ms = ok ? Date.now() - started : null;
-    const host = new URL(url).host;
+    // How people know the site: its host, and its path when it lives under one.
+    const site = ((u) => u.host + u.pathname.replace(/\/+$/, ''))(new URL(state.liveUrl || url));
     return this.update(uid, slug, (w) => {
+      // A new address (the live address or the health path changed): what the
+      // old one did says nothing about this one, so its history starts again,
+      // and an outage of the old address closes without telling anyone.
+      if (w.uptime?.url && w.uptime.url !== url) {
+        Object.assign(w, { uptime: null, samples: [], days: {}, first: null, since: null });
+        const old = w.incidents.find((i) => i.key === 'down' && !i.closedAt);
+        if (old) Object.assign(old, { closedAt: new Date(t0).toISOString(), closeDetail: `Liftoff checks ${url} now` });
+      }
       const before = w.uptime;
       const streak = ok ? 0 : (before?.ok === false ? before.streak || 1 : 0) + 1;
       w.uptime = { at: new Date(t0).toISOString(), ok, status, ms, detail, url, streak };
@@ -361,13 +373,13 @@ export class Watcher {
       w.days = Object.fromEntries(keep.map((k) => [k, w.days[k]]));
       if (ok) {
         const open = w.incidents.find((i) => i.key === 'down' && !i.closedAt);
-        return this.close(w, 'down', t0, open ? `${host} answered again` : null);
+        return this.close(w, 'down', t0, open ? `${site} answered again` : null);
       }
       if (streak >= DOWN_AFTER) {
         // The incident starts at the first failed check, not the one that confirmed it.
         let first = t0;
         for (let i = w.samples.length - 1; i >= 0 && w.samples[i][1] === 0; i--) first = w.samples[i][0] * 1000;
-        return this.open(w, 'down', 'down', `${host} is down`, `${url} ${detail}`, first);
+        return this.open(w, 'down', 'down', `${site} is down`, `${url} ${detail}`, first);
       }
       return [];
     });

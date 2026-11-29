@@ -526,7 +526,9 @@ export class RunManager {
     run.endedAt = at;
     run.stopRequested = false;
     this.push(run, { id: ev.id, at, kind: 'status', text: run.status === 'stopped' ? 'Stopped' : `${this.name} finished. Send a message to keep going.` });
-    if (run.mode === 'upload') this.collectOutputs(run).catch(() => {});
+    // Files Pilot left in /mnt/session/outputs show as downloads on the run:
+    // an uploaded app's patch and zip, or a file GitHub wouldn't take.
+    this.collectOutputs(run, run.mode === 'upload' ? 3 : 1).catch(() => {});
     this.ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at, msg: `Cloud run ${run.status}` }));
     // After "Fix it", every check runs again, so what the fix put right live
     // (a service setting, say) closes now. Code fixes close once their pull
@@ -615,8 +617,8 @@ export class RunManager {
     meterStep(run, step, status, run.cost ?? null);
   }
 
-  async collectOutputs(run) {
-    for (let i = 0; i < 3; i++) {
+  async collectOutputs(run, tries = 3) {
+    for (let i = 0; i < tries; i++) {
       const files = [];
       for await (const f of this.client.beta.files.list({ scope_id: run.sessionId, betas: ['managed-agents-2026-04-01'] })) {
         files.push({ id: f.id, filename: f.filename, size: f.size_bytes ?? null });
@@ -626,7 +628,7 @@ export class RunManager {
         this.save(run);
         return;
       }
-      await sleep(1500);
+      if (i < tries - 1) await sleep(1500);
     }
   }
 

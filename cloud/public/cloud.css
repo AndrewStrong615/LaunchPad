@@ -581,7 +581,9 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .email-signin .in, .email-code .in { min-height: 44px; border-radius: 12px; font-size: 14px; }
 .email-code .code-in { font-size: 20px; letter-spacing: .3em; text-align: center; font-family: var(--mono, ui-monospace, Menlo, monospace); }
 .email-code > .small, .email-link > .small { margin: 0 2px; color: var(--ink-2); }
-.email-code .code-more { color: var(--muted); }
+.email-code .code-more { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin: 2px 2px 0; font-size: 13px; }
+.email-code .code-more button.link:disabled { color: var(--muted); text-decoration: none; cursor: default; font-variant-numeric: tabular-nums; }
+.email-code .code-hint { margin: 0 2px; color: var(--muted); }
 .email-link { display: flex; flex-direction: column; gap: 12px; }
 .ob-connect { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
 .ob-connect p { margin: 0; flex: 1 1 240px; }

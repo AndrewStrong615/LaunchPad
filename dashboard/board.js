@@ -198,7 +198,9 @@ function avatar(app, size) {
   }
   return h('span', { class: cls, style: { '--c': colorFor(app.slug) }, 'aria-hidden': 'true' }, (app.name || '?')[0].toUpperCase());
 }
-function host(url) { try { return new URL(url).host; } catch { return url; } }
+// The site's address without https:// : the host, and the path when the app
+// lives under one (me.github.io/my-app).
+function host(url) { try { const u = new URL(url); return u.host + u.pathname.replace(/\/+$/, ''); } catch { return url; } }
 function doneCount(a) { return a.stepsDone + a.checksDone; }
 function totalCount(a) { return a.stepsTotal + a.checksTotal; }
 function pct(a) { return totalCount(a) ? Math.round((doneCount(a) / totalCount(a)) * 100) : 0; }

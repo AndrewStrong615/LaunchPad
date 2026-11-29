@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  addDeploy, addTask, recordChange, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
+  addDeploy, addTask, liveAddressChanged, recordChange, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
 } from '../../lib/state.mjs';
 import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
@@ -168,12 +168,28 @@ export function validateLiveUrl(value) {
     bad();
   }
   if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || !u.hostname.includes('.')) bad();
-  return u.origin;
+  return u.origin + sitePath(u);
+}
+
+// Hosts that serve each project under its own path: a GitHub Pages project
+// site is at https://me.github.io/my-app/.
+const PROJECT_PAGES = /\.(github\.io|gitlab\.io|codeberg\.page)$/i;
+
+// Where the app lives on its host. Mostly the root: a pasted page like
+// /pricing means the site at /. On a project-pages host it's the project's
+// folder, and an address ending in / names a folder the app lives in
+// (https://example.com/app/). The query and #fragment always go.
+function sitePath(u) {
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (PROJECT_PAGES.test(u.hostname)) return parts[0] && !parts[0].includes('.') ? `/${parts[0]}/` : '';
+  return parts.length && u.pathname.endsWith('/') ? `/${parts.join('/')}/` : '';
 }
 
 export function setLiveUrl(state, url) {
   if ((state.liveUrl || null) === url) return state;
+  const before = state.liveUrl;
   state.liveUrl = url;
+  liveAddressChanged(state, before);
   state.log.push({ at: new Date().toISOString(), msg: url ? `Live address set to ${url}` : 'Live address removed' });
   return state;
 }

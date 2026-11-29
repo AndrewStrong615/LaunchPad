@@ -117,7 +117,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **"I ticked everything and Verify did nothing"**: shield checks can't be ticked by hand, and Verify can only prove what it can reach. The *Last Verify* line has a button for each thing the waiting checks need.
 - **"My ticks don't change readiness" / "Verify kept my ticks"**: that's on purpose. Ticks on *Your own checklist* are notes for the owner; readiness only counts what Liftoff proved, and Verify never changes the owner's own ticks.
 - **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts. Signed in another way: press *Connect GitHub* first.
-- **No sign-in code arrived**: check spam, wait a minute, then ask again (a new code replaces the last one). Codes work for 15 minutes, in the browser that asked; the link in the email works on any device. Or sign in another way.
+- **No sign-in code arrived**: check spam, then press *Send a new code* under the code box (it's ready after 30 seconds, then a minute; 3 codes per 15 minutes). A new code replaces the last one. Codes work for 15 minutes, in the browser that asked; the button in the email works on any device. Or sign in another way.
 - **"That GitHub account has its own Liftoff account"**: sign out, then sign in with GitHub to use that account.
 - **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.
