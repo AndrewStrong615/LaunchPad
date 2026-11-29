@@ -129,6 +129,9 @@ export function loadConfig(env = process.env) {
       on: env.LIFTOFF_WATCH !== '0',
       uptimeMinutes: positive(env.LIFTOFF_UPTIME_MINUTES, 5),
       dailyHours: positive(env.LIFTOFF_DAILY_CHECK_HOURS, 24),
+      // How often Stripe is asked about payment events it couldn't deliver to
+      // an app's webhook (pay-delivery). 0 leaves it to the daily check.
+      deliveryMinutes: env.LIFTOFF_DELIVERY_MINUTES === '0' ? 0 : positive(env.LIFTOFF_DELIVERY_MINUTES, 60),
       // How often open pull requests are looked at, where checking them is on (lib/prs.mjs).
       prMinutes: positive(env.LIFTOFF_PR_CHECK_MINUTES, 10),
       // The weekly digest (lib/digest.mjs): which day (0 Sunday … 6 Saturday)

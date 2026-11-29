@@ -1868,7 +1868,7 @@
     const head = h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'),
       w.watching ? h('span', { class: `pill sm ${WATCH_TONE[w.status] || ''}` }, w.status === 'pending' || w.status === 'checking' ? h('span', { class: 'd' }) : null, WATCH_WORD[w.status] || w.status) : null,
       h('span', { class: 'end sub' }, w.watching && w.uptime ? `Checked ${ago(w.uptime.at)}` : w.paused ? 'Paused' : ''));
-    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} every ${w.everyMinutes} minutes, runs every check again once a day, and tells you when something breaks.`;
+    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} every ${w.everyMinutes} minutes, runs every check again once a day${w.delivery ? ', asks Stripe every hour about payment events your webhook didn’t take' : ''}, and tells you when something breaks.`;
 
     // Pro (lib/billing.mjs) pays for watching. It's managed on the Plan tab;
     // here one line says where it stands.
@@ -1987,6 +1987,13 @@
     };
     const recent = w.incidents.recent;
     const label = { up: 'Up', down: 'Down', part: 'Partly down', none: 'Not checked' };
+    // Payment events Stripe couldn't deliver to the webhook (pay-delivery), every hour.
+    const dl = w.delivery;
+    const deliveryLine = !dl ? null
+      : !dl.at ? 'Stripe’s payment deliveries are checked within a few minutes, then every hour.'
+      : dl.ok === true ? `Stripe delivered every payment event to the webhook, checked ${ago(dl.at)}. Checked every hour.`
+      : dl.ok === false ? `Some payment events didn’t reach the webhook, checked ${ago(dl.at)}. Checked every hour.`
+      : `Payment deliveries: ${String(dl.detail || 'not checked yet').replace(/[.\s]+$/, '')}.`;
     const certLine = d?.cert && !d.cert.error && d.cert.days !== null ? `HTTPS certificate good for ${d.cert.days} more day${d.cert.days === 1 ? '' : 's'}` : null;
     const domainLine = d?.domain?.days !== null && d?.domain?.days !== undefined ? `${d.domain.name} registered for ${d.domain.days} more day${d.domain.days === 1 ? '' : 's'}` : null;
     return h('section', { class: `card watch${w.status === 'down' ? ' down' : ''}` }, head,
@@ -2003,6 +2010,7 @@
         fixBlock(),
         h('ul', { class: 'watch-lines' },
           d ? h('li', { key: 'daily', class: d.failed ? 'bad' : '' }, icon(d.failed ? 'x' : 'checkCircle'), h('span', {}, `Every check ran again ${ago(d.at)}: ${d.passed} passed${d.failed ? `, ${d.failed} failing` : ''}. Next run ${soon(d.next)}.`)) : h('li', { key: 'daily', class: 'wait' }, icon('clock'), h('span', {}, 'Every check runs again within a few minutes, then once a day.')),
+          deliveryLine ? h('li', { key: 'delivery', class: dl.ok === false ? 'bad' : dl.ok === true ? '' : 'wait' }, icon(dl.ok === false ? 'x' : dl.ok === true ? 'checkCircle' : 'clock'), h('span', {}, deliveryLine)) : null,
           certLine ? h('li', { key: 'cert', class: d.cert.days <= 14 || d.cert.trusted === false ? 'bad' : '' }, icon(d.cert.days <= 14 || d.cert.trusted === false ? 'x' : 'checkCircle'), h('span', {}, certLine)) : null,
           domainLine ? h('li', { key: 'domain', class: d.domain.days <= 30 ? 'bad' : '' }, icon(d.domain.days <= 30 ? 'x' : 'checkCircle'), h('span', {}, domainLine)) : null),
         recent.length ? h('details', { class: 'watch-history' },

@@ -10,7 +10,7 @@ description: Add a health endpoint, an uptime check and alerts for downtime, cra
 3. **Alerts** (default to email; ask whether they want Slack and, if so, have them add a `SLACK_WEBHOOK_URL` secret):
    - Downtime: the uptime workflow (GitHub emails on failure).
    - Crash spike: a Sentry metric alert when errors are more than 3× the weekly average in an hour.
-   - Failed webhooks: Stripe emails on failing webhook deliveries by default; confirm the account email is right.
+   - Failed webhooks: Stripe emails on failing webhook deliveries by default; confirm the account email is right. `liftoff verify --only pay-delivery` lists the events Stripe couldn't deliver in the last 7 days, and Liftoff Cloud asks every hour for watched apps and alerts in Slack or Discord (it ticks `pay-alerts` itself then). In the webhook's code, report failures to Sentry and answer with a 500 so Stripe retries (`pay-hook-alert`, `pay-hook-retry`).
    - Failed payments: turn on Stripe Smart Retries and customer emails for failed payments (Billing settings). That's a dashboard setting: add a task with the link if you can't set it via API.
 4. Verify: `liftoff verify --only mon-uptime`.
 

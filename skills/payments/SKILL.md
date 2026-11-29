@@ -10,6 +10,8 @@ Goal: a user can upgrade to the app's paid tier, the app knows they're paid, and
 ## Decide the offer
 From reading the app, propose the paid tier (name it "<App> Pro"), what it unlocks, and prices (default: monthly + yearly, yearly ≈ 2 months free). Confirm with the user in one line before creating products.
 
+A shop, a bakery, a restaurant or anything else that sells orders rather than a plan: use Checkout with `mode: 'payment'` (prices from the app's own menu or catalog can go in `price_data`), and the webhook needs only `checkout.session.completed` (plus `checkout.session.async_payment_succeeded` if delayed payment methods are on). Liftoff checks it as one-time sales from the code.
+
 ## Web (Stripe)
 1. Install `stripe` (server) and, if the client needs it, `@stripe/stripe-js`.
 2. Create the product and prices via the API, keys injected: `liftoff exec --only stripe -- node scripts/create-stripe-products.mjs` (write the script; idempotent by `lookup_key`). Or `liftoff exec --only stripe -- stripe products create ...` if the Stripe CLI exists.
@@ -17,6 +19,7 @@ From reading the app, propose the paid tier (name it "<App> Pro"), what it unloc
    - `POST /api/checkout` → Checkout Session (`mode: 'subscription'`, `client_reference_id` = user id, success/cancel URLs).
    - `POST /api/portal` → Billing Portal session.
    - `POST /api/stripe/webhook` → verify with `stripe.webhooks.constructEvent` and the raw body; on `checkout.session.completed`, `customer.subscription.updated|deleted` update the user's `plan` in the database (Supabase table `subscriptions` if Supabase is used); on `invoice.payment_failed` send the failed-payment email if the email step is done.
+   - When handling an event fails (the database write, a call to a POS or another service), the webhook must answer with an error (500), never 200, so Stripe tries again; report the error (Sentry's `captureException`, or the app's error tracker) so someone is told; check every answer (Supabase returns `{ error }` instead of throwing, `fetch` doesn't fail on a 500: check `res.ok`); give calls to other services a time limit (`signal: AbortSignal.timeout(5000)`); and make the work safe to repeat (upsert by the event or session id), since Stripe's retries can bring the same event twice. `liftoff scan` checks the first four (`pay-hook-retry`, `pay-hook-alert`, `pay-hook-calls`, and `pay-hook-found` for a webhook at all).
    - Register the webhook endpoint in Stripe at the **deployed** URL (`<live url>/api/stripe/webhook`). Hosting runs before payments for this reason; for local work use `stripe listen --forward-to`. Record it: `liftoff record payments --resource stripe:webhook:<id>`.
 4. Paywall UI: an upgrade screen listing Pro features with yearly preselected, plus a gate component/hook (`usePro()`) that reads the server-side entitlement. Never trust a client flag.
 5. Put `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and price ids in the host's env vars, not the repo.
@@ -38,7 +41,7 @@ These are merchants of record: they collect and file sales tax for the user, for
 
 ## Record
 - Each file you add or change: `liftoff record payments --file <path>`; each product/price: `liftoff record payments --resource stripe:price:<id>`.
-- Check with `liftoff verify --only pay-products,pay-webhook` before marking done.
+- Check with `liftoff verify --only pay-products,pay-webhook` and `liftoff scan` before marking done. `pay-delivery` (events Stripe couldn't deliver to the webhook) and the `pay-hook-*` checks come from Stripe and the code: fix what they say instead of ticking them.
 - `liftoff step payments done --provider stripe` / `liftoff step paywall done --provider revenuecat`
 - Tick: `pay-sdk`, `pay-webhook`, `pay-entitlement`, `pay-portal`, `pay-restore` (mobile), `pay-products` (once products exist).
 - Task (blocks release): "Switch payments to live keys" unless the user already went live. `/liftoff:go-live` does that switch.

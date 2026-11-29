@@ -192,7 +192,7 @@ export class KeyLog {
   }
 }
 
-const BY = { 'daily check': 'the daily check', report: 'a launch report', 'purchase test': 'the purchase test' };
+const BY = { 'daily check': 'the daily check', 'delivery check': 'the payment delivery check', report: 'a launch report', 'purchase test': 'the purchase test' };
 
 // One line of the log in words, without the key's name or the time.
 export function useText(e, app, assistant = 'Pilot') {
