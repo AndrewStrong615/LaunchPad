@@ -551,11 +551,11 @@ function featureNote(f) {
 // How a change moved the launch: "2 fewer launch steps, 9 fewer checks".
 function changeWords(before, after) {
   const d = (n, one, many) => (n === 0 ? null : `${Math.abs(n)} ${n > 0 ? 'more' : 'fewer'} ${Math.abs(n) === 1 ? one : many}`);
-  return [d(after.stepsTotal - before.stepsTotal, 'launch step', 'launch steps'), d(after.checksTotal - before.checksTotal, 'check', 'checks'), d(after.openTasks - before.openTasks, 'to-do', 'to-dos')].filter(Boolean).join(', ');
+  return [d(after.stepsTotal - before.stepsTotal, 'launch step', 'launch steps'), d(after.checks - before.checks, 'check', 'checks'), d(after.openTasks - before.openTasks, 'to-do', 'to-dos')].filter(Boolean).join(', ');
 }
 
 async function toggleFeature(app, f, btn) {
-  const before = { stepsTotal: app.stepsTotal, checksTotal: app.checksTotal, openTasks: app.openTasks };
+  const before = { stepsTotal: app.stepsTotal, checks: app.checklist.length, openTasks: app.openTasks };
   btn.disabled = true;
   try {
     await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on: !f.on }) });
@@ -631,7 +631,7 @@ function profileCard(app) {
   const key = `profile:${app.slug}`;
   const asking = !p.confirmedAt;
   const open = asking || !!state.open[key];
-  const counts = `${plural(app.stepsTotal, 'launch step')} · ${plural(app.checksTotal, 'check')} · ${plural(app.openTasks, 'to-do')} for you`;
+  const counts = `${plural(app.stepsTotal, 'launch step')} · ${plural(app.checklist.length, 'check')} · ${plural(app.openTasks, 'to-do')} for you`;
   if (!open) {
     const on = p.features.filter((f) => f.on);
     return h('section', { class: 'card does slim', key: 'profile' },
@@ -778,14 +778,6 @@ function lastVerify(app) {
     })) : null);
 }
 
-// One line saying which checks Liftoff proves and which you tick.
-function proofKey(app) {
-  if (!app.checklist.some((c) => c.proves)) return null;
-  return h('div', { class: 'proof-key small', key: 'key', title: 'Liftoff proves the shield checks itself, so they can’t be ticked by hand. A tick is your word, not proof, and never counts toward Launch certified.' },
-    h('span', {}, icon('shieldEmpty'), 'Liftoff proves these with Verify'),
-    h('span', {}, h('span', { class: 'box' }), 'You tick these yourself'));
-}
-
 function checkRow(app, c) {
   if (!c.proves) {
     const by = c.done && c.by && c.by !== 'you' ? BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}` : null;
@@ -835,34 +827,60 @@ async function verifyNow(app) {
   }
 }
 
+// Where each check is: the cloud marks the checks Liftoff proves (c.proves).
+// Then Release readiness holds only those, and only what Liftoff ticked
+// counts; the rest go on the owner's own checklist, which doesn't count.
+// Without the marks (the local Flight Board) every check is one list.
+const splitChecks = (app) => app.checklist.some((c) => 'proves' in c);
+// A check Liftoff proves counts when Liftoff ticked it; the others when ticked.
+const counted = (c) => (!c.proves ? !!c.done : c.done && (c.by === 'verified' || c.by === 'auto'));
+
+// Checks by category, each a fold with a meter. Open what needs a look: a
+// category with a failing check, or else the first one that isn't complete.
+function checkCats(app, list, keyOf) {
+  const cats = [...new Set(list.map((c) => c.category))];
+  const failing = new Set(list.filter((c) => c.verify?.ok === false).map((c) => c.category));
+  const firstOpen = cats.find((cat) => list.some((c) => c.category === cat && !counted(c)));
+  return cats.map((cat) => {
+    const items = list.filter((c) => c.category === cat);
+    const done = items.filter(counted).length;
+    const key = keyOf(cat);
+    const isOpen = key in state.open ? state.open[key] : failing.size ? failing.has(cat) : cat === firstOpen;
+    return h('details', { class: 'cat', key: `cat-${cat}`, open: isOpen, ontoggle: (e) => { state.open[key] = e.target.open; } },
+      h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
+        failing.has(cat) ? h('span', { class: 'cat-bad', title: 'Something here didn’t pass' }, icon('x')) : null,
+        h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
+        h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
+      h('div', { class: 'items' }, items.map((c) => checkRow(app, c))));
+  });
+}
+
 function readinessCard(app) {
-  const cats = [...new Set(app.checklist.map((c) => c.category))];
-  const openKey = (cat) => `${app.slug}:${cat}`;
+  const split = splitChecks(app);
+  const list = split ? app.checklist.filter((c) => c.proves) : app.checklist;
   const busy = !!state.verifying[app.slug];
-  // Open what needs a look: categories with a failing check, or else the
-  // first one that isn't complete.
-  const failing = new Set(app.checklist.filter((c) => c.verify?.ok === false).map((c) => c.category));
-  const firstOpen = cats.find((cat) => app.checklist.some((c) => c.category === cat && !c.done));
   return h('section', { class: 'card', key: 'readiness' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Release readiness'), h('span', { class: 'count' }, `${app.checksDone}/${app.checksTotal}`),
       h('span', { class: 'end' },
         busy ? h('span', { class: 'sub' }, 'Verifying…') : app.lastVerifiedAt ? null : h('span', { class: 'sub' }, 'Not verified yet'),
         h('button', { class: 'btn', disabled: busy, 'aria-busy': busy ? 'true' : 'false', title: 'Check against the live site and connected services', onclick: () => verifyNow(app) }, icon(busy ? 'spinner' : 'checkCircle', busy ? 'spin' : ''), busy ? 'Verifying' : 'Verify'))),
+    split ? h('div', { class: 'list-note small', key: 'note' }, icon('shieldEmpty'), 'Liftoff proves these itself, so only its proof counts here. Nothing to tick: press Verify.') : null,
     lastVerify(app),
-    proofKey(app),
-    cats.map((cat) => {
-      const items = app.checklist.filter((c) => c.category === cat);
-      const done = items.filter((c) => c.done).length;
-      const key = openKey(cat);
-      const isOpen = key in state.open ? state.open[key] : failing.size ? failing.has(cat) : cat === firstOpen;
-      return h('details', { class: 'cat', key: `cat-${cat}`, open: isOpen, ontoggle: (e) => { state.open[key] = e.target.open; } },
-        h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
-          failing.has(cat) ? h('span', { class: 'cat-bad', title: 'Something here didn’t pass' }, icon('x')) : null,
-          h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
-          h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
-        h('div', { class: 'items' }, items.map((c) => checkRow(app, c))));
-    }),
+    list.length ? checkCats(app, list, (cat) => `${app.slug}:${cat}`) : h('div', { class: 'empty-row' }, 'Liftoff has nothing it can prove for this app yet.'),
     leftOutChecks(app));
+}
+
+// The checks Liftoff can't check from outside the app: the owner ticks them
+// as they go. Their word, so they don't move readiness and Verify leaves them.
+function ownChecksCard(app) {
+  if (!splitChecks(app)) return null;
+  const list = app.checklist.filter((c) => !c.proves);
+  if (!list.length) return null;
+  return h('section', { class: 'card', key: 'own-checks' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Your own checklist'), h('span', { class: 'count' }, `${app.ownDone}/${app.ownTotal}`)),
+    h('div', { class: 'list-note small', key: 'note' }, h('span', { class: 'box', 'aria-hidden': 'true' }),
+      'Liftoff can’t check these from outside your app, so tick them as you do them. They’re your notes: they don’t count toward readiness, and Verify leaves them as you set them.'),
+    checkCats(app, list, (cat) => `${app.slug}:own:${cat}`));
 }
 
 function deploysCard(app) {
@@ -933,7 +951,7 @@ function tabPanel(app, id) {
       twoCols([needsYouCard(app), stepsCard(app)], [hook('launchSide', app), activityCard(app)]),
     ];
   }
-  if (id === 'checks') return twoCols([hook('checksTop', app), readinessCard(app)], hook('checksSide', app));
+  if (id === 'checks') return twoCols([hook('checksTop', app), readinessCard(app), ownChecksCard(app)], hook('checksSide', app));
   if (id === 'live') {
     const main = slot(hook('liveMain', app));
     return main.length ? twoCols(main, [deploysCard(app), pulseCard(app)]) : twoCols(deploysCard(app), pulseCard(app));

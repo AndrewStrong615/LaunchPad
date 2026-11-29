@@ -135,7 +135,8 @@ export function pageContext({ where = {}, app = null, apps = [], account = {}, e
     const does = Object.entries(app.features || {}).filter(([, on]) => on).map(([k]) => k);
     L.push(`What it does: ${does.join(', ') || 'none of payments, accounts, database, email, AI, uploads, community'}${app.profile?.confirmedAt ? '' : ' (guessed from the code, not confirmed with Looks right yet)'}.`);
     L.push(`Live address: ${app.liveUrl || 'none yet'}.`);
-    L.push(`Readiness: ${app.stepsDone} of ${app.stepsTotal} steps done, ${app.checksDone} of ${app.checksTotal} checks pass, ${app.openTasks} open tasks${app.blockingTasks ? ` (${app.blockingTasks} block release)` : ''}.`);
+    L.push(`Readiness: ${app.stepsDone} of ${app.stepsTotal} steps done, ${app.checksDone} of ${app.checksTotal} checks Liftoff proves pass, ${app.openTasks} open tasks${app.blockingTasks ? ` (${app.blockingTasks} block release)` : ''}.`);
+    if (app.ownTotal) L.push(`Their own checklist (checks Liftoff can't check; ticks are their word and don't count toward readiness, and Verify leaves them alone): ${app.ownDone} of ${app.ownTotal} ticked.`);
     if (app.nextAction) L.push(`Do this next: ${tidy(sentences([app.nextAction.title, app.nextAction.why, app.nextAction.do]), 300)}`);
     const steps = (app.steps || []).map((s) => `${s.label}: ${STEP_WORD[s.status] || s.status}${s.status === 'blocked' && s.note ? ` (${tidy(s.note, 80)})` : ''}${s.waitingOn?.length && s.status === 'todo' ? `, waits on ${s.waitingOn.map((id) => app.steps.find((x) => x.id === id)?.label || id).join(', ')}` : ''}`);
     if (steps.length) L.push(`Steps: ${listOf(steps, 16)}.`);

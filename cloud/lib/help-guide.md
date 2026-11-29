@@ -35,7 +35,10 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 - *Release readiness* is the checklist an app needs before launch (HTTPS, legal pages, no secret keys in the code, webhooks, backups, crash reports and so on).
 - **Verify** (free) checks items against the live site and your connected services. Passing items are ticked as proven; failing ones show why.
-- **Two kinds of checks**: the ones with a shield instead of a box are proven by Liftoff itself: only Verify or the scan ticks them (a green shield means proven, a red cross means it didn't pass, a grey shield means not proven yet; hover for details). The others have a box: tick them yourself once they're done. A tick by hand is the owner's word, not proof, and never counts toward Launch certified. Ticks by hand made on shield checks before this rule were taken back.
+- **Two lists of checks** on the Checks tab:
+  - **Release readiness** holds the checks Liftoff proves itself, with a shield instead of a box. Only Verify or the code scan ticks them (a green shield means proven, a red cross means it didn't pass, a grey shield means not proven yet; hover for details). Only these count toward the readiness percent and the Checks count. Checks the scan reads in the code (like what the payment webhook does) change after a fix and a Rescan, not with Verify.
+  - **Your own checklist** holds the checks Liftoff can't check from outside the app (a support email, a launch kit, a spend cap). Tick them yourself as you do them. A tick is the owner's word: it doesn't move readiness, never counts toward Launch certified, and Verify leaves it as it is.
+  - Ticks by hand made on shield checks before this rule were taken back.
 - **After Verify**, the *Last Verify* line at the top of the checklist says how many checks passed, didn't pass or are waiting, with a button for each thing they wait on: *Add live address* (Live tab), *Connect …* (Accounts) or *Fill in service details* (Settings tab). The number on each button is how many checks it unblocks.
 - *Found in your code* lists what the scan found, like a secret key in a file that ships to browsers.
 - Verify needs a live address for site checks. If the app is already live, enter it under *Already live?* on the Deployments card (Live tab). `myapp.com` means `https://myapp.com`.
@@ -106,6 +109,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **"Not passing" on a check after a fix**: press Verify again. Code fixes count once they're merged and deployed to the live address.
 - **Verify skips site checks**: there's no live address. Add it under *Already live?* on the Live tab.
 - **"I ticked everything and Verify did nothing"**: shield checks can't be ticked by hand, and Verify can only prove what it can reach. The *Last Verify* line has a button for each thing the waiting checks need.
+- **"My ticks don't change readiness" / "Verify kept my ticks"**: that's on purpose. Ticks on *Your own checklist* are notes for the owner; readiness only counts what Liftoff proved, and Verify never changes the owner's own ticks.
 - **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts.
 - **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.
