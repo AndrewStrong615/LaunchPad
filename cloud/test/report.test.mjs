@@ -177,7 +177,7 @@ test("the public page counts security checks that haven't passed without naming 
   assert.match(html, /\d+ security checks<\/div><div class="d">Not named on this page until Liftoff proves them/);
   assert.match(html, /Rate limits on auth and paid endpoints/, 'what the team says is done is still listed, as reported');
   assert.doesNotMatch(html, /Didn&#39;t pass/, 'no other check failed');
-  const n = a.checks.filter((c) => ['sec-keys', 'pay-webhook', 'sec-rls', 'sec-spend', 'sec-backup', 'pay-entitlement', 'ci-secrets'].includes(c.id) && c.status !== 'proven' && c.status !== 'reported').length;
+  const n = a.checks.filter((c) => ['sec-keys', 'pay-webhook', 'pay-hook-signed', 'sec-rls', 'sec-owner', 'sec-deps', 'sec-spend', 'sec-backup', 'pay-entitlement', 'ci-secrets'].includes(c.id) && c.status !== 'proven' && c.status !== 'reported').length;
   assert.match(html, new RegExp(`${n} security checks`));
 });
 

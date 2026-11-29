@@ -6,7 +6,7 @@
 // Rendering builds fresh nodes with h() and then patches the live DOM to match
 // (see patch() below) instead of replacing it, so the few-second refresh keeps
 // hover, focus, scroll and running transitions, and only new things animate in.
-const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {}, verifying: {} };
+const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {}, verifying: {}, proofOpen: {}, proofs: {} };
 const HOOKS = {};
 const hook = (name, ...args) => (typeof HOOKS[name] === 'function' ? HOOKS[name](...args) : undefined);
 const $ = (id) => document.getElementById(id);
@@ -818,11 +818,68 @@ function checkRow(app, c) {
     : tone === 'no' ? `Didn’t pass (${ago(v.at)}): ${v.detail}`
     : tone === 'found' ? 'Found in the code. Verify proves it live.'
     : `Not proven yet${w ? `: ${w.text}` : '. Press Verify.'}`;
-  return h('div', { class: `check proved ${tone}`, key: c.id, title: tip },
+  const k = `${app.slug}:${c.id}`;
+  const hasProof = !!(v?.proof?.length || v?.proofs);
+  const open = hasProof && !!state.proofOpen[k];
+  const row = h('div', { class: `check proved ${tone}${open ? ' proof-open' : ''}`, key: c.id, title: tip },
     h('span', { class: `state ${tone}`, role: 'img', 'aria-label': { ok: 'Proven by Liftoff', no: 'Didn’t pass', found: 'Found in code', wait: 'Liftoff checks this' }[tone] },
       icon({ ok: 'shield', no: 'x', found: 'shield', wait: 'shieldEmpty' }[tone])),
     h('span', { class: 'tx' }, c.title, note),
-    tone === 'found' ? h('span', { class: 'by' }, 'found in code') : null);
+    tone === 'found' ? h('span', { class: 'by' }, 'found in code') : null,
+    hasProof ? h('button', { class: 'proof-btn', type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': `proof-${c.id}`, title: 'See how Liftoff checked this', onclick: () => toggleProof(app, c) }, 'Proof', icon('chevron', 'chev')) : null);
+  return open ? [row, proofPanel(app, c)] : row;
+}
+
+// ---------- proof ----------
+// Behind each check Liftoff proves: the requests it made and what came back,
+// the lines of code it read, and what a pass doesn't prove. The local board
+// has it on the check; Liftoff Cloud sends it when the row is opened.
+const PROOF_SOURCES = [[/(^|\.)stripe\.com$/, 'Stripe'], [/(^|\.)vercel\.com$/, 'Vercel'], [/(^|\.)netlify\.com$/, 'Netlify'], [/(^|\.)github\.com$/, 'GitHub'], [/(^|\.)supabase\.(com|co)$/, 'Supabase'], [/(^|\.)sentry\.io$/, 'Sentry'], [/(^|\.)posthog\.com$/, 'PostHog'], [/(^|\.)resend\.com$/, 'Resend'], [/(^|\.)postmarkapp\.com$/, 'Postmark'], [/(^|\.)sendgrid\.com$/, 'SendGrid'], [/(^|\.)clerk\.com$/, 'Clerk'], [/(^|\.)googleapis\.com$/, 'Google'], [/(^|\.)apple\.com$/, 'Apple'], [/(^|\.)osv\.dev$/, 'OSV.dev'], [/(^|\.)npmjs\.(org|com)$/, 'npm'], [/(^|\.)paddle\.com$/, 'Paddle'], [/(^|\.)polar\.sh$/, 'Polar'], [/(^|\.)lemonsqueezy\.com$/, 'Lemon Squeezy'], [/(^|\.)neon\.tech$/, 'Neon']];
+
+async function toggleProof(app, c) {
+  const k = `${app.slug}:${c.id}`;
+  state.proofOpen[k] = !state.proofOpen[k];
+  const at = c.verify?.at;
+  if (state.proofOpen[k] && !Array.isArray(c.verify?.proof) && state.proofs[k]?.at !== at) {
+    state.proofs[k] = { at, loading: true };
+    render();
+    try {
+      const r = await api(`/api/apps/${encodeURIComponent(app.slug)}/checks/${encodeURIComponent(c.id)}`);
+      state.proofs[k] = { at, proof: r.verify?.proof || [], limits: r.limits };
+    } catch (err) {
+      state.proofs[k] = { at, error: err.message };
+    }
+  }
+  render();
+}
+
+function proofPanel(app, c) {
+  const inline = Array.isArray(c.verify?.proof) ? { proof: c.verify.proof } : null;
+  const p = inline || state.proofs[`${app.slug}:${c.id}`] || { loading: true };
+  const limits = c.limits || p.limits;
+  return h('div', { class: 'proof', key: `${c.id}:proof`, id: `proof-${c.id}` },
+    h('div', { class: 'proof-head' }, 'How Liftoff checked', c.verify?.at ? h('span', { class: 'when' }, ago(c.verify.at)) : null),
+    p.loading ? h('div', { class: 'proof-wait' }, icon('spinner', 'spin'), 'Loading')
+      : p.error ? h('div', { class: 'proof-wait bad' }, p.error)
+        : p.proof?.length ? h('ol', { class: 'proof-list' }, p.proof.map(proofLine))
+          : h('div', { class: 'proof-wait' }, 'Nothing to show for this one.'),
+    limits ? h('p', { class: 'proof-limits' }, h('b', {}, 'Doesn’t prove: '), limits) : null);
+}
+
+function proofLine(e, i) {
+  if (e.kind === 'code') {
+    return h('li', { class: 'proof-line', key: `p${i}` }, h('span', { class: 'src' }, 'Code'),
+      h('span', { class: 'body' }, h('span', { class: 'where' }, `${e.file}:${e.line}`), h('code', {}, e.text || ' ')));
+  }
+  if (e.kind === 'note') return h('li', { class: 'proof-line', key: `p${i}` }, h('span', { class: 'src' }, e.looked ? 'Checked' : 'Found'), h('span', { class: 'body' }, e.text));
+  let hostname = '';
+  try {
+    hostname = new URL(e.url).hostname;
+  } catch {}
+  const from = PROOF_SOURCES.find(([re]) => re.test(hostname))?.[1] || 'Live';
+  const answer = e.error || [e.status, e.said].filter((x) => x !== undefined && x !== null && x !== '').join(' · ');
+  return h('li', { class: 'proof-line', key: `p${i}` }, h('span', { class: 'src' }, from),
+    h('span', { class: 'body' }, h('code', { class: 'req' }, `${e.method} ${String(e.url).replace(/^https?:\/\//, '')}`), answer ? h('span', { class: 'ans' }, `→ ${answer}`) : null));
 }
 
 async function verifyNow(app) {
@@ -871,7 +928,9 @@ function checkCats(app, list, keyOf) {
         failing.has(cat) ? h('span', { class: 'cat-bad', title: 'Something here didn’t pass' }, icon('x')) : null,
         h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
         h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
-      h('div', { class: 'items' }, items.map((c) => checkRow(app, c))));
+      h('div', { class: 'items' },
+        cat === 'Security and safety' && splitChecks(app) ? h('div', { class: 'cat-note small', key: 'limits' }, 'A pass means Liftoff found no problem where it looked. It isn’t a full security audit.') : null,
+        items.map((c) => checkRow(app, c))));
   });
 }
 

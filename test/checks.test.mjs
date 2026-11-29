@@ -288,7 +288,7 @@ test('Vercel proves the production env vars, previews for pull requests and depl
   assert.ok(calls.every((c) => c.url.includes('teamId=team_1')), 'every call names the team');
 
   by = await run(s, ['host-env', 'host-previews', 'ci-deploy'], { env, fetch: routes([{ key: 'STRIPE_SECRET_KEY', target: ['preview'] }], null) });
-  assert.match(by['host-env'].detail, /RESEND_API_KEY, STRIPE_SECRET_KEY aren't set for production in Vercel/);
+  assert.match(by['host-env'].detail, /RESEND_API_KEY, STRIPE_SECRET_KEY \(preview only\) aren't set for production in Vercel/);
   assert.equal(by['host-previews'].ok, false);
   assert.equal(by['ci-deploy'].ok, false);
   assert.match(by['ci-deploy'].detail, /link the repo in Vercel/);

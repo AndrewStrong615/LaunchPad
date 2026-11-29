@@ -69,7 +69,7 @@ export function profileFacts(state) {
 // ("No secret keys in the client bundle" with a cross tells anyone where to
 // look). The public page counts these without naming them until Liftoff
 // proves them, or the team says they're done.
-const SENSITIVE = new Set(['sec-keys', 'sec-rls', 'sec-rate', 'sec-spend', 'sec-backup', 'pay-webhook', 'pay-entitlement', 'ci-secrets']);
+const SENSITIVE = new Set(['sec-keys', 'sec-rls', 'sec-rate', 'sec-spend', 'sec-backup', 'sec-owner', 'sec-deps', 'pay-webhook', 'pay-hook-signed', 'pay-entitlement', 'ci-secrets']);
 export const unnamedInPublic = (c) => SENSITIVE.has(c.id) && c.status !== 'proven' && c.status !== 'reported';
 
 const day = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : null);
@@ -422,7 +422,7 @@ ${section("Didn't pass", null, failed)}
 ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed ? 1 : 0) + unnamed })}
 ${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
-<footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
+<footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. A passing check means Liftoff found no problem where it looked. It isn't a full security audit. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
 ${embed ? '' : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`}
 ${legalLinks()}</footer>
 </main></body></html>`;
