@@ -2993,6 +2993,12 @@
     launchSide: passSummary,
     checksTop: scanCard,
     checksSide: proofCard,
+    // Where to fix what checks Verify couldn't do wait on (board.js waitsOn).
+    verifyFix: (app, f) => ({
+      live: () => Board.setTab('live'),
+      account: () => go('accounts'),
+      setting: () => { C.open[`svc:${app.slug}`] = true; Board.setTab('settings'); },
+    })[f.to],
     liveMain: watchCard,
     settingsSide: (app) => [serviceSettingsCard(app), removeCard(app)],
     appTab: (app, id) => (id === 'report' ? reportTab(app) : id === 'plan' ? planTab(app) : null),

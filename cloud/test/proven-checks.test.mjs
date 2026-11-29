@@ -1,0 +1,112 @@
+// Checks Liftoff proves itself can't be ticked by hand: only Verify (or the
+// code scan) ticks them. Old ticks by hand are taken back, on Verify and once
+// when the server starts. The checks Liftoff can't prove stay the owner's to tick.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { zipDirectory } from '../lib/archive.mjs';
+import { sweepHandTicks } from '../lib/tools.mjs';
+import { dropHandTicks } from '../../lib/verify.mjs';
+import { FIXTURES, signIn, startTest, tmpDir } from './helpers.mjs';
+
+const item = (app, id) => app.checklist.find((c) => c.id === id);
+
+async function withApp(t, dir = path.join(FIXTURES, 'next-saas')) {
+  const srv = await startTest({ safeFetch: async () => new Response('', { status: 404 }) });
+  t.after(() => srv.stop());
+  const me = await signIn(srv.base);
+  const zip = zipDirectory(dir);
+  const slug = (await me.call('POST', '/api/import/zip?name=invoicely.zip', zip, { 'content-type': 'application/zip' })).body.slug;
+  const uid = JSON.parse(fs.readFileSync(path.join(srv.dataDir, 'dev-user.json'), 'utf8')).uid;
+  return { srv, me, slug, uid };
+}
+
+test('dropHandTicks takes back ticks by hand and by Claude, and keeps proof and code findings', () => {
+  const state = {
+    checklist: {
+      'host-deploy': { done: true, by: 'you', at: '2026-11-28T00:00:00Z' },
+      'pay-e2e': { done: true, by: 'claude', at: '2026-11-28T00:00:00Z' },
+      'sec-keys': { done: true, by: 'verified', at: '2026-11-28T00:00:00Z' },
+      'land-legal': { done: true, by: 'auto', at: '2026-11-28T00:00:00Z' },
+      'land-cta': { done: true, by: 'you', at: '2026-11-28T00:00:00Z' },
+      'land-page': { done: false, by: null, at: null },
+    },
+  };
+  const provable = (id) => id !== 'land-cta';
+  assert.deepEqual(dropHandTicks(state, provable), ['host-deploy', 'pay-e2e']);
+  assert.deepEqual(state.checklist['host-deploy'], { done: false, by: null, at: null });
+  assert.equal(state.checklist['sec-keys'].by, 'verified');
+  assert.equal(state.checklist['land-legal'].by, 'auto');
+  assert.equal(state.checklist['land-cta'].by, 'you', 'a check Liftoff can’t prove stays ticked');
+  assert.deepEqual(dropHandTicks(state, provable), [], 'nothing twice');
+});
+
+test('a check Liftoff proves has no tick by hand; the others do', async (t) => {
+  const { me, slug } = await withApp(t);
+  let r = await me.get(`/api/apps/${slug}`);
+  assert.equal(item(r.body, 'host-deploy').proves, true);
+  assert.equal(item(r.body, 'sec-keys').proves, true);
+  assert.equal(item(r.body, 'land-cta').proves, false);
+
+  r = await me.post(`/api/apps/${slug}/checklist/host-deploy`, { done: true });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Liftoff checks “Production deploy is live” itself, so it can’t be ticked by hand\. Press Verify to check it\./);
+  r = await me.get(`/api/apps/${slug}`);
+  assert.equal(item(r.body, 'host-deploy').done, false);
+
+  // Unticking stays allowed: it never claims more than is true.
+  r = await me.post(`/api/apps/${slug}/checklist/host-deploy`, { done: false });
+  assert.equal(r.status, 200);
+
+  r = await me.post(`/api/apps/${slug}/checklist/land-cta`, { done: true });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(item(r.body, 'land-cta').by, 'you');
+});
+
+test('the purchase flow test of an app that sells through Stripe is proven, even before Stripe is connected', async (t) => {
+  // The same app, with Stripe in its code.
+  const dir = tmpDir();
+  fs.cpSync(path.join(FIXTURES, 'next-saas'), dir, { recursive: true });
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  pkg.dependencies.stripe = '17.0.0';
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg));
+  const { me, slug } = await withApp(t, dir);
+  let r = await me.get(`/api/apps/${slug}`);
+  assert.equal(item(r.body, 'pay-e2e').proves, true);
+  r = await me.post(`/api/apps/${slug}/checklist/pay-e2e`, { done: true });
+  assert.equal(r.status, 400);
+  r = await me.post(`/api/apps/${slug}/verify`);
+  assert.equal(item(r.body, 'pay-e2e').verify.ok, null);
+  assert.equal(item(r.body, 'pay-e2e').verify.detail, 'Stripe not connected', 'says what it waits on');
+});
+
+test('Verify takes back old ticks by hand on checks it proves, and says so', async (t) => {
+  const { srv, me, slug, uid } = await withApp(t);
+  srv.ctx.store.updateApp(uid, slug, (s) => {
+    s.checklist['host-deploy'] = { done: true, by: 'you', at: new Date().toISOString() };
+    s.checklist['land-cta'] = { done: true, by: 'you', at: new Date().toISOString() };
+  });
+  const r = await me.post(`/api/apps/${slug}/verify`);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(item(r.body, 'host-deploy').done, false, 'no live address, so nothing proved it');
+  assert.equal(item(r.body, 'host-deploy').verify.detail, 'no live URL recorded yet');
+  assert.equal(item(r.body, 'land-cta').by, 'you');
+  assert.ok(r.body.log.some((l) => /1 tick by hand taken back: Liftoff proves that check itself, with Verify/.test(l.msg)));
+});
+
+test('ticks by hand from before are taken back once when the server starts', async (t) => {
+  const { srv, slug, uid } = await withApp(t);
+  srv.ctx.store.updateApp(uid, slug, (s) => {
+    s.checklist['host-deploy'] = { done: true, by: 'you', at: new Date().toISOString() };
+    s.checklist['land-page'] = { done: true, by: 'you', at: new Date().toISOString() };
+    s.checklist['land-cta'] = { done: true, by: 'you', at: new Date().toISOString() };
+  });
+  assert.equal(sweepHandTicks(srv.ctx), 2);
+  const s = srv.ctx.store.loadApp(uid, slug);
+  assert.equal(s.checklist['host-deploy'].done, false);
+  assert.equal(s.checklist['land-page'].done, false);
+  assert.equal(s.checklist['land-cta'].done, true);
+  assert.match(s.log.at(-1).msg, /2 ticks by hand taken back: Liftoff proves those checks itself, with Verify/);
+  assert.equal(sweepHandTicks(srv.ctx), 0, 'nothing left the second time');
+});

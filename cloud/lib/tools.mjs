@@ -10,7 +10,7 @@ import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
 import { nextAction } from '../../lib/advice.mjs';
 import { renderScaffold, SCAFFOLDS } from '../../lib/scaffold.mjs';
-import { applyVerify, canProve, runVerify } from '../../lib/verify.mjs';
+import { applyVerify, canProve, dropHandTicks, runVerify } from '../../lib/verify.mjs';
 import { collectPulse, recordPulse } from '../../lib/pulse.mjs';
 import { walk } from '../../lib/scan.mjs';
 import { ACCOUNT_HOSTS, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
@@ -29,8 +29,45 @@ import { namesOf } from './records.mjs';
 // Pilot once tested and shows as reported. The purchase flow test is proven
 // from Stripe's, Paddle's or Polar's records for web apps that sell through them.
 export function isProvable(ctx, uid, state, item) {
-  if (item === 'sec-keys') return true;
-  return canProve(state, item, { uses: usesFor(ctx.store, uid, state), stripeConnected: stripeConnected(ctx.store, uid) });
+  return provableFor(ctx, uid, state)(item);
+}
+
+// The same question for every check of one app, working out the services once.
+export function provableFor(ctx, uid, state) {
+  const uses = usesFor(ctx.store, uid, state);
+  const stripe = stripeConnected(ctx.store, uid);
+  return (item) => item === 'sec-keys' || canProve(state, item, { uses, stripeConnected: stripe });
+}
+
+// Takes back ticks by hand on checks Liftoff proves (lib/verify.mjs
+// dropHandTicks), with a line in the app's activity saying so.
+export function takeBackHandTicks(ctx, uid, s) {
+  const back = dropHandTicks(s, provableFor(ctx, uid, s));
+  if (back.length) {
+    const n = back.length;
+    s.log.push({ at: new Date().toISOString(), msg: `${n} tick${n === 1 ? '' : 's'} by hand taken back: Liftoff proves ${n === 1 ? 'that check' : 'those checks'} itself, with Verify` });
+  }
+  return back;
+}
+
+// Once at start: ticks by hand on checks Liftoff proves, from before it
+// stopped taking them, are taken back on every app.
+export function sweepHandTicks(ctx) {
+  let total = 0;
+  for (const uid of ctx.store.listUsers()) {
+    for (const slug of ctx.store.listApps(uid)) {
+      try {
+        const state = ctx.store.loadApp(uid, slug);
+        if (!state || !dropHandTicks(structuredClone(state), provableFor(ctx, uid, state)).length) continue;
+        ctx.store.updateApp(uid, slug, (s) => {
+          total += takeBackHandTicks(ctx, uid, s).length;
+        });
+      } catch (e) {
+        console.error(`[liftoff-cloud] Couldn't check the ticks on an app: ${e.message}`);
+      }
+    }
+  }
+  return total;
 }
 
 const POSTHOG_HOSTS = ACCOUNT_HOSTS.posthog;
@@ -201,7 +238,10 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
-  const state = ctx.store.updateApp(uid, slug, (s) => applyVerify(s, results));
+  const state = ctx.store.updateApp(uid, slug, (s) => {
+    applyVerify(s, results);
+    takeBackHandTicks(ctx, uid, s);
+  });
   // The first time an app that had a run is certified (lib/outcomes.mjs).
   ctx.outcomes?.checked(uid, slug, state);
   // Certified in time meets Done for you's guarantee (lib/done.mjs).
