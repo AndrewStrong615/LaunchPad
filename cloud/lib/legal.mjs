@@ -63,6 +63,12 @@ const usd = (n) => `$${Number(n).toLocaleString('en-US', { maximumFractionDigits
 const num = (n) => Number(n).toLocaleString('en-US');
 const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
+// "a", "a or b", "a, b or c".
+const orList = (items) => {
+  const xs = items.filter(Boolean);
+  return xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}` : xs[0] || '';
+};
+
 // Everything the pages say that comes from settings, already escaped.
 function facts(config) {
   const l = config.legal || legalConfig({});
@@ -93,6 +99,12 @@ function facts(config) {
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
     checkups: config.checkups?.on !== false,
+    // The ways in besides GitHub that are on (lib/signin.mjs).
+    signin: (() => {
+      const g = config.signin || {};
+      const on = { google: !!(g.google?.clientId && g.google?.clientSecret), apple: !!g.apple?.clientId, email: !!(g.email?.key && g.email?.from) };
+      return { ...on, any: on.google || on.apple || on.email, ways: orList(['GitHub', on.google && 'Google', on.apple && 'Apple', on.email && 'an emailed code']) };
+    })(),
     // Done for you (lib/done.mjs), when its price is set.
     done: b.done?.usd ? { usd: esc(usd(b.done.usd)), tokens: esc(tokenWord(toTokens(b.done.claudeUsd, rate))), days: esc(b.done.days) } : null,
   };
@@ -112,7 +124,7 @@ function terms(f) {
     h2('account', '1. Your account'),
     ul([
       'You need to be at least 18, or the age of majority where you live if that’s higher, and able to enter a contract.',
-      'You sign in with GitHub. Keep that account safe: what’s done in Liftoff while you’re signed in is your responsibility.',
+      `You sign in with ${f.signin.ways}. Keep that account${f.signin.email ? ' and your email' : ''} safe: what’s done in Liftoff while you’re signed in is your responsibility.`,
       'An account is for one person. Don’t share it or sign in as someone else.',
     ]),
 
@@ -218,7 +230,7 @@ function terms(f) {
 
 function refunds(f) {
   return [
-    p(`Payments for Liftoff go through Stripe. To ask for a refund, email ${f.email} with your GitHub username and the app’s name. We answer within a few working days, and a refund reaches your card through Stripe, usually within 5 to 10 days.`),
+    p(`Payments for Liftoff go through Stripe. To ask for a refund, email ${f.email} with ${f.signin.any ? 'the GitHub username or email address you sign in with' : 'your GitHub username'} and the app’s name. We answer within a few working days, and a refund reaches your card through Stripe, usually within 5 to 10 days.`),
 
     h2('launch-pass', 'The Launch Pass'),
     ul([
@@ -271,7 +283,8 @@ function privacy(f) {
 
     h2('collect', 'What we collect'),
     ul([
-      item('When you sign in with GitHub', `Your GitHub username, name, profile picture and account id, and an access token with the <code>repo</code> and <code>read:user</code> permissions. Liftoff uses the token to list and import your repositories (private ones too), push the branches ${f.ai} makes, open pull requests, add GitHub Actions secrets when you approve it, and post Liftoff’s check on pull requests if you turn that on. We don’t store your email address.`),
+      item('When you sign in with GitHub', `Your GitHub username, name, profile picture and account id, and an access token with the <code>repo</code> and <code>read:user</code> permissions. Liftoff uses the token to list and import your repositories (private ones too), push the branches ${f.ai} makes, open pull requests, add GitHub Actions secrets when you approve it, and post Liftoff’s check on pull requests if you turn that on. We don’t ask GitHub for your email address.`),
+      f.signin.any ? item(`When you sign in with ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple', f.signin.email && 'email'])}`, `Your email address${f.signin.google || f.signin.apple ? `, the account id ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple'])} gives Liftoff, and your name${f.signin.google ? ' and profile picture' : ''} if ${f.signin.google && f.signin.apple ? 'they share' : 'it shares'} ${f.signin.google ? 'them' : 'it'}` : ''}.${f.signin.email ? ' To sign in by email, we send a one-time code to your address through Resend.' : ''} If you connect GitHub later, the GitHub details above are added.`) : null,
       item('Your apps', 'The code you import from GitHub or a zip, what the scan and checks find, the Flight Board’s steps, tasks, notes and settings, and your app’s live address.'),
       item('Keys for the services you connect', `Encrypted on our server (AES-256-GCM) and never sent back to your browser. For the services Liftoff lists, a copy goes into a vault of your own at Anthropic so runs can use them: the sandbox only sees a placeholder, and the real key is added on the way to that service. Keys for services you add yourself stay on our server.`),
       item(`Runs with ${f.ai}`, `What you write to ${f.ai} and what it does: its messages, questions, the steps you approve, the changes it makes and the files it hands back.`),
@@ -281,7 +294,7 @@ function privacy(f) {
       item('Alerts', 'The Slack or Discord webhook address you give us (encrypted), and whether you get the weekly digest.'),
       item('Payments', 'Stripe takes the payment, and we never see or store your card. We keep what Stripe tells us: checkout, subscription and customer ids, amounts, dates, status, and whether a payment was refunded or disputed.'),
       item('Launch reports and badges', 'Reports you publish are public pages, with what you see on them. We count visits that come through your badge. To count each visitor once every 10 minutes we use their IP address, in memory only: it isn’t stored.'),
-      item('Cookies and your browser', 'One cookie keeps you signed in (<code>lc_sid</code>, for 30 days) and one lasts 10 minutes while you sign in with GitHub (<code>lc_oauth</code>). Your light or dark choice is also kept in your browser. Your profile picture loads from GitHub. There are no analytics, advertising or tracking cookies, and no other outside scripts.'),
+      item('Cookies and your browser', `One cookie keeps you signed in (<code>lc_sid</code>, for 30 days) and one lasts 10 minutes while you sign in with GitHub (<code>lc_oauth</code>)${f.signin.google || f.signin.apple ? ` or ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple'])} (<code>lc_signin</code>)` : ''}${f.signin.email ? '. Another lasts 15 minutes after you ask for an email code (<code>lc_email</code>)' : ''}. Your light or dark choice is also kept in your browser. Your profile picture loads from GitHub${f.signin.google ? ' or Google' : ''}. There are no analytics, advertising or tracking cookies, and no other outside scripts.`),
       item('Logs', 'Our server and our host keep short-lived technical logs (addresses, pages asked for, errors) to keep Liftoff running and secure.'),
     ]),
 
@@ -300,6 +313,9 @@ function privacy(f) {
       item('Render', 'hosts Liftoff’s server and its disk, in the United States.'),
       item('Anthropic', `runs ${f.ai} on Claude, in sandboxes it hosts, and keeps the vault for your keys. Under Anthropic’s commercial terms, it doesn’t train its models on this data.`),
       item('GitHub', 'for sign-in, and for your repositories when you use them with Liftoff.'),
+      f.signin.google ? item('Google', 'for sign-in, if you use it.') : null,
+      f.signin.apple ? item('Apple', 'for sign-in, if you use it.') : null,
+      f.signin.email ? item('Resend', 'sends the sign-in codes to your email address.') : null,
       item('Stripe', 'for payments.'),
       item('Slack or Discord', 'only the alerts and digest you set up.'),
       item('The services you connect', `when Liftoff or ${f.ai} uses your key with them for you.`),

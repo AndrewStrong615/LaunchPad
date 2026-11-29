@@ -569,6 +569,22 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .perm ul { margin: 0; padding: 0 14px 0 34px; display: flex; flex-direction: column; gap: 4px; }
 .perm p { margin: 8px 0 0; padding: 0 14px 12px 34px; color: var(--muted); font-size: 12px; }
 .first-time { margin: 14px 2px 0; text-wrap: pretty; }
+/* Ways in besides GitHub (lib/signin.mjs). GitHub stays the main button, marked as recommended. */
+.gh-wrap { position: relative; display: flex; flex-direction: column; }
+/* Sits on the button's top edge, so it never runs into the label. */
+.best-tag { position: absolute; right: 14px; top: -9px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; line-height: 16px; font-weight: 650; letter-spacing: .02em; background: #0f9b6a; color: #fff; box-shadow: 0 0 0 2px var(--bg, #fff); pointer-events: none; }
+.gh-best { margin: -2px 2px 2px; color: var(--muted); text-wrap: pretty; }
+.alt-btn .logo { width: 18px; height: 18px; flex: none; }
+.alt-btn .logo.apple { color: var(--ink); width: 17px; height: 17px; margin-top: -2px; }
+.email-signin, .email-code { display: flex; flex-direction: column; gap: 10px; }
+.email-signin .field, .email-code .field { margin: 4px 0 0; }
+.email-signin .in, .email-code .in { min-height: 44px; border-radius: 12px; font-size: 14px; }
+.email-code .code-in { font-size: 20px; letter-spacing: .3em; text-align: center; font-family: var(--mono, ui-monospace, Menlo, monospace); }
+.email-code > .small, .email-link > .small { margin: 0 2px; color: var(--ink-2); }
+.email-code .code-more { color: var(--muted); }
+.email-link { display: flex; flex-direction: column; gap: 12px; }
+.ob-connect { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.ob-connect p { margin: 0; flex: 1 1 240px; }
 .signin-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; font-size: 12px; color: var(--muted); }
 .signin-foot span { display: inline-flex; align-items: center; gap: 6px; }
 .signin-foot .i { width: 14px; height: 14px; color: var(--faint); }

@@ -4,7 +4,8 @@ const CSP_PARTS = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data: https://avatars.githubusercontent.com",
+  // Profile pictures: GitHub's, and Google's for people who sign in with Google.
+  "img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com",
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
