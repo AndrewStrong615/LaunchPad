@@ -210,7 +210,11 @@ function brief(text = '', n = 70) {
   let t = String(text).split(/;\s/)[0];
   if (t.length > n && /^.{15,}?:\s/.test(t)) t = t.split(/:\s/)[0];
   if (t.length > n) t = t.slice(0, t.lastIndexOf(' ', n) > 20 ? t.lastIndexOf(' ', n) : n);
-  return t.length < String(text).length ? `${t.replace(/[\s,.:]+$/, '')}…` : t;
+  const cut = t.length < String(text).length;
+  // A line under a check starts like a sentence ("Nothing alerts you…"), but
+  // a file or package name keeps its case ("server.js:202", "next@15.1.0").
+  t = t.replace(/^[a-z](?=[a-z’']*\s)/, (c) => c.toUpperCase());
+  return cut ? `${t.replace(/[\s,.:]+$/, '')}…` : t;
 }
 function ago(iso) {
   if (!iso) return '';
@@ -623,15 +627,17 @@ function leftOutSteps(app) {
     if (f && !f.on) toggleFeature(app, f, btn);
     else openProfile(app);
   };
+  // A tile each: the name with Add on its line and when it's needed under
+  // both, so the name never wraps word by word beside the button.
   return h('div', { class: 'left-out' },
     h('div', { class: 'lo-head' },
       h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length),
-      h('span', { class: 'small' }, 'Turned off for this app, or not called for by its code. Add any it will need.')),
-    h('div', { class: 'roadmap lo' }, list.map((s) => h('div', { class: 'step left', key: s.id },
-      h('div', { class: 'lo-top' },
-        h('div', { class: 'lbl' }, icon('minus'), h('span', {}, s.label)),
-        h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Add ${s.label}`, onclick: (e) => add(s, e.currentTarget) }, icon('plus'), 'Add')),
-      h('div', { class: 'note' }, s.for ? `Only if it ${s.for}` : 'Doesn’t fit this app')))));
+      h('span', { class: 'small' }, 'Turned off, or not needed by its code. Add any it will need.')),
+    h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
+      icon('minus'),
+      h('b', {}, s.label),
+      h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Add ${s.label}`, onclick: (e) => add(s, e.currentTarget) }, icon('plus'), 'Add'),
+      h('span', { class: 'note' }, s.for ? `Only if it ${s.for}` : 'Doesn’t fit this app')))));
 }
 
 // "16 checks left out (Payments 8, Sign-in 3, …)"
@@ -1016,6 +1022,18 @@ function twoCols(main, side, cls = '') {
   return h('div', { class: 'cols' + (cls ? ` ${cls}` : '') }, h('div', { class: 'stack' }, m), h('div', { class: 'stack' }, s));
 }
 
+// Cards beside a side column, then a long list across the full width under
+// both, so it isn't squeezed into the narrow column. In one column (a phone)
+// the side comes last: top, the list, then the side.
+function topThenFull(top, side, full) {
+  const t = slot(top);
+  const s = slot(side);
+  return h('div', { class: 'top-full' + (t.length && s.length ? '' : ' one') },
+    t.length ? h('div', { class: 'stack tf-top' }, t) : null,
+    s.length ? h('div', { class: 'stack tf-side' }, s) : null,
+    h('div', { class: 'stack tf-full' }, slot(full)));
+}
+
 // Each tab: id (in the address, #<app>/<id>), label, and a count, a tone
 // ('bad', 'warn', 'good') or a status dot beside the label.
 function appTabs(app) {
@@ -1040,11 +1058,13 @@ function tabPanel(app, id) {
       app.profile && !app.profile.confirmedAt ? profileCard(app) : null,
       nextCard(app),
       app.profile?.confirmedAt ? profileCard(app) : null,
-      // What only you can do comes first, then the steps Claude works through.
-      twoCols([needsYouCard(app), stepsCard(app)], [hook('launchSide', app), activityCard(app)]),
+      // What only you can do comes first, then the steps Claude works through,
+      // across the full width so each tile has room for what it waits on.
+      topThenFull(needsYouCard(app), [hook('launchSide', app), activityCard(app)], stepsCard(app)),
     ];
   }
-  if (id === 'checks') return twoCols([hook('checksTop', app), readinessCard(app), ownChecksCard(app)], hook('checksSide', app));
+  // What the scan found, then the checks across the full width.
+  if (id === 'checks') return topThenFull(hook('checksTop', app), hook('checksSide', app), [readinessCard(app), ownChecksCard(app)]);
   if (id === 'live') {
     const main = slot(hook('liveMain', app));
     return main.length ? twoCols(main, [deploysCard(app), pulseCard(app)]) : twoCols(deploysCard(app), pulseCard(app));
