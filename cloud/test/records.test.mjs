@@ -55,7 +55,7 @@ test('a run leaves a record of the stack, the steps, the checklist, the cost and
   const { t: srv, me, slug, uid, record, run } = await setup({ anthropic: client });
   t.after(() => srv.stop());
   await me.post('/api/accounts/stripe', { values: { STRIPE_SECRET_KEY: 'sk_test_supersecret' } });
-  await me.post(`/api/apps/${slug}/checklist/land-cta`, { done: true });
+  await me.post(`/api/apps/${slug}/checklist/sec-confirm`, { done: true });
 
   const id = await run({ steps: ['hosting'], note: 'Use Vercel for invoicely' });
   const rec = record(id);
@@ -73,7 +73,7 @@ test('a run leaves a record of the stack, the steps, the checklist, the cost and
   assert.deepEqual(rec.stack.platforms, ['web']);
   assert.equal(rec.stack.source, 'upload');
   assert.equal(rec.before.steps.hosting, 'todo');
-  assert.equal(rec.before.checks['land-cta'], 'ticked');
+  assert.equal(rec.before.checks['sec-confirm'], 'ticked');
   assert.equal(rec.after.steps.hosting, 'done');
   assert.deepEqual(rec.steps.find((s) => s.id === 'hosting'), { id: 'hosting', from: 'todo', to: 'done', provider: 'vercel' });
   const blocked = rec.steps.find((s) => s.id === 'payments');
