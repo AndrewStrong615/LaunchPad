@@ -6,7 +6,8 @@ import path from 'node:path';
 import { detectProject, slugify } from '../../lib/detect.mjs';
 import { cleanName, placeholderName } from '../../lib/identity.mjs';
 import { refreshState, shallowFiles } from '../../lib/state.mjs';
-import { applyScan, scanSecrets, storeScan } from '../../lib/scan.mjs';
+import { applyScan, scanSecrets, storeScan, walk } from '../../lib/scan.mjs';
+import { readMoney } from '../../lib/money.mjs';
 import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
 import { parseRepoUrl } from './github.mjs';
 import { HttpError } from './http.mjs';
@@ -39,7 +40,30 @@ export function scanSource(state) {
       : 'no secret keys in client code or build output',
   });
   applyScan(state, findings);
+  state.lastScan.sells = readSells(state.root);
   return findings;
+}
+
+// What the app's payment code sells (lib/money.mjs): 'orders' (one-time, like
+// a shop or a bakery), 'subscriptions', or null when the code doesn't say.
+function readSells(root) {
+  try {
+    const subs = readMoney(root, walk(root)).subscriptions;
+    return subs === true ? 'subscriptions' : subs === false ? 'orders' : null;
+  } catch {
+    return null;
+  }
+}
+
+// The same, as the last scan found it. Apps scanned before it was kept are
+// read once here.
+const sellsRead = new Map();
+export function sellsOf(state) {
+  if (state.lastScan && 'sells' in state.lastScan) return state.lastScan.sells;
+  if (!state.root) return null;
+  const key = `${state.root}@${state.source?.importedAt || ''}`;
+  if (!sellsRead.has(key)) sellsRead.set(key, readSells(state.root));
+  return sellsRead.get(key);
 }
 
 // The app's own name and logo from its code (lib/identity.mjs). With no name

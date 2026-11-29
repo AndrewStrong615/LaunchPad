@@ -249,7 +249,9 @@ export function latestReport(state) {
   return state.report?.history?.[0] || null;
 }
 
-// What the badge says now: { certified, live, at, until, uptime }.
+// What the badge says now: { certified, live, at, until, uptime, uptimeFrom }.
+// uptimeFrom is set when watching began less than 30 days ago, so uptime
+// covers only the time since.
 // - Watched (Pro, or the days that come with the Launch Pass) once the first
 //   uptime check is in: live. Certified while every required check still
 //   passes on Liftoff's daily run and the site isn't down, whatever the
@@ -268,7 +270,7 @@ export function badgeNow(ctx, uid, state, now = Date.now()) {
   if (w.watching && w.uptime) {
     const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state), browser: !!ctx.proof?.enabled });
     const at = [latest.at, w.daily?.at].filter(Boolean).sort().at(-1);
-    return { certified: a.certified && w.status !== 'down', live: true, at, until: null, uptime: w.uptime.month ?? null };
+    return { certified: a.certified && w.status !== 'down', live: true, at, until: null, uptime: w.uptime.month ?? null, uptimeFrom: w.uptime.from || null };
   }
   const until = Date.parse(latest.at) + PROOF_MAX_AGE_DAYS * DAY;
   return { certified: !!latest.certified && now < until, live: false, at: latest.at, until: latest.certified ? new Date(until).toISOString() : null, uptime: null };
@@ -401,7 +403,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   let since = '';
   if (newer) since = `<p class="since">${DOT}<span>This is an earlier report. <a href="${esc(`/r/${newer}`)}">See the newest one</a>.</span></p>`;
   else if (withdrawn) since = '';
-  else if (now?.live && now.certified) since = `<p class="since ok">${TICK}<span>Liftoff is watching ${esc(r.app.name)}: every required check passed again on ${esc(longDate(now.at))}${now.uptime !== null && now.uptime !== undefined ? `, and the site was up ${esc(now.uptime)}% of the last 30 days` : ''}.</span></p>`;
+  else if (now?.live && now.certified) since = `<p class="since ok">${TICK}<span>Liftoff is watching ${esc(r.app.name)}: every required check passed again on ${esc(longDate(now.at))}${now.uptime !== null && now.uptime !== undefined ? `, and the site was up ${esc(now.uptime)}% ${now.uptimeFrom ? `since ${esc(longDate(now.uptimeFrom))}` : 'of the last 30 days'}` : ''}.</span></p>`;
   else if (now?.live) since = `<p class="since">${DOT}<span>Liftoff is watching ${esc(r.app.name)} and checks it again every day. Not every required check passes right now, so the badge doesn't say certified until they do.</span></p>`;
   else if (r.certified && now && !now.certified) since = `<p class="since">${DOT}<span>Liftoff certifies a launch for ${PROOF_MAX_AGE_DAYS} days after its report, or for as long as Liftoff keeps watching the app. This certificate ended on ${esc(longDate(now.until))}.</span></p>`;
 

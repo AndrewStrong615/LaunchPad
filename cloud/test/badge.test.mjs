@@ -93,7 +93,14 @@ test('while Liftoff watches the app, the badge follows the daily checks, not the
     assert.match(await svg(r), /checked again/);
     let html = await page(r.latest.url);
     assert.match(html, /Liftoff is watching [^:]+: every required check passed again on/);
-    assert.match(html, /up 100% of the last 30 days/);
+    // Watched for minutes, not 30 days: the uptime says since when.
+    assert.match(html, /up 100% since \d{1,2} \w+ \d{4}\./);
+    assert.doesNotMatch(html, /of the last 30 days/);
+    // Liftoff watching the site is the uptime check.
+    assert.match(html, /Uptime check on the live URL or API<\/div><div class="d">Liftoff checks https:\/\/invoicely\.app\/ every 5 minutes/);
+    const wf = w.file(uid, slug);
+    fs.writeFileSync(wf, JSON.stringify({ ...JSON.parse(fs.readFileSync(wf, 'utf8')), first: new Date(clock.t - 31 * DAY).toISOString() }));
+    assert.match(await page(r.latest.url), /up 100% of the last 30 days/);
 
     // An old report doesn't matter while every check keeps passing.
     age(45);

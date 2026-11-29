@@ -574,13 +574,14 @@ function changeWords(before, after) {
 }
 
 async function toggleFeature(app, f, btn) {
-  const before = { stepsTotal: app.stepsTotal, checks: app.checklist.length, openTasks: app.openTasks };
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
   btn.disabled = true;
   try {
     await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on: !f.on }) });
     await refresh(true);
     const now = state.apps.find((a) => a.slug === app.slug);
-    const moved = now ? changeWords(before, now) : '';
+    const moved = now ? changeWords(before, counts(now)) : '';
     toast(`${f.label}: ${f.on ? 'no' : 'yes'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
   } catch (err) {
     toast(err.message, { bad: true });

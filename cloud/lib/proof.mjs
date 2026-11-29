@@ -14,6 +14,7 @@ import { HEADER, signRequest, STEPS } from '../../proof/protocol.mjs';
 import { applyVerify, sellsWithStripe } from '../../lib/verify.mjs';
 import { stripeConnected, userEnv } from './accounts.mjs';
 import { verifyApp } from './tools.mjs';
+import { sellsOf } from './importer.mjs';
 import { HttpError } from './http.mjs';
 
 export const PROOF_ID = /^p_[a-f0-9]{12}$/;
@@ -62,14 +63,17 @@ export class ProofRunner {
     }
   }
 
-  // A web app that pays through Stripe (sellsWithStripe in lib/verify.mjs).
+  // A web app that pays through Stripe (sellsWithStripe in lib/verify.mjs)
+  // and sells subscriptions: the test signs up and buys Pro. One-time orders
+  // (a shop, a bakery) are proven from Stripe's records instead.
   applies(uid, state) {
-    return sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) });
+    return sellsOf(state) !== 'orders' && sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) });
   }
 
   // Why a test can't start for this app now, or null.
   blocker(uid, state) {
     if (!this.enabled) return "Liftoff's test browser isn't set up on this server.";
+    if (sellsOf(state) === 'orders') return "Liftoff's purchase test buys a subscription, so it doesn't run on one-time orders yet. Stripe's records prove each payment: Verify checks them.";
     if (!this.applies(uid, state)) return 'Liftoff runs the purchase test for web apps that take payments through Stripe.';
     const key = userEnv(this.ctx.store, uid, ['stripe']).STRIPE_SECRET_KEY;
     if (!key) return 'Connect Stripe with a test-mode key on the Accounts page.';

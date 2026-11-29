@@ -91,7 +91,7 @@ test('the digest says each watched app’s week, with a Fix it link where someth
     const text = web.posts[0];
     assert.match(text, /^Liftoff weekly digest, \d{1,2} \w{3} to \d{1,2} \w{3}/);
     assert.match(text, /\n\nInvoicely · invoicely\.app\n/);
-    assert.match(text, /• Up \d+(\.\d)?% of the week, 1 outage \(20 minutes in all\)/);
+    assert.match(text, /• Up \d+(\.\d)?% since \d{1,2} \w{3}, 1 outage \(20 minutes in all\)/, 'watching began this week');
     assert.match(text, /• Still broken: Privacy policy and terms pages \(since \d{1,2} \w{3}\)/);
     assert.match(text, /• Checks: \d+ passing, \d+ failing/);
     assert.match(text, /• Pull requests: 2 checked, 1 with problems/);

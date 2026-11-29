@@ -57,6 +57,17 @@ const day = (t) => new Date(t).toISOString().slice(0, 10);
 const pct = (up, total) => (total ? Math.round((1000 * up) / total) / 10 : null);
 const clip = (s, n = 300) => String(s ?? '').slice(0, n);
 
+// When watching began: the first uptime check. Records from before this was
+// kept fall back to the oldest check on file (the day it started, or the
+// exact time when that day's checks are still here).
+function firstCheck(w) {
+  if (w.first) return w.first;
+  const d = Object.keys(w.days || {}).sort()[0];
+  if (!d) return null;
+  const s = (w.samples || [])[0];
+  return s && day(s[0] * 1000) === d ? new Date(s[0] * 1000).toISOString() : `${d}T00:00:00.000Z`;
+}
+
 async function pool(items, n, fn) {
   let i = 0;
   const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -172,7 +183,7 @@ export class Watcher {
 
   load(uid, slug) {
     const w = readJson(this.file(uid, slug), {}) || {};
-    return { paused: !!w.paused, uptime: w.uptime || null, samples: w.samples || [], days: w.days || {}, daily: w.daily || null, delivery: w.delivery || null, incidents: w.incidents || [], since: w.since || null };
+    return { paused: !!w.paused, uptime: w.uptime || null, samples: w.samples || [], days: w.days || {}, daily: w.daily || null, delivery: w.delivery || null, incidents: w.incidents || [], since: w.since || null, first: firstCheck(w) };
   }
 
   // Read, change and write in one go (no await in between), and never for an
@@ -339,6 +350,7 @@ export class Watcher {
       const before = w.uptime;
       const streak = ok ? 0 : (before?.ok === false ? before.streak || 1 : 0) + 1;
       w.uptime = { at: new Date(t0).toISOString(), ok, status, ms, detail, url, streak };
+      if (!w.first) w.first = w.uptime.at;
       if (!before || before.ok !== ok) w.since = w.uptime.at;
       const tSec = Math.floor(t0 / 1000);
       w.samples = [...w.samples.filter((s) => s[0] > tSec - 86_400), [tSec, ok ? 1 : 0, ms]];
@@ -551,6 +563,8 @@ export class Watcher {
         typicalMs: msList.length ? msList[Math.floor(msList.length / 2)] : null,
         day: pct(recent.filter((s) => s[1]).length, recent.length),
         month: pct(month.reduce((n, [, v]) => n + v[0], 0), month.reduce((n, [, v]) => n + v[1], 0)),
+        // Watching began inside the last 30 days: month covers only since then.
+        from: w.first && Date.parse(w.first) > t - 30 * DAY ? w.first : null,
         next: st.watching ? new Date(Date.parse(u.at) + this.uptimeMs).toISOString() : null,
       } : null,
       bars,

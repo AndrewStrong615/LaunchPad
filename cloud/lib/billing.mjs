@@ -44,6 +44,7 @@ import { HttpError } from './http.mjs';
 import { toTokens, tokenWord } from './brand.mjs';
 import { stripeConnected } from './accounts.mjs';
 import { codeSize } from './archive.mjs';
+import { sellsOf } from './importer.mjs';
 import { sellsWithStripe } from '../../lib/verify.mjs';
 
 const SESSION = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
@@ -100,8 +101,9 @@ export const passIncludes = (name, { web = true, purchaseTest = true, watch = tr
 ].filter(Boolean);
 
 // What the pass doesn't do for this app yet, said before anyone pays.
-export function passLater({ web = true, purchaseTest = true } = {}) {
+export function passLater({ web = true, purchaseTest = true, orders = false } = {}) {
   if (!web) return 'For App Store and Google Play apps, Liftoff’s purchase test and the “Launch certified” badge come later. Web apps get them now.';
+  if (orders) return 'Liftoff’s purchase test buys a subscription, so it doesn’t run on one-time orders yet. Stripe’s records still prove each payment.';
   if (!purchaseTest) return 'Liftoff’s purchase test is for apps that take payments through Stripe. It opens for this app once it does.';
   return null;
 }
@@ -335,11 +337,14 @@ export class Billing {
     this.save(uid, b);
   }
 
-  // Which parts of the pass this app can use now.
+  // Which parts of the pass this app can use now. The purchase test signs up
+  // and buys a subscription, so a shop that sells one-time orders isn't sold it.
   fit(uid, state) {
+    const orders = sellsOf(state) === 'orders';
     return {
       web: (state.platforms || []).includes('web'),
-      purchaseTest: sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) }),
+      purchaseTest: !orders && sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) }),
+      orders,
       watch: !!this.ctx.config.watch?.on,
       github: state.source?.type === 'github',
     };

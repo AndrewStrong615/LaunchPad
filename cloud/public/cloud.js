@@ -1585,6 +1585,10 @@
   // Tokens left on the app's pass (Infinity when payments are off or free).
   const tokensLeft = (app) => app.cloud?.pass?.pass?.tokens?.left ?? Infinity;
   const usedUp = (app) => !!app.cloud?.pass?.pass?.tokens?.usedUp;
+  // Nothing left because a run going now holds it (Done for you's run holds
+  // every token): not used up, and nothing to buy. What it doesn't spend comes back.
+  const allHeld = (t) => !!t?.usedUp && t.held > 0;
+  const outOfTokens = (app) => (allHeld(app.cloud?.pass?.pass?.tokens) ? 'A run going now holds this app’s tokens.' : 'This app’s tokens are used up.');
   // Going to Checkout from "Start a run" keeps the steps, mode and note you
   // picked, and brings you back to them, paid or not.
   const buyPass = (slug) => (e) => busy(e.currentTarget, async () => {
@@ -1668,10 +1672,11 @@
           h('div', { class: 'pass-meter' },
             h('div', { class: 'small' }, [`${num(t.used)} of ${tok(t.included)} used`, t.held ? `${num(t.held)} held for the run going now` : null, `${num(t.left)} left`].filter(Boolean).join(' · ')),
             h('div', { class: `bar${share >= 90 ? ' low' : ''}`, role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(t.included), 'aria-valuenow': String(t.included - t.left), 'aria-label': 'Tokens used or held for runs' }, h('span', { class: `fill w${Math.round(share / 5) * 5}` }))),
-          t.usedUp ? h('div', { class: 'row' },
+          allHeld(t) ? h('p', { class: 'small' }, 'The run going now holds every token left. What it doesn’t spend comes back when it ends.')
+          : t.usedUp ? h('div', { class: 'row' },
             h('span', { class: 'small grow' }, `The tokens on this pass are used up. Another pass adds ${tok(p.price.tokens)}.`),
             h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Add a pass · ${usd0(p.price.usd)}`)) : null,
-          t.usedUp ? agree() : null,
+          t.usedUp && !allHeld(t) ? agree() : null,
           doneBlock(app)));
     }
     const now = app.cloud?.report?.now;
@@ -1982,7 +1987,7 @@
       if (runOpen) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} A run is going on this app now.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openRun(app.slug, runOpen.id) }, icon('play'), 'Open the run')));
       const left = tokensLeft(app);
       return h('div', { class: 'watch-fix' },
-        h('p', { class: 'small' }, what, usedUp(app) ? ' This app’s tokens are used up.' : left === Infinity ? '' : ` Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, left))} from the ${tok(left)} left on the pass.`),
+        h('p', { class: 'small' }, what, usedUp(app) ? ` ${outOfTokens(app)}` : left === Infinity ? '' : ` Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, left))} from the ${tok(left)} left on the pass.`),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: fixIt, disabled: usedUp(app) }, icon('wrench'), 'Fix it')));
     };
     const recent = w.incidents.recent;
@@ -2000,7 +2005,7 @@
       h('div', { class: 'card-body' },
         u ? h('div', { class: 'watch-facts' },
           h('div', {}, h('div', { class: 'k' }, 'Last 24 hours'), h('div', { class: 'v' }, pctText(u.day))),
-          h('div', {}, h('div', { class: 'k' }, 'Last 30 days'), h('div', { class: 'v' }, pctText(u.month))),
+          h('div', {}, h('div', { class: 'k' }, u.from ? `Since ${shortDay(u.from)}` : 'Last 30 days'), h('div', { class: 'v' }, pctText(u.month))),
           h('div', {}, h('div', { class: 'k' }, 'Answers in'), h('div', { class: 'v' }, u.typicalMs === null ? '–' : `${num(u.typicalMs)} ms`))) : h('p', { class: 'small watch-what' }, `${what} The first check runs within a minute.`),
         u ? h('div', { class: 'watch-bars', role: 'img', 'aria-label': `Uptime over the last 24 hours: ${pctText(u.day)}` },
           w.bars.map((b, i) => h('span', { key: `b${i}`, class: b, title: label[b] }))) : null,
@@ -2142,7 +2147,7 @@
       const t = p.pass.tokens;
       return h('section', { class: 'card pass-mini', key: 'pass-mini' },
         h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'pill sm good' }, 'Active'), h('span', { class: 'end' }, toPlan)),
-        h('div', { class: 'card-body' }, h('p', { class: 'small' }, t.usedUp ? 'The tokens on this pass are used up. Another pass adds more.' : `${num(t.left)} of ${tok(t.included)} left for runs.`)));
+        h('div', { class: 'card-body' }, h('p', { class: 'small' }, allHeld(t) ? 'The run going now holds every token left.' : t.usedUp ? 'The tokens on this pass are used up. Another pass adds more.' : `${num(t.left)} of ${tok(t.included)} left for runs.`)));
     }
     return h('section', { class: 'card pass-mini', key: 'pass-mini' },
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'end sub' }, `${usd0(p.price.usd)} once`)),
@@ -2480,7 +2485,7 @@
           h('span', { class: 'small' }, `Cloud runs are part of the Launch Pass, with ${tok(app.cloud.pass.price.tokens)} included.`))
         : h('div', { class: 'launch-go' },
           h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.claude.ok || !chosen.length || gap.length > 0 || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
-          h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? 'This app’s tokens are used up.' : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
+          h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? outOfTokens(app) : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
   }
 
   // What a run is for: its steps, or what it fixes.
