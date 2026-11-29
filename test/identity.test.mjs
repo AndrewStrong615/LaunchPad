@@ -179,7 +179,9 @@ test('a name the app gives itself wins on each scan; its logo comes and goes wit
 test('the Flight Board serves the logo', async () => {
   const dir = makeApp({ 'package.json': { name: 'larder', dependencies: { vite: '5' } }, 'public/favicon.svg': SVG });
   state.initProject(dir);
-  const { server, url } = await startServer({ port: 0 });
+  const { server, url: u } = await startServer({ port: 0 });
+  // Node 18's fetch doesn't fall back from ::1 to 127.0.0.1 for "localhost".
+  const url = u.replace('localhost', '127.0.0.1');
   try {
     const apps = await (await fetch(`${url}/api/apps`)).json();
     const app = apps.find((a) => a.slug === 'larder');
