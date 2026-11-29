@@ -36,6 +36,8 @@ const PAGES = {
   '/connect.js': ['connect.js', 'text/javascript; charset=utf-8'],
   '/help.js': ['help.js', 'text/javascript; charset=utf-8'],
   '/help.css': ['help.css', 'text/css; charset=utf-8'],
+  '/moments.js': ['moments.js', 'text/javascript; charset=utf-8'],
+  '/moments.css': ['moments.css', 'text/css; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/report.css': ['report.css', 'text/css; charset=utf-8'],
 };

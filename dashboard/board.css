@@ -685,6 +685,45 @@ details[open]::details-content { block-size: auto; }
   .fact:nth-child(3) { border-left: 1px solid var(--line-2); }
 }
 
+/* ---------- small motion ---------- */
+/* An app that's new in the sidebar slides in (the list is keyed, so the
+   others stay put). */
+#applist > .nav { animation: nav-in var(--slow) var(--spring-soft) backwards; }
+@keyframes nav-in { from { opacity: 0; transform: translate3d(-8px, 0, 0); } }
+/* A status that turns good says so with a small pop. */
+.card-head .pill.good, .hero h1 .pill.good, .app-card .pill.good { animation: pill-in .5s var(--spring) backwards; }
+@keyframes pill-in { from { opacity: .35; transform: scale(.82); } }
+/* Icons in buttons move the way they point. */
+.btn .i-flag { transform-origin: 22% 92%; }
+.btn:hover .i-rocket { transform: translate(1.5px, -1.5px) rotate(-6deg); }
+.btn:hover .i-plus { transform: rotate(90deg); }
+.btn:hover .i-external { transform: translate(1.5px, -1.5px); }
+.btn:hover .i-play { transform: scale(1.14); }
+.btn:hover .i-copy { transform: translate(-1px, -1px); }
+.btn:hover .i-flag { transform: rotate(-8deg); }
+.btn:hover .i-upload { transform: translateY(-2px); }
+.btn:hover .i-undo { transform: rotate(-24deg); }
+.btn:hover .i-refresh { transform: rotate(60deg); }
+.btn:hover .i-trash { transform: rotate(-8deg); }
+/* A button working on something shows a moving line along its foot. */
+.btn[data-busy] { cursor: progress; }
+.btn[data-busy]:disabled { opacity: .7; }
+.btn[data-busy]::before {
+  content: ""; position: absolute; left: 14%; right: 14%; bottom: 4px; height: 2px; border-radius: 2px; background: currentColor; opacity: .5;
+  transform-origin: 0 50%; animation: busy-line 1.15s var(--ease-in-out) infinite;
+}
+@keyframes busy-line {
+  0% { transform: scaleX(0); transform-origin: 0 50%; }
+  50% { transform: scaleX(1); transform-origin: 0 50%; }
+  50.01% { transform: scaleX(1); transform-origin: 100% 50%; }
+  100% { transform: scaleX(0); transform-origin: 100% 50%; }
+}
+/* The toast's dot lands a beat after the toast. */
+.toast::before { animation: pop .45s var(--spring) .12s backwards; }
+/* The app's tile tips its hat. */
+.hero .avatar.lg { transition: transform var(--slow) var(--spring); }
+.hero .avatar.lg:hover { transform: rotate(-5deg) scale(1.05); }
+
 /* ---------- motion off ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

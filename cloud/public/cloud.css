@@ -632,6 +632,8 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .show-diff .plus { color: var(--good); font-weight: 600; }
 .show-diff .minus { color: var(--bad); font-weight: 600; }
 @keyframes float { 50% { transform: translate3d(0, -6px, 0); } }
+/* The empty overview's rocket tile floats, waiting for an app. */
+.empty .tile { animation: float 6s var(--ease-in-out) 1s infinite; }
 .show-copy { position: relative; width: min(440px, 100%); margin: 0 auto; animation: rise .9s var(--ease) .3s backwards; }
 .show-copy h2 { text-wrap: balance; margin: 0 0 14px; font-size: 19px; line-height: 1.3; font-weight: 650; letter-spacing: -.02em; }
 .show-copy ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: show; }

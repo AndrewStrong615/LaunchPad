@@ -238,6 +238,18 @@ A round button at the bottom right of every page opens **Ask Pilot**, a small ch
 - **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Help* card of the run records page.
 - `LIFTOFF_HELP=0` turns it off. It's also off when there's no Anthropic key.
 
+## Celebrations
+
+Three moments mark the big events, drawn by `public/moments.js` and `public/moments.css` (no libraries, nothing loaded from elsewhere):
+
+- **Something bought.** Back from Stripe Checkout with a Launch Pass, Done for you or Pro, a boarding pass for the app slides in and gets stamped, with confetti. A payment Stripe is still confirming gets it when the pass turns on, if the page is still open.
+- **Launch certified.** The first certified report (or the first after a withdrawn certificate) launches a rocket off its pad, then shows the seal and the score. Making another certified report just says so.
+- **Hello.** A new account's welcome tour (and *Start tour*) lands the Liftoff mark with a ripple and confetti. A new app's tile lands the same way, on the tour's result screen or on the app's page after *Add an app*. Rescanning an app that's already there doesn't.
+
+Each one is skippable: a click anywhere, Esc, or it closes by itself after a few seconds (resting the pointer on the card holds it). Under `prefers-reduced-motion` they're still pictures with no confetti, and they stay until closed. Account settings → Appearance has a *Celebrations* switch, kept per device (`localStorage` `liftoff-moments`); with it off the page says the same thing in a toast. Admins get *Play one* buttons there to see each moment without buying anything.
+
+Smaller touches: numbers count up when a page or tab opens, a new app slides into the sidebar, a status that turns good pops, icons in buttons move on hover, a working button shows a moving line, and *Copy* ticks green.
+
 ## Run it locally
 
 ```
@@ -397,6 +409,7 @@ cloud/
     store.mjs         file storage
     crypto.mjs, http.mjs, config.mjs
   public/             the web app's pages (the Flight Board itself is ../dashboard)
+    moments.js/.css   the celebrations: bought, Launch certified, hello; confetti and small touches
   test/
 proof/                Liftoff's test browser, a separate private service (see proof/README.md)
 ```
