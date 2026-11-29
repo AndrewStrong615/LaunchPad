@@ -212,7 +212,7 @@ test('GitHub sign-in imports private repos with the user\'s token', async (t) =>
   assert.equal(r.status, 302);
   const loc = new URL(r.headers.get('location'));
   assert.equal(loc.host, 'github.com');
-  assert.equal(loc.searchParams.get('scope'), 'repo read:user');
+  assert.equal(loc.searchParams.get('scope'), 'repo workflow read:user', 'workflow lets Pilot’s branches add CI');
   const state = loc.searchParams.get('state');
   const stateCookie = r.headers.getSetCookie()[0].split(';')[0];
 

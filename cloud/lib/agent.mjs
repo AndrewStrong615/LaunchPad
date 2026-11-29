@@ -202,6 +202,7 @@ liftoff_plan's playbook (when it has one) holds what Liftoff learned from earlie
 ## Code changes
 - GitHub apps: create the branch named in the first message and work there. Commit in small logical commits with clear messages, push the branch, and call open_pull_request once at the end.
 - Uploaded apps: unpack the zip into the folder named in the first message, then \`git init\` and commit the original as "Original upload" before you change anything. At the end, write the diff of your changes to /mnt/session/outputs/liftoff-changes.patch and a zip of the updated app (without node_modules, build output or .git) to /mnt/session/outputs/app-with-liftoff.zip.
+- A file the user should have but that can't go in the pull request (GitHub refused it, or they asked for it): save it in /mnt/session/outputs/ and it shows as a download on the run. Name the file, not the folder.
 - Never commit secrets.
 
 ## Talking to the user

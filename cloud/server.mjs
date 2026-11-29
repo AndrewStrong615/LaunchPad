@@ -131,6 +131,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`  AI limits: ${config.guard.off ? 'off (LIFTOFF_AI=0)' : `$${g.dailyUsd} a day for the server, $${g.personUsd} a day of free runs each${g.paused ? ', paused by an admin' : ''}${g.locked ? ', runs only for admins and LIFTOFF_FREE_LOGINS until payments are live' : ''}`}`);
   console.log(`  cloud runs: ${ready.ok ? `ready on ${ctx.runs.defaultModel()}${config.engines?.lite?.on ? ', with Lite for light work' : ''}${resumed ? `, following ${resumed} run(s)` : ''}` : ready.why}`);
   if (config.runModel && !modelFor(config.runModel)) console.log(`  LIFTOFF_RUN_MODEL=${config.runModel} isn't one of the modes or models runs can use, so runs default to ${ctx.runs.defaultModel()}`);
+  // A stray failure in background work (a run being followed, a watch check)
+  // is logged with its stack for Render's logs, instead of stopping the
+  // server: until it's back, every page answers 502.
+  process.on('unhandledRejection', (e) => console.error('[liftoff-cloud] unhandled rejection, still running:', e?.stack || e));
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, async () => {
       await stop();

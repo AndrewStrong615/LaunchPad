@@ -41,7 +41,7 @@ test('the privacy, terms and refund pages are public, and show placeholders unti
     assert.match(refunds, /Within 14 days of buying it, you get a full refund if the pass has used fewer than 1,500 of its tokens/);
     assert.match(refunds, /A dispute of any Pro payment ends Pro straight away/);
     const privacy = (await page(t.base, '/privacy')).html;
-    assert.match(privacy, /<code>repo<\/code> and <code>read:user<\/code>/);
+    assert.match(privacy, /<code>repo<\/code>, <code>workflow<\/code> and <code>read:user<\/code>/, 'it names every GitHub permission Liftoff asks for');
     assert.match(privacy, /AES-256-GCM/);
   } finally {
     await t.stop();
