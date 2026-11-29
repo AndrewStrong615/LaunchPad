@@ -51,7 +51,7 @@ test('a check Liftoff proves has no tick by hand; the others do', async (t) => {
 
   r = await me.post(`/api/apps/${slug}/checklist/host-deploy`, { done: true });
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /Liftoff checks “Production deploy is live” itself, so it can’t be ticked by hand\. Press Verify to check it\./);
+  assert.match(r.body.error, /^Liftoff checks this itself\. Press Verify\.$/);
   r = await me.get(`/api/apps/${slug}`);
   assert.equal(item(r.body, 'host-deploy').done, false);
 
@@ -92,7 +92,7 @@ test('Verify takes back old ticks by hand on checks it proves, and says so', asy
   assert.equal(item(r.body, 'host-deploy').done, false, 'no live address, so nothing proved it');
   assert.equal(item(r.body, 'host-deploy').verify.detail, 'no live URL recorded yet');
   assert.equal(item(r.body, 'land-cta').by, 'you');
-  assert.ok(r.body.log.some((l) => /1 tick by hand taken back: Liftoff proves that check itself/.test(l.msg)));
+  assert.ok(r.body.log.some((l) => /1 hand tick removed: Liftoff proves that check/.test(l.msg)));
 });
 
 test('ticks by hand from before are taken back once when the server starts', async (t) => {
@@ -107,7 +107,7 @@ test('ticks by hand from before are taken back once when the server starts', asy
   assert.equal(s.checklist['host-deploy'].done, false);
   assert.equal(s.checklist['land-page'].done, false);
   assert.equal(s.checklist['land-cta'].done, true);
-  assert.match(s.log.at(-1).msg, /2 ticks by hand taken back: Liftoff proves those checks itself/);
+  assert.match(s.log.at(-1).msg, /2 hand ticks removed: Liftoff proves those/);
   assert.equal(sweepHandTicks(srv.ctx), 0, 'nothing left the second time');
 });
 
@@ -165,5 +165,5 @@ async function saveOrder(o: any) {}
   assert.equal(retry.proves, true, 'the scan read it, so Liftoff proves it');
   r = await me.post(`/api/apps/${slug}/checklist/pay-hook-retry`, { done: true });
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /can’t be ticked by hand\. It reads this in your code: after a fix, press Rescan\./);
+  assert.match(r.body.error, /^Liftoff checks this in your code\. Fix it, then Rescan\.$/);
 });

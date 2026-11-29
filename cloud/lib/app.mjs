@@ -646,7 +646,7 @@ export function createApp(ctx) {
         const item = CHECKLIST.find((c) => c.id === rest[1]);
         if (done && item && provableFor(ctx, uid, state)(item.id)) {
           const inCode = (state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id);
-          throw new HttpError(400, `Liftoff checks “${item.title}” itself, so it can’t be ticked by hand. ${inCode ? 'It reads this in your code: after a fix, press Rescan.' : 'Press Verify to check it.'}`);
+          throw new HttpError(400, inCode ? 'Liftoff checks this in your code. Fix it, then Rescan.' : 'Liftoff checks this itself. Press Verify.');
         }
         return save((s) => setCheck(s, rest[1], done, 'you'));
       }

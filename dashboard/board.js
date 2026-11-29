@@ -193,6 +193,14 @@ function totalCount(a) { return a.stepsTotal + a.checksTotal; }
 function pct(a) { return totalCount(a) ? Math.round((doneCount(a) / totalCount(a)) * 100) : 0; }
 function toDo(a) { return totalCount(a) - doneCount(a) + a.openTasks; }
 function plural(n, one, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
+// A reason cut to one short line: its first clause, at most n characters.
+// The whole of it goes in a tooltip.
+function brief(text = '', n = 70) {
+  let t = String(text).split(/;\s/)[0];
+  if (t.length > n && /^.{15,}?:\s/.test(t)) t = t.split(/:\s/)[0];
+  if (t.length > n) t = t.slice(0, t.lastIndexOf(' ', n) > 20 ? t.lastIndexOf(' ', n) : n);
+  return t.length < String(text).length ? `${t.replace(/[\s,.:]+$/, '')}…` : t;
+}
 function ago(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -737,8 +745,8 @@ function waitsOn(detail = '') {
   if (/no live URL/i.test(detail)) return { to: 'live', text: 'Add the app’s live address' };
   if ((m = /^(.+?) not connected$/.exec(detail))) return { to: 'account', name: m[1], text: `Connect ${m[1]}` };
   if ((m = /^set ([\w.]+(?: and [\w.]+)?)/.exec(detail))) return { to: 'setting', name: m[1], text: `Fill in ${m[1]} under Service details` };
-  if ((m = /^couldn.t check: (.+)$/.exec(detail))) return { to: null, text: `Couldn’t reach it this time (${m[1]}). Try again` };
-  if (/(test|sandbox) (key|token) for now/.test(detail)) return { to: null, text: 'Fine until launch: swap in the live key when you go live' };
+  if (/^couldn.t check: /.test(detail)) return { to: null, text: 'Couldn’t reach it. Try again' };
+  if (/(test|sandbox) (key|token) for now/.test(detail)) return { to: null, text: 'Swap in the live key at launch' };
   return { to: null, text: detail ? detail[0].toUpperCase() + detail.slice(1) : 'Not checked yet' };
 }
 
@@ -781,9 +789,9 @@ function lastVerify(app) {
 function checkRow(app, c) {
   if (!c.proves) {
     const by = c.done && c.by && c.by !== 'you' ? BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}` : null;
-    return h('label', { class: 'check', key: c.id },
+    return h('label', { class: 'check', key: c.id, title: c.verify?.ok === false ? `Didn’t pass: ${c.verify.detail}` : null },
       h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
+      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, brief(c.verify.detail)) : null),
       by ? h('span', { class: 'by' }, by) : null);
   }
   // A check Liftoff proves: a shield instead of a box. What the last check
@@ -792,12 +800,12 @@ function checkRow(app, c) {
   const v = c.verify;
   const tone = c.done && c.by === 'verified' ? 'ok' : v?.ok === false ? 'no' : c.done ? 'found' : 'wait';
   const w = tone === 'wait' && v?.at ? waitsOn(v.detail) : null;
-  const note = tone === 'no' ? h('span', { class: 'why' }, `Didn’t pass: ${v.detail}`)
-    : w && !w.to ? h('span', { class: 'wait-note' }, w.text) : null;
-  const tip = tone === 'ok' ? `Proven by Liftoff ${ago(c.at)}${v?.detail ? `: ${v.detail}` : ''}`
-    : tone === 'no' ? `Liftoff checked this ${ago(v.at)} and it didn’t pass`
-    : tone === 'found' ? 'Found in the code. Verify proves it on the live site.'
-    : `Liftoff proves this when you press Verify${w ? `. ${w.text}.` : '.'}`;
+  const note = tone === 'no' ? h('span', { class: 'why' }, brief(v.detail))
+    : w && !w.to ? h('span', { class: 'wait-note' }, brief(w.text)) : null;
+  const tip = tone === 'ok' ? `Proven ${ago(c.at)}${v?.detail ? `: ${v.detail}` : ''}`
+    : tone === 'no' ? `Didn’t pass (${ago(v.at)}): ${v.detail}`
+    : tone === 'found' ? 'Found in the code. Verify proves it live.'
+    : `Not proven yet${w ? `: ${w.text}` : '. Press Verify.'}`;
   return h('div', { class: `check proved ${tone}`, key: c.id, title: tip },
     h('span', { class: `state ${tone}`, role: 'img', 'aria-label': { ok: 'Proven by Liftoff', no: 'Didn’t pass', found: 'Found in code', wait: 'Liftoff checks this' }[tone] },
       icon({ ok: 'shield', no: 'x', found: 'shield', wait: 'shieldEmpty' }[tone])),
@@ -818,8 +826,8 @@ async function verifyNow(app) {
     const ran = (now?.checklist || []).filter((c) => c.verify?.at === now.lastVerifiedAt && c.proves !== false);
     const n = (ok) => ran.filter((c) => (ok === null ? c.verify.ok !== true && c.verify.ok !== false : c.verify.ok === ok)).length;
     toast(ran.length
-      ? `Verify checked ${plural(ran.length, 'thing')}: ${n(true)} passed, ${n(false)} didn’t pass, ${n(null)} waiting on something.`
-      : 'Verify had nothing it can check for this app yet.', { bad: n(false) > 0 });
+      ? `Verify: ${n(true)} passed, ${n(false)} didn’t pass, ${n(null)} waiting.`
+      : 'Nothing Verify can check yet.', { bad: n(false) > 0 });
   } catch (err) {
     delete state.verifying[slug];
     toast(err.message, { bad: true });
@@ -864,9 +872,9 @@ function readinessCard(app) {
       h('span', { class: 'end' },
         busy ? h('span', { class: 'sub' }, 'Verifying…') : app.lastVerifiedAt ? null : h('span', { class: 'sub' }, 'Not verified yet'),
         h('button', { class: 'btn', disabled: busy, 'aria-busy': busy ? 'true' : 'false', title: 'Check against the live site and connected services', onclick: () => verifyNow(app) }, icon(busy ? 'spinner' : 'checkCircle', busy ? 'spin' : ''), busy ? 'Verifying' : 'Verify'))),
-    split ? h('div', { class: 'list-note small', key: 'note' }, icon('shieldEmpty'), 'Liftoff proves these itself, so only its proof counts here. Nothing to tick: press Verify.') : null,
+    split ? h('div', { class: 'list-note small', key: 'note' }, icon('shieldEmpty'), 'Liftoff proves these. Press Verify.') : null,
     lastVerify(app),
-    list.length ? checkCats(app, list, (cat) => `${app.slug}:${cat}`) : h('div', { class: 'empty-row' }, 'Liftoff has nothing it can prove for this app yet.'),
+    list.length ? checkCats(app, list, (cat) => `${app.slug}:${cat}`) : h('div', { class: 'empty-row' }, 'Nothing Liftoff can prove yet.'),
     leftOutChecks(app));
 }
 
@@ -879,7 +887,7 @@ function ownChecksCard(app) {
   return h('section', { class: 'card', key: 'own-checks' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Your own checklist'), h('span', { class: 'count' }, `${app.ownDone}/${app.ownTotal}`)),
     h('div', { class: 'list-note small', key: 'note' }, h('span', { class: 'box', 'aria-hidden': 'true' }),
-      'Liftoff can’t check these from outside your app, so tick them as you do them. They’re your notes: they don’t count toward readiness, and Verify leaves them as you set them.'),
+      'Your notes. Liftoff can’t check these, so they don’t count toward readiness.'),
     checkCats(app, list, (cat) => `${app.slug}:own:${cat}`));
 }
 
@@ -1175,5 +1183,5 @@ function start() {
   setTimeout(tick, hook('pollMs') || 4000);
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, money, morph, repaint, setTheme, themeButton, featureSwitches, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

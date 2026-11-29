@@ -69,7 +69,7 @@ export function takeBackHandTicks(ctx, uid, s) {
   const back = dropHandTicks(s, provableFor(ctx, uid, s));
   if (back.length) {
     const n = back.length;
-    s.log.push({ at: new Date().toISOString(), msg: `${n} tick${n === 1 ? '' : 's'} by hand taken back: Liftoff proves ${n === 1 ? 'that check' : 'those checks'} itself` });
+    s.log.push({ at: new Date().toISOString(), msg: `${n} hand tick${n === 1 ? '' : 's'} removed: Liftoff proves ${n === 1 ? 'that check' : 'those'}` });
   }
   return back;
 }
