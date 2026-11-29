@@ -1,6 +1,12 @@
 // Sign-in page: shows the sign-in options this server has, and the light/dark switch.
 (async () => {
   const $ = (id) => document.getElementById(id);
+  // Signed out (or never signed in): forget what this tab kept for the last
+  // person, like their help chat, run page and run draft, so whoever signs
+  // in next in this tab doesn't see it.
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('lc-')) sessionStorage.removeItem(k);
+  } catch {}
   const errors = { state: 'That sign-in link expired. Try again.', denied: 'GitHub sign-in was cancelled. Nothing was shared.' };
   const q = new URLSearchParams(location.search);
   const err = q.get('error');

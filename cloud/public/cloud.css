@@ -68,6 +68,7 @@ textarea.in, .field textarea { min-height: 80px; resize: vertical; line-height: 
 .note-box.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
 .note-box.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 22%, transparent); color: var(--bad); }
 .note-box .i { margin-top: 2px; }
+.note-box.warn .linkish { color: inherit; font-weight: 600; }
 .list-tight { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
 .list-tight li { margin: 4px 0; }
 .list-tight li::marker { color: var(--accent); }
@@ -485,6 +486,7 @@ pre.cmd::before { content: "$ "; color: #8f8fa6; }
 .report-score .num { font-size: 28px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .report-score .num span { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .report-score .small { color: var(--muted); }
+.report-need { margin-top: 8px; color: var(--muted); }
 .report-missing { list-style: none; margin: 4px 0 8px; padding: 0; }
 .report-missing li { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .report-missing li > .i { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--faint); }
