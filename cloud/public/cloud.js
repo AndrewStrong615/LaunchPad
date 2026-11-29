@@ -1673,6 +1673,9 @@
   const outOfTokens = (app) => (allHeld(app.cloud?.pass?.pass?.tokens) ? 'A run going now holds this app’s tokens.' : 'This app’s tokens are used up.');
   // Going to Checkout from "Start a run" keeps the steps, mode and note you
   // picked, and brings you back to them, paid or not.
+  // Payments aren't live yet and this person can't buy (lib/billing.mjs notYet).
+  const notYet = (app) => !!app.cloud?.pass?.notYet;
+  const notYetNote = () => h('p', { class: 'small pass-soon' }, 'Liftoff isn’t taking payments yet. The free scan, checks and Verify work now.');
   const buyPass = (slug) => (e) => busy(e.currentTarget, async () => {
     const { url } = await post(`/api/apps/${slug}/pass`);
     if (state.view === 'run' && C.slug === slug && !C.run) {
@@ -1774,11 +1777,12 @@
             h('li', { key: 'tokens' }, icon('check'), h('span', {}, passTokens(p.price)))),
           p.later ? h('p', { class: 'small pass-later' }, p.later) : null,
           resultsLine(app.cloud?.results),
-          h('div', { class: 'row' },
-            h('button', { class: 'btn primary', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(p.price.usd)}`)),
-          agree(),
-          p.done ? doneOffer(app, p.done) : null,
-          p.testMode ? h('p', { class: 'small pass-test' }, 'Stripe test mode: pay with 4242 4242 4242 4242, any future date and any CVC.') : null)));
+          p.notYet ? notYetNote() : [
+            h('div', { class: 'row', key: 'buy' },
+              h('button', { class: 'btn primary', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(p.price.usd)}`)),
+            agree(),
+            p.done ? doneOffer(app, p.done) : null,
+            p.testMode ? h('p', { class: 'small pass-test', key: 'test' }, 'Stripe test mode: pay with 4242 4242 4242 4242, any future date and any CVC.') : null])));
   }
 
   // Liftoff's own purchase test: its browser buys Pro on the app's test-mode
@@ -2047,16 +2051,16 @@
             `Watch keeps it checked for ${watchPrice}${badgeLine ? ', with the badge live while every check passes' : ''}.`,
             proAdds ? `Pro, ${price}, adds a weekly check-up by ${ai()}.` : null,
             ended ? 'Cancel any time.' : 'Cancel any time. A Launch Pass includes the first 30 days.'].filter(Boolean).join(' ')),
-          h('div', { class: 'row' },
+          notYet(app) ? notYetNote() : h('div', { class: 'row' },
             h('button', { class: 'btn primary', onclick: startPro(app.slug, 'watch') }, icon('activity'), `${ended ? 'Keep watching' : 'Start Watch'} · ${watchPrice}`),
             proAdds ? h('button', { class: 'btn', onclick: startPro(app.slug, 'pro') }, `Start Pro · ${price}`) : null),
-          agree('Starting a plan, you agree to'));
+          notYet(app) ? null : agree('Starting a plan, you agree to'));
         } else {
           body.push(h('p', { class: 'small watch-note' }, ended
             ? `${lead} Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
             : `Watching is part of Pro: ${price} for this app${proAdds ? `, with a weekly check-up by ${ai()}` : ''}, and you can cancel any time. A Launch Pass includes the first 30 days.`),
-          h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro(app.slug) }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
-          agree('Starting Pro, you agree to'));
+          notYet(app) ? notYetNote() : h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro(app.slug) }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
+          notYet(app) ? null : agree('Starting Pro, you agree to'));
         }
       }
       if (w.why === 'paused') {
@@ -2082,7 +2086,7 @@
     const fixBlock = () => {
       if (!fixable.length || !C.me?.claude.ok) return null;
       const what = `${ai()} looks for the cause, fixes it, and proves the fix with Verify. Code changes come back for you to review before they go live.`;
-      if (locked(app)) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} Runs are part of the Launch Pass.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`)));
+      if (locked(app)) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} Runs are part of the Launch Pass.`), notYet(app) ? null : h('div', { class: 'row' }, h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`)));
       if (runOpen) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} A run is going on this app now.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openRun(app.slug, runOpen.id) }, icon('play'), 'Open the run')));
       const left = tokensLeft(app);
       return h('div', { class: 'watch-fix' },
@@ -2394,7 +2398,7 @@
     const option = (k) => {
       const mine = on === k;
       let act = null;
-      if (!p && !noAddress) {
+      if (!p && !noAddress && !pass.notYet) {
         const first = k === plans[0];
         const label = pro.via === 'ended' && first ? 'Keep watching' : `${pro.via === 'pass' ? 'Add' : 'Start'} ${PLAN_WORD[k]}`;
         act = h('button', { class: first ? 'btn primary' : 'btn', type: 'button', onclick: startPro(app.slug, k) }, icon('activity'), `${label} · ${monthly(k)}`);
@@ -2440,13 +2444,14 @@
       agreeTo = agree('Starting a plan, you agree to');
     }
     // Nothing to watch yet: no plan to start until the app has a live address.
-    if (noAddress) agreeTo = null;
+    if (noAddress || pass.notYet) agreeTo = null;
     return h('section', { class: 'card pro-card', key: 'pro' },
       h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'), pill, h('span', { class: 'end sub' }, on ? monthly(on) : plans.length > 1 ? `from ${monthly(plans[0])}` : monthly(plans[0]))),
       h('div', { class: 'card-body' },
         h('div', { class: `plan-options n${plans.length}` }, plans.map(option)),
         h('p', { class: 'small' }, said),
-        noAddress ? h('p', { class: 'small pro-note' }, 'Watching starts once the app has a live address. ', h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('live') }, 'Add it on the Live tab')) : null,
+        pass.notYet && !p ? notYetNote()
+        : noAddress ? h('p', { class: 'small pro-note' }, 'Watching starts once the app has a live address. ', h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('live') }, 'Add it on the Live tab')) : null,
         acts.filter(Boolean).length ? h('div', { class: 'row' }, acts.filter(Boolean)) : null,
         agreeTo));
   }
@@ -2637,7 +2642,8 @@
           h('span', { class: 'small' }, 'Only admins see this. Pick one to compare engines on a test app: the run records show what each run and step cost.')) : null,
         h('label', { class: 'field' }, h('span', {}, `Note for ${ai()} `, h('span', { class: 'hint' }, '(optional)')),
           h('textarea', { class: 'in', oninput: (e) => { C.note = e.currentTarget.value; }, placeholder: `Anything ${ai()} should know? e.g. "Use Cloudflare, not Vercel" or "Price Pro at $8/month"`, 'aria-label': `Note for ${ai()}`, maxlength: '1000' }, C.note || '')),
-        locked(app) ? h('div', { class: 'launch-go' },
+        locked(app) && notYet(app) ? null
+        : locked(app) ? h('div', { class: 'launch-go' },
           h('button', { class: 'btn primary big', type: 'button', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`),
           h('span', { class: 'small' }, `Cloud runs are part of the Launch Pass, with ${tok(app.cloud.pass.price.tokens)} included.`))
         : h('div', { class: 'launch-go' },

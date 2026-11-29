@@ -68,6 +68,8 @@ const PRO = 'pro';
 // The monthly plans, by what metadata.plan says. Anything else is Pro.
 const planOf = (v) => (v === 'watch' ? 'watch' : 'pro');
 const PLAN_NAME = { watch: 'Watch', pro: 'Pro' };
+// What someone sees who tries to buy before Liftoff takes real payments.
+export const NOT_YET = 'Liftoff isn’t taking payments yet. The free scan, checks and Verify work now.';
 // The subscription states that keep Pro on. past_due: a payment failed and
 // Stripe is retrying it, so watching carries on while it does.
 const PRO_ON = new Set(['active', 'trialing', 'past_due']);
@@ -322,6 +324,7 @@ export class Billing {
 
   require(uid, slug, what) {
     if (this.unlocked(uid, slug)) return;
+    if (this.notYet(uid)) throw new HttpError(402, `${what} is part of the Launch Pass, which opens once Liftoff takes payments. The free scan, checks and Verify work now.`);
     throw new HttpError(402, `${what} is part of the Launch Pass for this app ($${this.cfg.passUsd}, once). Get it on the app's page.`);
   }
 
@@ -436,6 +439,10 @@ export class Billing {
       includes: passIncludes(this.ctx.config.assistant, fit),
       later: passLater(fit),
       testMode: /^(sk|rk)_test_/.test(this.cfg.secretKey),
+      // Payments aren't live yet (lib/guard.mjs): in production with a test
+      // key, only admins and free logins can buy, since anyone else could pay
+      // with a test card for runs that stay locked.
+      notYet: this.notYet(uid),
       pass: p ? { at: p.at, tokens: this.tokensOf(this.claudeTime(uid, state.slug)) } : null,
       // A pass that was refunded or is disputed: { at, why, open }.
       revoked: p ? null : this.revoked(uid, state.slug),
@@ -492,10 +499,21 @@ export class Billing {
     return `${pro ? 'Renews monthly until you cancel. ' : ''}By paying, you agree to Liftoff's terms (${base}/terms) and refund policy (${base}/refunds).`;
   }
 
+  // Whether this person can't buy yet: payments aren't live, and they aren't
+  // an admin (who tests with Stripe's test card) or a free login.
+  notYet(uid) {
+    return !!this.ctx.guard?.locked(uid);
+  }
+
+  notYetError() {
+    return new HttpError(403, NOT_YET);
+  }
+
   // A Checkout page for this app's pass, or for Done for you (plan 'done').
   // Returns where to send the browser.
   async checkout(uid, slug, { plan = 'pass' } = {}) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
+    if (this.notYet(uid)) throw this.notYetError();
     const state = this.ctx.store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
     const done = plan === 'done';
@@ -694,6 +712,7 @@ export class Billing {
   // days that come with the Launch Pass, the first payment waits until they end.
   async proCheckout(uid, slug, now = Date.now(), { plan = 'pro' } = {}) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
+    if (this.notYet(uid)) throw this.notYetError();
     const state = this.ctx.store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
     plan = planOf(plan);

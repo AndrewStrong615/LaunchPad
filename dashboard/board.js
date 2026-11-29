@@ -573,7 +573,7 @@ function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
   if (f.source === 'unsure') return 'Not in the code yet. Kept in case the app needs it';
   if (f.on) return f.why || 'Found in the code';
-  return f.hint;
+  return f.why || f.hint;
 }
 
 // How a change moved the launch: "2 fewer launch steps, 9 fewer checks".
@@ -636,7 +636,7 @@ function leftOutSteps(app) {
     h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
       icon('minus'),
       h('b', {}, s.label),
-      h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Add ${s.label}`, onclick: (e) => add(s, e.currentTarget) }, icon('plus'), 'Add'),
+      s.byCode ? null : h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Add ${s.label}`, onclick: (e) => add(s, e.currentTarget) }, icon('plus'), 'Add'),
       h('span', { class: 'note' }, s.for ? `Only if it ${s.for}` : 'Doesn’t fit this app')))));
 }
 
@@ -679,6 +679,7 @@ function profileCard(app) {
       h('p', { class: 'small lead' }, asking
         ? 'The launch steps, what needs you and the readiness checks follow from this. Anything not built yet stays in, in case the app needs it. Turn off what it won’t.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
+      app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
       featureSwitches(app),
       h('div', { class: 'does-foot' },
         h('span', { class: 'small grow' }, counts),
@@ -954,6 +955,11 @@ function checkCats(app, list, keyOf) {
   });
 }
 
+// Python and Ruby apps: the code checks read only some of their code.
+const codeReadNote = (app) => app.codeRead
+  ? h('div', { class: 'list-note small', key: 'code-read' }, icon('layers'), `Liftoff reads ${app.codeRead} code lightly: libraries, keys and the payment webhook’s signature. Check the rest yourself.`)
+  : null;
+
 function readinessCard(app) {
   const split = splitChecks(app);
   const list = split ? app.checklist.filter((c) => c.proves) : app.checklist;
@@ -964,6 +970,7 @@ function readinessCard(app) {
         busy ? h('span', { class: 'sub' }, 'Verifying…') : app.lastVerifiedAt ? null : h('span', { class: 'sub' }, 'Not verified yet'),
         h('button', { class: 'btn', disabled: busy, 'aria-busy': busy ? 'true' : 'false', title: 'Check against the live site and connected services', onclick: () => verifyNow(app) }, icon(busy ? 'spinner' : 'checkCircle', busy ? 'spin' : ''), busy ? 'Verifying' : 'Verify'))),
     split ? h('div', { class: 'list-note small', key: 'note' }, icon('shieldEmpty'), 'Liftoff proves these. Press Verify.') : null,
+    codeReadNote(app),
     lastVerify(app),
     list.length ? checkCats(app, list, (cat) => `${app.slug}:${cat}`) : h('div', { class: 'empty-row' }, 'Nothing Liftoff can prove yet.'),
     leftOutChecks(app));

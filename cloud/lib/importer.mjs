@@ -7,7 +7,7 @@ import { detectProject, slugify } from '../../lib/detect.mjs';
 import { cleanName, placeholderName } from '../../lib/identity.mjs';
 import { refreshState, shallowFiles } from '../../lib/state.mjs';
 import { applyScan, scanSecrets, storeScan, walk } from '../../lib/scan.mjs';
-import { readMoney } from '../../lib/money.mjs';
+import { sellsIn } from '../../lib/money.mjs';
 import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
 import { parseRepoUrl } from './github.mjs';
 import { HttpError } from './http.mjs';
@@ -47,12 +47,7 @@ export function scanSource(state) {
 // What the app's payment code sells (lib/money.mjs): 'orders' (one-time, like
 // a shop or a bakery), 'subscriptions', or null when the code doesn't say.
 function readSells(root) {
-  try {
-    const subs = readMoney(root, walk(root)).subscriptions;
-    return subs === true ? 'subscriptions' : subs === false ? 'orders' : null;
-  } catch {
-    return null;
-  }
+  return sellsIn(root, walk(root));
 }
 
 // The same, as the last scan found it. Apps scanned before it was kept are
