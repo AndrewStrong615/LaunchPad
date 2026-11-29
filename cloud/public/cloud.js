@@ -121,8 +121,9 @@
       pass: [`Launch Pass active`, `${name} is cleared for launch. Runs with ${ai()}, the purchase test and reports are open.`],
       done: ['Done for you is on', `${ai()} takes ${name} the whole way. Press “Let ${ai()} do every step” to start.`],
       pro: ['Pro is on', `Liftoff keeps watching ${name}: uptime every few minutes and every check once a day.`],
-    }[kind] || [];
-    return M.pass({ kind, name, color: tint(app), title: said[0], text: said[1], force });
+      watch: ['Watch is on', `Liftoff checks ${name} again every day, leaked keys included, and tells you when something breaks.`],
+    }[kind === 'pro' && planWord(app?.cloud?.watch?.pro) === 'Watch' ? 'watch' : kind] || [];
+    return M.pass({ kind, name, color: tint(app), title: said[0], text: said[1], force, ...(kind === 'pro' && said[0] === 'Watch is on' ? { plan: 'Watch' } : {}) });
   }
   function celebrateCertified(app, report, force) {
     const M = moments();
@@ -177,7 +178,7 @@
       if (paid || !a || Date.now() > w.until) {
         C.waitPaid = null;
         const kind = w.kind === 'pass' && a?.cloud?.done ? 'done' : w.kind;
-        if (paid && !celebratePaid(kind, a)) toast(kind === 'pro' ? 'Pro is on. Liftoff keeps watching this app.' : 'Launch Pass active. Runs, the purchase test and reports are open for this app.');
+        if (paid && !celebratePaid(kind, a)) toast(kind === 'pro' ? `${planWord(a.cloud.watch.pro)} is on. Liftoff keeps watching this app.` : 'Launch Pass active. Runs, the purchase test and reports are open for this app.');
       }
     }
   }
@@ -368,7 +369,7 @@
   // and Account settings can start it again. It covers the whole window, so
   // the sidebar and top bar step aside while it's open (body.ob-on).
 
-  const OB_STEPS = ['Welcome', 'Add your app', 'Connect services', 'Free and Launch Pass'];
+  const OB_STEPS = ['Welcome', 'Add your app', 'Connect services', 'Free and paid'];
   // hello: the welcome screen plays its arrival (a new account, or Start tour).
   // arrived: the app just added, whose tile lands on the result screen.
   const obFresh = () => ({ step: 0, slug: null, src: 'github', q: '', importing: null, hello: false, helloPlayed: false, arrived: null });
@@ -627,26 +628,36 @@
     ];
   }
 
-  // 4. Free versus the Launch Pass.
+  // 4. Free, Watch and the Launch Pass.
   function obPlans(app) {
     const p = app.cloud?.pass;
     // The price shows wherever someone would pay it: not on a free account or an app that has its pass.
     const priced = !!p?.enabled && !p.free && !p.pass && !!p.price?.usd;
+    // Watch, the small monthly plan, when this server offers it.
+    const watchUsd = p?.enabled ? p.watch?.usd : p?.off?.watchUsd;
+    const watchPriced = !!p?.enabled && !p.free && !!watchUsd;
     const list = (items) => h('ul', { class: 'pass-list' }, items.map((x) => h('li', { key: x }, icon('check'), h('span', {}, x))));
     const status = !p || !p.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Included on this server')
       : p.free ? h('span', { class: 'pill good' }, icon('check'), 'Included with your account')
         : p.pass ? h('span', { class: 'pill good' }, icon('check'), `Active for ${app.name}`)
           : h('span', { class: 'small' }, `Get it on ${app.name}’s page when you’re ready to launch.`);
     return [
-      obHead('What’s free, and what the Launch Pass adds', `Everything that shows where your app stands is free, for every app. The Launch Pass is for getting it done: ${priced ? `${usd0(p.price.usd)}, paid once per app` : 'one payment per app'}, no subscription.`),
-      h('div', { class: 'ob-plans' },
+      obHead('What’s free, and what you pay for', `Everything that shows where your app stands is free, for every app.${watchUsd ? ` Watch keeps checking it every day${watchPriced ? ` for ${usd0(watchUsd)} a month` : ''}.` : ''} The Launch Pass is for launch day: ${priced ? `${usd0(p.price.usd)}, paid once per app` : 'one payment per app'}.`),
+      h('div', { class: `ob-plans${watchUsd ? ' n3' : ''}` },
         h('section', { class: 'card ob-plan' },
           h('div', { class: 'plan-top' }, h('h2', {}, 'Free'), h('span', { class: 'pill sm' }, 'Every app')),
-          h('p', { class: 'small' }, 'See exactly what’s left, and keep an eye on it after launch.'),
+          h('p', { class: 'small' }, watchUsd ? 'See exactly what’s left, as often as you like.' : 'See exactly what’s left, and keep an eye on it after launch.'),
           list(['The scan: stack, platforms, store rules and leaked keys', 'A launch score and the list of what’s left', 'Verify: real checks against your live services', 'Pulse: sign-ups, revenue and crashes in one place']),
           h('div', { class: 'plan-foot' }, h('span', { class: 'pill good' }, icon('check'), 'On now'))),
+        watchUsd ? h('section', { class: 'card ob-plan' },
+          h('div', { class: 'plan-top' }, h('h2', {}, 'Watch'), watchPriced ? h('span', { class: 'plan-price' }, h('b', {}, usd0(watchUsd)), h('span', {}, ' a month')) : h('span', { class: 'pill sm' }, 'Monthly')),
+          h('p', { class: 'small' }, 'Apps change every week. Liftoff keeps checking yours.'),
+          list(['Every check again each day, leaked keys included', 'The live site every few minutes', 'Alerts in Slack or Discord when something breaks', 'Cancel any time']),
+          h('div', { class: 'plan-foot' }, !p?.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Included on this server')
+            : p.free ? h('span', { class: 'pill good' }, icon('check'), 'Included with your account')
+              : h('span', { class: 'small' }, 'Start it on the Plan tab once the app is live.'))) : null,
         h('section', { class: 'card ob-plan pass' },
-          h('div', { class: 'plan-top' }, h('h2', {}, 'Launch Pass'), priced ? h('span', { class: 'plan-price' }, h('b', {}, usd0(p.price.usd)), h('span', {}, ' once, for this app')) : h('span', { class: 'pill sm' }, 'Per app')),
+          h('div', { class: 'plan-top' }, h('h2', {}, 'Launch Pass'), priced ? h('span', { class: 'plan-price' }, h('b', {}, usd0(p.price.usd)), h('span', {}, watchUsd ? ' once' : ' once, for this app')) : h('span', { class: 'pill sm' }, 'Per app')),
           h('p', { class: 'small' }, `${ai()} does the launch with you, then Liftoff proves it works.`),
           list([`${ai()} does the launch steps in a private cloud sandbox`, 'Changes come back as a pull request, or a patch for zips',
             ...(p?.includes ? p.includes.slice(1) : ['A real test purchase in Liftoff’s own browser, with screenshots', 'A launch report and the “Launch certified” badge']),
@@ -1148,7 +1159,7 @@
         const when = !x.on ? `ended${x.endsAt ? ` ${shortDay(x.endsAt)}` : ''}` : x.endsAt ? `ends ${shortDay(x.endsAt)}` : x.chargesFrom ? `first payment ${shortDay(x.chargesFrom)}` : x.renewsAt ? `renews ${shortDay(x.renewsAt)}` : 'monthly';
         return h('div', { class: 'line', key: `pro-${x.slug}` },
           h('span', { class: 'tile' }, icon('activity')),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, `Pro for ${appLabel(x.slug, x.app)}`), h('div', { class: 'small' }, [`${usd0(x.usd)} a month`, when, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, `${x.plan === 'watch' ? 'Watch' : 'Pro'} for ${appLabel(x.slug, x.app)}`), h('div', { class: 'small' }, [`${usd0(x.usd)} a month`, when, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
           h('span', { class: `pill sm${x.on ? ' good' : ''}` }, x.on ? 'On' : 'Ended'));
       }
       const back = x.back ? (x.back.why === 'dispute' ? (x.back.open ? 'Disputed' : 'Taken back') : x.guarantee ? 'Refunded: guarantee' : 'Refunded') : null;
@@ -1164,7 +1175,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'Purchases'), b.items.length ? h('span', { class: 'count' }, b.items.length) : null),
       h('div', { class: 'card-body' },
         b.items.length ? h('div', { class: 'rows' }, b.items.map(line))
-          : h('div', { class: 'empty-row' }, 'Nothing bought yet. A Launch Pass is paid once per app, and nothing renews unless you add Pro.'),
+          : h('div', { class: 'empty-row' }, 'Nothing bought yet. A Launch Pass is paid once per app, and nothing renews unless you start Watch or Pro.'),
         h('div', { class: 'row buys-foot' },
           h('span', { class: 'small grow' }, `Runs only ever use the tokens on an app’s pass: adding tokens to a paused run never charges your card. Stripe emails a receipt for each payment too.`),
           b.billingSlug ? h('button', { class: 'btn', type: 'button', onclick: billing }, 'Billing', icon('external')) : null)));
@@ -1679,20 +1690,13 @@
           t.usedUp && !allHeld(t) ? agree() : null,
           doneBlock(app)));
     }
-    const now = app.cloud?.report?.now;
-    const scanIds = new Set((app.cloud?.scan?.failing || []).map((f) => f.id));
-    const problems = app.checklist.filter((c) => c.verify?.ok === false || scanIds.has(c.id)).slice(0, 3);
+    // What's free (the score, the top problems) is on the Free card beside this one.
     return h('section', { class: 'card pass' },
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'end sub' }, `${usd0(p.price.usd)} once, for this app`)),
       p.revoked ? passGone(p.revoked) : null,
-      h('div', { class: 'card-body pass-body' },
-        h('div', { class: 'pass-free' },
-          now ? h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')), h('div', { class: 'small' }, 'Launch score: what Liftoff has proven so far, free from the scan and verify')) : null,
-          problems.length ? [
-            h('div', { class: 'k' }, 'Top problems found'),
-            h('ul', { class: 'report-missing' }, problems.map((c) => h('li', { key: c.id }, icon('x'), h('span', {}, problemTitle(c, c.id))))),
-          ] : null),
+      h('div', { class: 'card-body pass-body one' },
         h('div', { class: 'pass-buy' },
+          h('p', { class: 'small pass-when' }, `For launch day. ${ai()} does the launch steps with you, then Liftoff proves they work.`),
           h('div', { class: 'k' }, 'The pass adds'),
           h('ul', { class: 'pass-list' },
             p.includes.map((x) => h('li', { key: x }, icon('check'), h('span', {}, x))),
@@ -1873,22 +1877,26 @@
     const head = h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'),
       w.watching ? h('span', { class: `pill sm ${WATCH_TONE[w.status] || ''}` }, w.status === 'pending' || w.status === 'checking' ? h('span', { class: 'd' }) : null, WATCH_WORD[w.status] || w.status) : null,
       h('span', { class: 'end sub' }, w.watching && w.uptime ? `Checked ${ago(w.uptime.at)}` : w.paused ? 'Paused' : ''));
-    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} every ${w.everyMinutes} minutes, runs every check again once a day${w.delivery ? ', asks Stripe every hour about payment events your webhook didn’t take' : ''}, and tells you when something breaks.`;
+    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} ${everyMin(w.everyMinutes)}, runs every check again once a day${w.delivery ? ', asks Stripe every hour about payment events your webhook didn’t take' : ''}, and tells you when something breaks.`;
 
-    // Pro (lib/billing.mjs) pays for watching. It's managed on the Plan tab;
-    // here one line says where it stands.
+    // A monthly plan (lib/billing.mjs), Watch or Pro, pays for watching.
+    // It's managed on the Plan tab; here one line says where it stands.
     const price = app.cloud?.pass?.pro ? `${usd0(app.cloud.pass.pro.usd)}/month` : '';
+    const watchPrice = app.cloud?.pass?.watch ? `${usd0(app.cloud.pass.watch.usd)}/month` : '';
+    const github = app.cloud?.source?.type === 'github';
+    const proAdds = github && app.cloud?.checkups?.why !== 'off';
     const badgeLine = !!app.cloud?.report?.badge;
     const plan = () => {
       const pro = w.pro;
       const p = pro?.via === 'pro' ? pro.plan : null;
+      const word = planWord(pro);
       const said = pro?.via === 'pass' ? `Included with the Launch Pass until ${shortDay(pro.until)}.`
-        : p?.pastDue ? 'Stripe couldn’t take the last Pro payment.'
-        : p?.endsAt ? `Pro ends on ${shortDay(p.endsAt)}, and watching stops then.`
-        : p ? 'Watching is on Pro.' : null;
+        : p?.pastDue ? `Stripe couldn’t take the last ${word} payment.`
+        : p?.endsAt ? `${word} ends on ${shortDay(p.endsAt)}, and watching stops then.`
+        : p ? `Watching is on ${word}.` : null;
       if (!said) return null;
       return h('p', { class: `small watch-plan-line${p?.pastDue ? ' bad' : ''}` }, `${said} `,
-        h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('plan') }, p?.pastDue ? 'Update the card on the Plan tab' : 'Manage Pro on the Plan tab'));
+        h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('plan') }, p?.pastDue ? 'Update the card on the Plan tab' : pro?.via === 'pass' ? 'See the plans on the Plan tab' : `Manage ${word} on the Plan tab`));
     };
 
     // Pull requests on GitHub (lib/prs.mjs): checked before they merge, when on.
@@ -1928,6 +1936,13 @@
       await refresh(true);
     });
     const checkupBlock = () => {
+      // On Watch: the check-up is what Pro adds, so say so where it would be.
+      if (!cu?.offer && cu?.why === 'watch-plan' && github) {
+        const p = w.pro?.plan;
+        return h('div', { class: 'watch-checkup' }, h('div', { class: 'k' }, 'Weekly check-up'),
+          h('p', { class: 'small' }, `With Pro, ${ai()} looks the app over once a week when the code changed or a check broke, and fixes what broke in a draft pull request.`),
+          p && !p.pastDue && !p.endsAt ? h('div', { class: 'row' }, h('button', { class: 'btn', onclick: switchPlan(app.slug, 'pro') }, icon('wrench'), `Switch to Pro · ${price}`)) : null);
+      }
       if (!cu?.offer) return null;
       const head = h('div', { class: 'k' }, 'Weekly check-up');
       const what = `Once a week, when the code changed or a check broke, ${ai()} looks the app over, fixes what broke and opens a draft pull request for you to review. It’s part of Pro and uses none of this app’s tokens.`;
@@ -1954,11 +1969,24 @@
       if (w.why === 'no-live-url') body.push(h('p', { class: 'small watch-note' }, 'Add the live address under Deployments and watching starts on its own.'));
       if (w.why === 'not-pro') {
         const ended = w.pro?.via === 'ended';
-        body.push(h('p', { class: 'small watch-note' }, ended
-          ? `The 30 days of watching that came with this app’s Launch Pass ended on ${shortDay(w.pro.until)}. Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
-          : `Watching is part of Pro: ${price} for this app${app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off' ? `, with a weekly check-up by ${ai()}` : ''}, and you can cancel any time. A Launch Pass includes the first 30 days.`),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro(app.slug) }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
-        agree('Starting Pro, you agree to'));
+        const lead = ended ? `The 30 days of watching that came with this app’s Launch Pass ended on ${shortDay(w.pro.until)}.` : null;
+        if (watchPrice) {
+          // Watch first: the small monthly plan. Pro only where it adds the check-up.
+          body.push(h('p', { class: 'small watch-note' }, [lead,
+            `Watch keeps it checked for ${watchPrice}${badgeLine ? ', with the badge live while every check passes' : ''}.`,
+            proAdds ? `Pro, ${price}, adds a weekly check-up by ${ai()}.` : null,
+            ended ? 'Cancel any time.' : 'Cancel any time. A Launch Pass includes the first 30 days.'].filter(Boolean).join(' ')),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn primary', onclick: startPro(app.slug, 'watch') }, icon('activity'), `${ended ? 'Keep watching' : 'Start Watch'} · ${watchPrice}`),
+            proAdds ? h('button', { class: 'btn', onclick: startPro(app.slug, 'pro') }, `Start Pro · ${price}`) : null),
+          agree('Starting a plan, you agree to'));
+        } else {
+          body.push(h('p', { class: 'small watch-note' }, ended
+            ? `${lead} Pro keeps it going for ${price}${badgeLine ? ', with the “Launch certified” badge live while every check passes' : ''}, and you can cancel any time.`
+            : `Watching is part of Pro: ${price} for this app${proAdds ? `, with a weekly check-up by ${ai()}` : ''}, and you can cancel any time. A Launch Pass includes the first 30 days.`),
+          h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: startPro(app.slug) }, icon('activity'), `${ended ? 'Keep watching' : 'Start Pro'} · ${price}`)),
+          agree('Starting Pro, you agree to'));
+        }
       }
       if (w.why === 'paused') {
         body.push(h('p', { class: 'small watch-note' }, 'Paused: Liftoff isn’t checking this app.'),
@@ -2091,7 +2119,7 @@
           h('span', { class: 'small grow' }, 'Removing deletes the imported code, records and run history from Liftoff Cloud. Nothing changes in your repo or services.'),
           h('button', { class: 'btn danger', onclick: (e) => busy(e.currentTarget, async () => {
             const plan = app.cloud?.watch?.pro?.via === 'pro' && !app.cloud.watch.pro.plan?.endsAt;
-            if (!confirm(`Remove ${app.name} from Liftoff Cloud?${plan ? ' Its Pro plan stops renewing.' : ''}`)) return;
+            if (!confirm(`Remove ${app.name} from Liftoff Cloud?${plan ? ` Its ${planWord(app.cloud.watch.pro)} plan stops renewing.` : ''}`)) return;
             await api(`/api/apps/${app.slug}`, { method: 'DELETE' });
             await refresh(true);
             go('overview');
@@ -2153,7 +2181,7 @@
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Launch Pass'), h('span', { class: 'end sub' }, `${usd0(p.price.usd)} once`)),
       h('div', { class: 'card-body' },
         h('p', { class: 'small' }, p.revoked ? 'This app’s Launch Pass was taken back. The Plan tab says why, and how to get it again.'
-          : `Runs with ${ai()}, the purchase test and the launch report open with the Launch Pass. The scan, Verify and the launch score stay free.`),
+          : `For launch day: runs with ${ai()}, the purchase test and the launch report. The scan, leaked keys and the launch score stay free.`),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => Board.setTab('plan') }, p.revoked ? 'Open the Plan tab' : 'See what’s included', icon('arrow')))));
   }
 
@@ -2219,13 +2247,24 @@
 
   // ---------- Plan tab: everything Liftoff sells for this app ----------
 
-  const startPro = (slug) => (e) => busy(e.currentTarget, async () => {
-    const { url } = await post(`/api/apps/${slug}/pro`);
+  // "every 5 minutes", or "every minute" when it's one.
+  const everyMin = (n) => (Number(n) === 1 ? 'every minute' : `every ${n} minutes`);
+  // Which monthly plan watches an app (lib/billing.mjs pro().level): Watch or Pro.
+  const planWord = (pro) => (pro?.via === 'pro' && pro.level === 'watch' ? 'Watch' : 'Pro');
+  const PLAN_WORD = { watch: 'Watch', pro: 'Pro' };
+  const startPro = (slug, plan = 'pro') => (e) => busy(e.currentTarget, async () => {
+    const { url } = await post(`/api/apps/${slug}/pro`, { plan });
     location.href = url;
   });
-  const renewPro = (slug, on) => (e) => busy(e.currentTarget, async () => {
+  const switchPlan = (slug, plan) => (e) => busy(e.currentTarget, async () => {
+    if (!confirm(`Switch this app to ${PLAN_WORD[plan]}? Stripe works out the difference for the rest of this month and puts it on your next bill.`)) return;
+    await post(`/api/apps/${slug}/pro/switch`, { plan });
+    toast(`Switched to ${PLAN_WORD[plan]}.`);
+    await refresh(true);
+  });
+  const renewPro = (slug, on, word = 'Pro') => (e) => busy(e.currentTarget, async () => {
     await post(`/api/apps/${slug}/pro/renew`, { renew: on });
-    toast(on ? 'Pro renews again' : 'Pro won’t renew. Liftoff keeps watching until the month you paid for ends.');
+    toast(on ? `${word} renews again` : `${word} won’t renew. Liftoff keeps watching until the month you paid for ends.`);
     await refresh(true);
   });
   const billingPage = (slug) => (e) => busy(e.currentTarget, async () => {
@@ -2233,64 +2272,102 @@
     location.href = url;
   });
 
-  // Pro, the monthly plan that pays for watching (lib/billing.mjs).
+  // What's free for every app, first on the Plan tab: the scan (leaked keys
+  // and the security checks with it), Verify and the launch score, with what
+  // they found for this app.
+  function freeCard(app) {
+    const now = app.cloud?.report?.now;
+    const scanIds = new Set((app.cloud?.scan?.failing || []).map((f) => f.id));
+    const problems = app.checklist.filter((c) => c.verify?.ok === false || scanIds.has(c.id)).slice(0, 3);
+    return h('section', { class: 'card plan-free', key: 'free' },
+      h('div', { class: 'card-head' }, icon('shield'), h('h2', {}, 'Free'), h('span', { class: 'pill sm good' }, 'Every app')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, 'The scan, leaked keys and the security checks, Verify against your live services, and the launch score. Run them as often as you like.'),
+        now ? h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')), h('div', { class: 'small' }, 'Launch score: what Liftoff has proven so far')) : null,
+        problems.length ? [
+          h('div', { class: 'k' }, 'Top problems found'),
+          h('ul', { class: 'report-missing' }, problems.map((c) => h('li', { key: c.id }, icon('x'), h('span', {}, problemTitle(c, c.id))))),
+        ] : null,
+        h('div', { class: 'row' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => Board.setTab('checks') }, 'Open Checks', icon('arrow')))));
+  }
+
+  // The monthly plans (lib/billing.mjs), one per app: Watch, every check
+  // again each day with alerts, and Pro, which adds the weekly check-up.
   function proCard(app) {
     const w = app.cloud?.watch;
     const pass = app.cloud?.pass;
     if (!w?.enabled || !pass?.enabled || pass.free || !pass.pro) return null;
     const pro = w.pro || { via: 'none' };
-    const price = `${usd0(pass.pro.usd)}/month`;
+    const p = pro.via === 'pro' ? pro.plan : null;
+    const on = p ? (pro.level === 'watch' ? 'watch' : 'pro') : null;
+    const word = on ? PLAN_WORD[on] : 'A plan';
+    const usd = { watch: pass.watch?.usd || null, pro: pass.pro.usd };
+    const monthly = (k) => `${usd0(usd[k])}/month`;
     const badge = !!app.cloud?.report?.badge;
     const checkups = app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off';
-    const what = h('ul', { class: 'pass-list' },
-      h('li', { key: 'site' }, icon('check'), h('span', {}, `Liftoff checks the live site every ${w.everyMinutes} minutes and runs every check again each day`)),
-      h('li', { key: 'alerts' }, icon('check'), h('span', {}, 'Alerts in Slack or Discord when something breaks, and a weekly digest')),
-      badge ? h('li', { key: 'badge' }, icon('check'), h('span', {}, 'The “Launch certified” badge stays live while every check passes')) : null,
-      checkups ? h('li', { key: 'checkup' }, icon('check'), h('span', {}, `A weekly check-up by ${ai()}, who fixes what broke in a pull request`)) : null);
-    const p = pro.via === 'pro' ? pro.plan : null;
+    // Pro adds the weekly check-up, so an app that can't have one (a zip,
+    // or check-ups off) is offered Watch alone.
+    const plans = [usd.watch ? 'watch' : null, !usd.watch || checkups || on === 'pro' ? 'pro' : null].filter(Boolean);
+    const noAddress = w.why === 'no-live-url' && !p;
+    const settled = !!p && !p.pastDue && !p.endsAt;
     const manage = pass.pro.billingPage ? h('button', { class: 'btn quiet', type: 'button', onclick: billingPage(app.slug) }, 'Billing', icon('external')) : null;
+    const lines = {
+      watch: ['Every launch check again each day, leaked keys included', `The live site checked ${everyMin(w.everyMinutes)}`, 'Alerts in Slack or Discord, and a weekly digest', badge ? 'The “Launch certified” badge stays live' : null],
+      pro: usd.watch
+        ? ['Everything in Watch', checkups ? `A weekly check-up by ${ai()}, who fixes what broke in a pull request` : null]
+        : [`The live site ${everyMin(w.everyMinutes)}, and every check again each day`, 'Alerts in Slack or Discord, and a weekly digest', badge ? 'The “Launch certified” badge stays live' : null, checkups ? `A weekly check-up by ${ai()}, who fixes what broke in a pull request` : null],
+    };
+    const option = (k) => {
+      const mine = on === k;
+      let act = null;
+      if (!p && !noAddress) {
+        const first = k === plans[0];
+        const label = pro.via === 'ended' && first ? 'Keep watching' : `${pro.via === 'pass' ? 'Add' : 'Start'} ${PLAN_WORD[k]}`;
+        act = h('button', { class: first ? 'btn primary' : 'btn', type: 'button', onclick: startPro(app.slug, k) }, icon('activity'), `${label} · ${monthly(k)}`);
+      } else if (settled && !mine) {
+        act = h('button', { class: 'btn', type: 'button', onclick: switchPlan(app.slug, k) }, `Switch to ${PLAN_WORD[k]}`);
+      }
+      return h('div', { class: `plan-option${mine ? ' on' : ''}`, key: k },
+        h('div', { class: 'plan-top' }, h('h3', {}, PLAN_WORD[k]), mine ? h('span', { class: 'pill sm good' }, 'Your plan') : null,
+          h('span', { class: 'plan-price' }, h('b', {}, usd0(usd[k])), h('span', {}, '/month'))),
+        h('ul', { class: 'pass-list' }, lines[k].filter(Boolean).map((x) => h('li', { key: x }, icon('check'), h('span', {}, x)))),
+        act ? h('div', { class: 'row' }, act) : null);
+    };
     let pill = null;
     let said;
     let acts = [];
     let agreeTo = null;
     if (p?.pastDue) {
       pill = h('span', { class: 'pill sm bad' }, 'Payment failed');
-      said = 'Stripe couldn’t take the last Pro payment and is trying again. Update the card so watching doesn’t stop.';
+      said = `Stripe couldn’t take the last ${word} payment and is trying again. Update the card so watching doesn’t stop.`;
       acts = [h('button', { class: 'btn primary', type: 'button', onclick: billingPage(app.slug) }, 'Update the card')];
     } else if (p?.endsAt) {
       pill = h('span', { class: 'pill sm warn' }, `Ends ${shortDay(p.endsAt)}`);
-      said = `Pro ends on ${shortDay(p.endsAt)}, and watching stops then.`;
-      acts = [h('button', { class: 'btn', type: 'button', onclick: renewPro(app.slug, true) }, 'Keep Pro'), manage];
+      said = `${word} ends on ${shortDay(p.endsAt)}, and watching stops then.`;
+      acts = [h('button', { class: 'btn', type: 'button', onclick: renewPro(app.slug, true, word) }, `Keep ${word}`), manage];
     } else if (p) {
       pill = h('span', { class: 'pill sm good' }, 'On');
       const when = p.chargesFrom ? `first payment on ${shortDay(p.chargesFrom)}, when the Launch Pass days end` : p.renewsAt ? `renews on ${shortDay(p.renewsAt)}` : 'monthly';
-      said = `Pro: ${price}, ${when}.`;
-      acts = [manage, h('button', { class: 'btn quiet', type: 'button', onclick: renewPro(app.slug, false) }, 'Cancel Pro')];
+      said = `${word}: ${monthly(on)}, ${when}.${plans.length > 1 ? ' Switching puts the difference on your next bill.' : ''}`;
+      acts = [manage, h('button', { class: 'btn quiet', type: 'button', onclick: renewPro(app.slug, false, word) }, `Cancel ${word}`)];
     } else if (pro.via === 'pass') {
       pill = h('span', { class: 'pill sm good' }, 'Included');
-      said = `Included with the Launch Pass until ${shortDay(pro.until)}. To keep watching after that${badge ? ', and the badge live' : ''}, add Pro: nothing is charged before ${shortDay(pro.until)}.`;
-      acts = [h('button', { class: 'btn', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Add Pro · ${price}`)];
-      agreeTo = agree('Adding Pro, you agree to');
+      said = `Watching comes with the Launch Pass until ${shortDay(pro.until)}. To keep it going after that${badge ? ', and the badge live' : ''}, add a plan: nothing is charged before ${shortDay(pro.until)}.`;
+      agreeTo = agree('Adding a plan, you agree to');
     } else if (pro.via === 'ended') {
       pill = h('span', { class: 'pill sm' }, 'Ended');
-      said = `The 30 days of watching that came with the Launch Pass ended on ${shortDay(pro.until)}. Pro keeps it going, and you can cancel any time.`;
-      acts = [h('button', { class: 'btn primary', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Keep watching · ${price}`)];
-      agreeTo = agree('Starting Pro, you agree to');
+      said = `The 30 days of watching that came with the Launch Pass ended on ${shortDay(pro.until)}. A plan keeps it going, and you can cancel any time.`;
+      agreeTo = agree('Starting a plan, you agree to');
     } else {
-      said = 'Pro is per app, and you can cancel any time. A Launch Pass includes the first 30 days.';
-      acts = [h('button', { class: 'btn', type: 'button', onclick: startPro(app.slug) }, icon('activity'), `Start Pro · ${price}`)];
-      agreeTo = agree('Starting Pro, you agree to');
+      said = 'Per app. Cancel any time. A Launch Pass includes the first 30 days.';
+      agreeTo = agree('Starting a plan, you agree to');
     }
     // Nothing to watch yet: no plan to start until the app has a live address.
-    const noAddress = w.why === 'no-live-url' && !p;
-    if (noAddress) {
-      acts = [];
-      agreeTo = null;
-    }
+    if (noAddress) agreeTo = null;
     return h('section', { class: 'card pro-card', key: 'pro' },
-      h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Pro'), pill, h('span', { class: 'end sub' }, price)),
+      h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'), pill, h('span', { class: 'end sub' }, on ? monthly(on) : plans.length > 1 ? `from ${monthly(plans[0])}` : monthly(plans[0]))),
       h('div', { class: 'card-body' },
-        what,
+        h('div', { class: `plan-options n${plans.length}` }, plans.map(option)),
         h('p', { class: 'small' }, said),
         noAddress ? h('p', { class: 'small pro-note' }, 'Watching starts once the app has a live address. ', h('button', { class: 'link', type: 'button', onclick: () => Board.setTab('live') }, 'Add it on the Live tab')) : null,
         acts.filter(Boolean).length ? h('div', { class: 'row' }, acts.filter(Boolean)) : null,
@@ -2303,8 +2380,9 @@
     const o = app.cloud?.pass?.off || {};
     const price = (n, how) => (n ? `${usd0(n)} ${how}` : null);
     const sells = [
-      ['rocket', 'Launch Pass', price(o.passUsd, 'once per app'), `Runs with ${ai()} (tokens included), the purchase test, the launch report and badge, and 30 days of watching.`],
-      ['activity', 'Pro', price(o.proUsd, 'a month per app'), `Keeps watching after those 30 days: alerts, the live badge and a weekly check-up by ${ai()}.`],
+      o.watchUsd ? ['activity', 'Watch', price(o.watchUsd, 'a month per app'), 'Every check again each day, leaked keys included, the live site every few minutes, and alerts.'] : null,
+      ['activity', 'Pro', price(o.proUsd, 'a month per app'), `${o.watchUsd ? 'Watch' : 'Watching'}, plus a weekly check-up by ${ai()} that fixes what broke in a pull request.`],
+      ['rocket', 'Launch Pass', price(o.passUsd, 'once per app'), `For launch day: runs with ${ai()} (tokens included), the purchase test, the launch report and badge, and 30 days of watching.`],
       ['shield', 'Done for you', o.doneUsd ? price(o.doneUsd, 'per app') : 'not on sale yet', `${ai()} does every step, and the app is Launch certified in time or Liftoff refunds it.`],
     ];
     const code = (t) => h('code', { class: 'mono' }, t);
@@ -2318,7 +2396,7 @@
           h('details', { class: 'plan-events' }, h('summary', {}, 'Events to send'),
             h('div', { class: 'small mono' }, 'checkout.session.completed, checkout.session.async_payment_succeeded, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created, charge.dispute.updated, charge.dispute.closed'))),
         h('li', { key: 'portal' }, 'In Stripe, open Settings, Billing, Customer portal and save it once, so Pro’s Billing button opens.'),
-        h('li', { key: 'prices' }, 'Prices: ', code('LIFTOFF_PASS_USD'), ` (now ${usd0(o.passUsd || 149)}), `, code('LIFTOFF_PRO_USD'), ` (now ${usd0(o.proUsd || 29)}) and `, code('LIFTOFF_DONE_USD'), o.doneUsd ? ` (now ${usd0(o.doneUsd)}).` : ' (not set, so Done for you stays off).'),
+        h('li', { key: 'prices' }, 'Prices: ', code('LIFTOFF_PASS_USD'), ` (now ${usd0(o.passUsd || 99)}), `, code('LIFTOFF_WATCH_USD'), o.watchUsd ? ` (now ${usd0(o.watchUsd)}; 0 stops offering it), ` : ' (0 now, so Watch isn’t offered), ', code('LIFTOFF_PRO_USD'), ` (now ${usd0(o.proUsd || 29)}) and `, code('LIFTOFF_DONE_USD'), o.doneUsd ? ` (now ${usd0(o.doneUsd)}).` : ' (not set, so Done for you stays off).'),
         h('li', { key: 'legal' }, 'Before real payments, fill in the legal details: ', h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'Account settings, Legal pages'), '.')))
       : h('p', { class: 'small' }, 'Whoever runs this server turns payments on. If that’s you, add your GitHub login to LIFTOFF_ADMIN_LOGINS on the server to see how, here.');
     return h('section', { class: 'card plan-off', key: 'plan-off' },
@@ -2326,7 +2404,7 @@
       h('div', { class: 'card-body' },
         h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, `Payments are off on this server, so ${app.name} gets everything free: runs with ${ai()}, the purchase test, launch reports and the badge, and watching.`)),
         h('div', { class: 'k' }, 'What people buy once payments are on'),
-        h('div', { class: 'rows plan-sells' }, sells.map(([ic, name, cost, what]) => h('div', { class: 'line', key: name },
+        h('div', { class: 'rows plan-sells' }, sells.filter(Boolean).map(([ic, name, cost, what]) => h('div', { class: 'line', key: name },
           h('span', { class: 'tile' }, icon(ic)),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, name, cost ? h('span', { class: 'small plan-price' }, cost) : null), h('div', { class: 'small' }, what))))),
         setup));
@@ -2343,9 +2421,11 @@
     const receipts = h('section', { class: 'card plan-more', key: 'receipts' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Receipts')),
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'Every Launch Pass and Pro payment, with Stripe’s receipt, is under Purchases in Account settings. Runs only use the tokens on an app’s pass, so they never charge your card.'),
+        h('p', { class: 'small' }, 'Every payment, with Stripe’s receipt, is under Purchases in Account settings. Runs only use the tokens on an app’s pass, so they never charge your card.'),
         h('div', { class: 'row' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => go('settings') }, 'Open Purchases', icon('arrow')))));
-    return Board.twoCols(passCard(app), [proCard(app), receipts]);
+    // Free and the small monthly plan first: most people find out whether
+    // anyone wants their app before they pay for launch day.
+    return Board.twoCols([freeCard(app), proCard(app)], [passCard(app), receipts]);
   }
 
   // ---------- runs ----------
@@ -3106,7 +3186,8 @@
   const backPro = new URLSearchParams(location.search).get('pro');
   if (backPro) {
     history.replaceState(null, '', location.pathname + onTab('plan'));
-    const said = { ok: 'Pro is on. Liftoff keeps watching this app.', pending: 'Stripe is still confirming. Pro turns on as soon as it does.' }[backPro];
+    const word = new URLSearchParams(location.search).get('watch') === '1' ? 'Watch' : 'Pro';
+    const said = { ok: `${word} is on. Liftoff keeps watching this app.`, pending: `Stripe is still confirming. ${word} turns on as soon as it does.` }[backPro];
     if (backPro === 'pending' && backSlug) C.waitPaid = { slug: backSlug, kind: 'pro', until: Date.now() + 15 * 60_000 };
     if (backPro === 'ok' && backSlug && party()) whenLoaded(() => celebratePaid('pro', appOf(backSlug)) || toast(said));
     else if (said) setTimeout(() => toast(said), 600);

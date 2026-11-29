@@ -179,7 +179,7 @@ function passLine(p) {
   if (p.free) return 'Launch Pass: this account gets every pass free.';
   if (p.pass) return `Launch Pass: active, ${tokens(p.pass.tokens?.left ?? p.pass.tokens)} left.`;
   if (p.revoked) return `Launch Pass: taken back (${p.revoked.open ? 'a payment dispute is open' : 'the payment was refunded'}).`;
-  return `Launch Pass: not bought. $${p.price?.usd} for this app, includes ${tokens(p.price?.tokens)}. Pro is $${p.pro?.usd} a month.${p.done ? ' Done for you is offered for this app.' : ''}`;
+  return `Launch Pass: not bought. $${p.price?.usd} for this app, includes ${tokens(p.price?.tokens)}.${p.watch ? ` Watch is $${p.watch.usd} a month.` : ''} Pro is $${p.pro?.usd} a month.${p.done ? ' Done for you is offered for this app.' : ''}`;
 }
 
 // ---------- the conversation ----------

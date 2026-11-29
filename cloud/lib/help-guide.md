@@ -12,7 +12,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
   - **Checks tab**: *Found in your code* (the scan), the *Release readiness* checklist with *Verify*, and the *Purchase test*.
   - **Report tab**: the launch report and the "Launch certified" badge.
   - **Live tab**: *Watching* (uptime and daily checks), *Deployments* with the live address, and *Pulse*.
-  - **Plan tab**: the Launch Pass, Done for you and Pro.
+  - **Plan tab**: what's free, the monthly plans (Watch and Pro), the Launch Pass and Done for you.
   - **Settings tab**: the accounts this app uses, the app's service settings (under Advanced) and *Remove app*.
 - **Account settings** (your picture at the foot of the sidebar, or top right on a phone): appearance, the mode runs start in, connections, alerts, the weekly digest, purchases and receipts, signing out, deleting your account, and *Start tour*.
 
@@ -67,12 +67,13 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - A finished or failed run offers *Try again with Boost*. You can have up to {maxRuns} runs going at once.
 - **Fix it** (Watching card, Live tab) starts a run on whatever broke on the live app.
 
-## Tokens, the Launch Pass and what's free
+## Tokens, the plans and what's free
 
-- **Free**: adding apps, the scan, Verify, Pulse, the launch steps and checklist, and the launch score.
+- **Free**: adding apps, the scan (leaked keys and the security checks included), Verify, Pulse, the launch steps and checklist, and the launch score. Run them as often as you like.
 - **Tokens** are Liftoff's unit for {assistant}'s work in runs. They come with the Launch Pass.
 - **The Launch Pass** (Plan tab) is one payment per app. It opens runs with {assistant} (with tokens included), Liftoff's purchase test, launch reports and the "Launch certified" badge, and comes with 30 days of watching. When its tokens run out, buying another pass adds the same again. The page details say this server's price and whether payments are on. If payments are off, everything is free.
-- **Pro** (Plan tab, or the Watching card) is a monthly plan per app that keeps Liftoff watching after the pass's 30 days, keeps the badge live while every required check passes, and, for apps from GitHub, adds a weekly check-up by {assistant} that fixes what broke in a draft pull request. *Cancel Pro* stops it renewing; *Billing* opens Stripe's page for the card and invoices.
+- **Watch** (Plan tab, or the Watching card) is the small monthly plan per app, when this server offers it: every check again each day (leaked keys included), the live site every few minutes, Slack or Discord alerts, the weekly digest, and the badge kept live while every required check passes. No runs or tokens. Good before launch day, while you find out whether people want the app.
+- **Pro** is the bigger monthly plan: everything in Watch, plus, for apps from GitHub, a weekly check-up by {assistant} that fixes what broke in a draft pull request. *Switch to Pro* or *Switch to Watch* on the Plan tab moves between them; Stripe puts the difference on the next bill. *Cancel* stops a plan renewing; *Billing* opens Stripe's page for the card and invoices. A Launch Pass includes 30 days of watching, and a plan added during them charges nothing until they end.
 - **Done for you** (Plan tab, when offered): a bigger pass where {assistant} does every step in one run. If the app isn't Launch certified within 30 days, the payment is refunded by itself, as long as you merged {assistant}'s pull request. Offered for web apps from GitHub up to a certain size.
 - Refunds: see [/refunds](/refunds). Receipts: Account settings, Purchases.
 
@@ -93,7 +94,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 ## Watching, alerts and Pulse
 
-- Once an app has a live address and is watched (payments off, the Launch Pass's 30 days, or Pro), Liftoff checks the site every few minutes and runs every check again each day, plus the HTTPS certificate and domain expiry. Something that breaks opens an incident, which closes by itself when fixed.
+- Once an app has a live address and is watched (payments off, the Launch Pass's 30 days, Watch or Pro), Liftoff checks the site every few minutes and runs every check again each day, plus the HTTPS certificate and domain expiry. Something that breaks opens an incident, which closes by itself when fixed.
 - **Alerts**: add a Slack or Discord webhook in Account settings, Alerts. Liftoff posts when something breaks and when it's fixed. Email alerts aren't available yet.
 - **Weekly digest**: one message a week to the same channel with each watched app's week. Turn it off or send one now in Account settings.
 - **Check pull requests** (Watching card, apps from GitHub): Liftoff checks each pull request for secret keys and broken launch checks and reports back on GitHub.

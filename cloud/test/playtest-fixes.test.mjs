@@ -64,7 +64,7 @@ test('Account settings lists what you bought, with Stripe’s receipt for your o
     const [buy] = r.body.items;
     assert.equal(buy.kind, 'pass');
     assert.equal(buy.app, app.name);
-    assert.equal(buy.amount, 14900);
+    assert.equal(buy.amount, 9900);
     assert.equal(buy.tokens, 5000);
     assert.equal(buy.test, true);
     assert.equal(buy.receipt, true);
