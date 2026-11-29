@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { detectProject, slugify } from '../../lib/detect.mjs';
+import { cleanName, placeholderName } from '../../lib/identity.mjs';
 import { refreshState, shallowFiles } from '../../lib/state.mjs';
 import { applyScan, scanSecrets, storeScan } from '../../lib/scan.mjs';
 import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
@@ -41,6 +42,19 @@ export function scanSource(state) {
   return findings;
 }
 
+// The app's own name and logo from its code (lib/identity.mjs). With no name
+// of its own, only a starter's or a folder's ("my-app", "src"), the
+// repository or zip file names it.
+export function applyIdentity(state, detected) {
+  state.logo = detected.logo || null;
+  if (detected.title) state.name = detected.title;
+  else if (placeholderName(state.name)) {
+    const from = state.source?.repo || String(state.source?.filename || '').replace(/\.zip$/i, '');
+    if (from) state.name = cleanName(from) || from;
+  }
+  return state;
+}
+
 function uniqueSlug(store, uid, base) {
   const taken = new Set(store.listApps(uid));
   let slug = slugify(base).slice(0, 50) || 'app';
@@ -59,9 +73,10 @@ function sameGithubApp(store, uid, fullName) {
 function finish(store, uid, tmpSrc, source, slug = null) {
   if (!fs.existsSync(tmpSrc) || countFiles(tmpSrc) === 0) throw new HttpError(400, 'No files found. Leave node_modules and build output out, but include the app itself.');
   const first = detectProject(tmpSrc);
-  // With no package name to go on, detection names the app after its folder ("src").
+  // With no package name to go on, detection names the app after its folder
+  // ("src"); a starter's name ("my-app") says no more.
   const fallbackName = source.repo || String(source.filename || 'app').replace(/\.zip$/i, '');
-  slug ||= (source.type === 'github' && sameGithubApp(store, uid, source.fullName)) || uniqueSlug(store, uid, first.slug === 'src' ? fallbackName : first.slug);
+  slug ||= (source.type === 'github' && sameGithubApp(store, uid, source.fullName)) || uniqueSlug(store, uid, placeholderName(first.slug) ? fallbackName : first.slug);
   const dest = store.sourceDir(uid, slug);
   fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
   const old = fs.existsSync(dest) ? `${dest}.old-${Date.now()}` : null;
@@ -75,9 +90,9 @@ function finish(store, uid, tmpSrc, source, slug = null) {
   state.root = dest;
   state.size = codeSize(dest);
   state.slug = slug;
-  if (!existing && slugify(state.name) === 'src') state.name = fallbackName;
   if (source.type === 'github') state.config['github.repo'] ||= source.fullName;
   state.source = { ...source, importedAt: new Date().toISOString() };
+  applyIdentity(state, detected);
   scanSource(state);
   const where = source.type === 'github' ? `${source.fullName}@${source.ref}` : source.filename;
   state.log.push({ at: new Date().toISOString(), msg: `${existing ? 'Rescanned' : 'Imported'} ${where}: ${state.framework}, ${state.platforms.join(', ')}` });
@@ -147,6 +162,7 @@ export async function rescan(ctx, uid, slug, { by = 'you' } = {}) {
   if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug, by, isPrivate: state.source.private });
   const detected = detectProject(state.root);
   refreshState(state, detected, shallowFiles(state.root));
+  applyIdentity(state, detected);
   state.root = ctx.store.sourceDir(uid, slug);
   state.size = codeSize(state.root);
   state.slug = slug;
