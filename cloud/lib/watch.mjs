@@ -6,6 +6,9 @@
 //   - every check again once a day: verify, Pulse, and new code from GitHub
 //     (so a key pushed in a new commit is caught), plus the HTTPS
 //     certificate and the domain's expiry date
+//   - payment events Stripe couldn't deliver to the app's webhook, every
+//     hour for apps that sell through Stripe (pay-delivery in lib/verify.mjs):
+//     a failing webhook loses orders without a sound
 //
 // When something breaks Liftoff opens an incident, and closes it when the
 // problem goes away; lib/alerts.mjs tells the owner about both. None of this
@@ -28,6 +31,8 @@ import { readJson, writeJson } from './store.mjs';
 import { guardedLookup } from './safe-fetch.mjs';
 import { HttpError } from './http.mjs';
 import { pulseApp, verifyApp } from './tools.mjs';
+import { sellsWithStripe } from '../../lib/verify.mjs';
+import { stripeConnected } from './accounts.mjs';
 import { githubToken, rescan } from './importer.mjs';
 import { noteRefusal } from './github-auth.mjs';
 import { LIVE } from './runs.mjs';
@@ -131,6 +136,10 @@ export class Watcher {
     return this.cfg.dailyHours * HOUR;
   }
 
+  get deliveryMs() {
+    return (this.cfg.deliveryMinutes || 60) * MIN;
+  }
+
   // Something opened or closed an incident: fn(uid, slug, { type, incident, app }).
   on(fn) {
     this.listeners.push(fn);
@@ -163,7 +172,7 @@ export class Watcher {
 
   load(uid, slug) {
     const w = readJson(this.file(uid, slug), {}) || {};
-    return { paused: !!w.paused, uptime: w.uptime || null, samples: w.samples || [], days: w.days || {}, daily: w.daily || null, incidents: w.incidents || [], since: w.since || null };
+    return { paused: !!w.paused, uptime: w.uptime || null, samples: w.samples || [], days: w.days || {}, daily: w.daily || null, delivery: w.delivery || null, incidents: w.incidents || [], since: w.since || null };
   }
 
   // Read, change and write in one go (no await in between), and never for an
@@ -242,7 +251,7 @@ export class Watcher {
   due() {
     const { store } = this.ctx;
     const t = this.now();
-    const out = { uptime: [], daily: [] };
+    const out = { uptime: [], daily: [], delivery: [] };
     for (const uid of store.listUsers()) {
       for (const slug of store.listApps(uid)) {
         const state = store.loadApp(uid, slug);
@@ -251,7 +260,10 @@ export class Watcher {
         if (!this.status(uid, state, w).watching) continue;
         // A little early is fine: ticks are a minute apart.
         if (!w.uptime || t - Date.parse(w.uptime.at) >= this.uptimeMs - 5000) out.uptime.push({ uid, slug });
-        if ((!w.daily || t - Date.parse(w.daily.at) >= this.dailyMs - 5000) && !this.daily.has(`${uid}:${slug}`)) out.daily.push({ uid, slug });
+        const dailyDue = (!w.daily || t - Date.parse(w.daily.at) >= this.dailyMs - 5000) && !this.daily.has(`${uid}:${slug}`);
+        if (dailyDue) out.daily.push({ uid, slug });
+        // The daily check asks about deliveries too, so the hourly one waits for it.
+        else if (this.watchesDeliveries(uid, state) && !this.daily.has(`${uid}:${slug}`) && (!w.delivery || t - Date.parse(w.delivery.at) >= this.deliveryMs - 5000)) out.delivery.push({ uid, slug });
       }
     }
     return out;
@@ -263,7 +275,7 @@ export class Watcher {
     if (this.ticking) return this.ticking;
     this.ticking = (async () => {
       try {
-        const { uptime, daily } = this.due();
+        const { uptime, daily, delivery } = this.due();
         for (const app of daily) this.startDaily(app.uid, app.slug);
         // Pull requests (lib/prs.mjs) carry on in the background like daily checks.
         if (this.cfg.on && this.ctx.prs && !this.prs) this.prs = this.ctx.prs.runDue().catch((e) => console.error('[liftoff-cloud] pull requests:', e?.stack || e)).finally(() => { this.prs = null; });
@@ -275,6 +287,7 @@ export class Watcher {
         // The weekly digest (lib/digest.mjs), when it's due.
         if (this.cfg.on && this.ctx.digest && !this.digest) this.digest = this.ctx.digest.runDue().catch((e) => console.error('[liftoff-cloud] digest:', e?.stack || e)).finally(() => { this.digest = null; });
         await pool(uptime, UPTIME_AT_ONCE, ({ uid, slug }) => this.checkUptime(uid, slug).catch((e) => console.error(`[liftoff-cloud] uptime ${slug}:`, e?.message || e)));
+        await pool(delivery, UPTIME_AT_ONCE, ({ uid, slug }) => this.checkDelivery(uid, slug).catch((e) => console.error(`[liftoff-cloud] deliveries ${slug}:`, e?.message || e)));
       } finally {
         this.ticking = null;
       }
@@ -346,6 +359,35 @@ export class Watcher {
       }
       return [];
     });
+  }
+
+  // ---------- payment deliveries, every hour ----------
+
+  // Apps that sell through Stripe, where Stripe says what it couldn't deliver.
+  watchesDeliveries(uid, state) {
+    if (this.cfg.deliveryMinutes === 0) return false;
+    return sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) });
+  }
+
+  // Ask Stripe what it couldn't deliver to the app's webhook: just that one check.
+  async checkDelivery(uid, slug) {
+    const t0 = this.now();
+    let r = null;
+    try {
+      ({ results: [r = null] = [] } = await verifyApp(this.ctx, uid, slug, ['pay-delivery'], { by: 'delivery check' }));
+    } catch (e) {
+      r = { id: 'pay-delivery', ok: null, detail: `couldn't check: ${clip(e.message, 120)}` };
+    }
+    return this.update(uid, slug, (w) => this.noteDelivery(w, r || { ok: null, detail: "doesn't apply to this app" }, t0));
+  }
+
+  // A failing delivery is news the first time it's seen, whether or not the
+  // check ever passed: Stripe is holding a payment the app hasn't heard about.
+  noteDelivery(w, r, t0) {
+    w.delivery = { at: new Date(t0).toISOString(), ok: r.ok, detail: clip(r.detail) };
+    if (r.ok === true) return this.close(w, 'delivery', t0, 'Stripe is delivering payment events to the webhook again');
+    if (r.ok === false) return this.open(w, 'delivery', 'delivery', 'Payment events aren’t reaching the webhook', r.detail, t0);
+    return [];
   }
 
   // ---------- every check again, once a day ----------
@@ -423,6 +465,10 @@ export class Watcher {
       // A check that passed before and fails now broke; one that never passed is
       // still on the launch list, not news. A skip says nothing either way.
       for (const r of results) {
+        if (r.id === 'pay-delivery') {
+          events.push(...this.noteDelivery(w, r, t0));
+          continue;
+        }
         const key = `check:${r.id}`;
         const was = before[r.id];
         const passedBefore = was?.verify?.ok === true || was?.by === 'verified';
@@ -509,6 +555,10 @@ export class Watcher {
       } : null,
       bars,
       daily: w.daily ? { ...w.daily, next: st.watching ? new Date(Date.parse(w.daily.at) + this.dailyMs).toISOString() : null } : null,
+      // Payment events Stripe couldn't deliver, checked every hour.
+      delivery: st.watching && this.watchesDeliveries(uid, state)
+        ? { at: w.delivery?.at || null, ok: w.delivery?.ok ?? null, detail: w.delivery?.detail || null, everyMinutes: this.deliveryMs / MIN, next: w.delivery ? new Date(Date.parse(w.delivery.at) + this.deliveryMs).toISOString() : null }
+        : null,
       incidents: { open, recent: w.incidents.filter((i) => i.closedAt).slice(0, 5) },
     };
   }

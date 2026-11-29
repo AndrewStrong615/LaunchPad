@@ -179,6 +179,22 @@ export function failedPurchaseTest(state) {
   return last?.status === 'failed' ? { at: last.at, detail: last.detail || null } : null;
 }
 
+// "Alerts for failed webhooks and failed payments", proven by Liftoff
+// itself: it asks Stripe every hour about payment events the app's webhook
+// didn't take (lib/watch.mjs), and has a Slack or Discord channel to tell.
+// Without that, the item is the owner's to tick (Stripe's own emails, an
+// error tracker), unless Liftoff had proven it before: then it comes undone.
+export function paymentAlerts(ctx, uid, state) {
+  if (!ctx.watch || !checklistFor(state.platforms || [], featuresOf(state)).some((c) => c.id === 'pay-alerts')) return null;
+  const channel = ctx.alerts?.view(uid).channel;
+  const watched = ctx.watch.status(uid, state).watching;
+  const deliveries = ctx.watch.watchesDeliveries(uid, state);
+  if (watched && deliveries && channel) return { id: 'pay-alerts', ok: true, detail: `Liftoff asks Stripe every hour about payment events the webhook didn't take, and alerts you in ${channel.label}` };
+  if (state.checklist?.['pay-alerts']?.by !== 'verified') return null;
+  const why = !deliveries ? "Liftoff can't see this app's payment deliveries (it watches apps that sell through Stripe)" : !watched ? 'Liftoff stopped watching this app' : 'no Slack or Discord channel for alerts';
+  return { id: 'pay-alerts', ok: false, detail: why };
+}
+
 // Server-side verify (and the Flight Board's Verify button).
 // `extra` passes check options through, like { checkout } after a purchase test.
 // by: who asked (lib/keylog.mjs): 'you', 'daily check', 'run' (with run, its
@@ -201,6 +217,10 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
+  if (!only || only.includes('pay-alerts')) {
+    const alerts = paymentAlerts(ctx, uid, snap);
+    if (alerts) results.push(alerts);
+  }
   const state = ctx.store.updateApp(uid, slug, (s) => applyVerify(s, results));
   // The first time an app that had a run is certified (lib/outcomes.mjs).
   ctx.outcomes?.checked(uid, slug, state);

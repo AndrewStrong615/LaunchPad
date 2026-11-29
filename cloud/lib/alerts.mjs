@@ -55,10 +55,12 @@ export function alertText(app, ev, appUrl) {
   let line;
   if (ev.type === 'opened') {
     if (i.kind === 'down') line = `${i.title}. ${said(i.detail)}.`;
+    else if (i.kind === 'delivery') line = `${app.name}: ${said(i.detail)}.`;
     else if (i.kind === 'check') line = `${app.name}, ${check}: stopped passing. ${said(i.detail)}.`;
     else line = `${app.name}, ${i.title}: ${said(i.detail)}.`;
   } else if (i.kind === 'down') line = `${i.title.replace(/ is down$/, '')} is back up, after ${minutes(i.openedAt, i.closedAt)}.`;
   else if (i.kind === 'check') line = `${app.name}, ${check}: passing again.`;
+  else if (i.kind === 'delivery') line = `${app.name}: Stripe is delivering payment events to the webhook again.`;
   else line = `${app.name}, ${i.title.replace(/ needs renewing$/, '')}: ${said(i.closeDetail) || 'fixed'}.`;
   return `${ev.type === 'opened' ? 'Liftoff alert' : 'Liftoff'}: ${line}\n${appUrl}`;
 }
