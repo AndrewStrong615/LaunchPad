@@ -379,7 +379,7 @@ test('every result carries its proof: the request, what came back, the code; key
 test('the key check shows where it looked, and the masked line a key is on', async () => {
   const clean = await run(appState(makeApp({ 'package.json': { name: 'x' }, 'app/page.tsx': 'export default () => null;\n' })), ['sec-keys']);
   assert.equal(clean['sec-keys'].ok, true);
-  assert.match(clean['sec-keys'].proof[0].text, /Looked for 7 kinds of secret key in 2 files, build output included/);
+  assert.match(clean['sec-keys'].proof[0].text, /Looked for 15 kinds of secret key in 2 files, build output included/);
   const leaky = await run(appState(makeApp({ 'package.json': { name: 'x' }, 'src/pay.js': "// pay\nconst stripe = new Stripe('sk_live_abcdefghijklmnopqrstu');\n" })), ['sec-keys']);
   assert.equal(leaky['sec-keys'].ok, false);
   const line = leaky['sec-keys'].proof.find((p) => p.kind === 'code');

@@ -92,7 +92,7 @@ const timingSame = (a, b) => typeof a === 'string' && typeof b === 'string' && a
 // What "Found in your code" lists: the scan's findings, and the security
 // checks Verify ran on the code (an ownership hole, a package with a known
 // hole, no rate limit), the most serious first.
-const FOUND_FIRST = ['sec-keys', 'sec-deps', 'sec-owner', 'pay-hook-signed', 'sec-rate', 'ai-server', 'ai-limits'];
+const FOUND_FIRST = ['sec-keys', 'sec-rls', 'sec-deps', 'sec-owner', 'pay-hook-signed', 'sec-rate', 'ai-server', 'ai-limits'];
 export function scanView(state, s) {
   if (!state.lastScan) return null;
   const listed = new Map(s.checklist.map((c) => [c.id, c]));
