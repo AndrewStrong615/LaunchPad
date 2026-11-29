@@ -126,7 +126,7 @@ test('every hour Liftoff asks Stripe what it couldn’t deliver, and an undelive
     await me.post(`/api/apps/${slug}/verify`);
     alerts = await item('pay-alerts');
     assert.equal(alerts.done, false);
-    assert.match(alerts.verify.detail, /no Slack or Discord channel/);
+    assert.match(alerts.verify.detail, /turn on watching with a Slack or Discord channel/);
   } finally {
     await t.stop();
   }

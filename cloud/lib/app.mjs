@@ -10,6 +10,7 @@ import { nextAction } from '../../lib/advice.mjs';
 import { costReport } from '../../lib/costs.mjs';
 import { ACCOUNTS, CHECKLIST, stepsFor } from '../../lib/catalog.mjs';
 import { VERIFIABLE } from '../../lib/verify.mjs';
+import { CODE_CHECKS } from '../../lib/checks-code.mjs';
 import { ASSETS } from '../../lib/server.mjs';
 import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
@@ -645,7 +646,7 @@ export function createApp(ctx) {
         // What Liftoff proves itself only Verify ticks (lib/verify.mjs canProve).
         const item = CHECKLIST.find((c) => c.id === rest[1]);
         if (done && item && provableFor(ctx, uid, state)(item.id)) {
-          const inCode = (state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id);
+          const inCode = item.id in CODE_CHECKS || ((state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id));
           throw new HttpError(400, inCode ? 'Liftoff checks this in your code. Fix it, then Rescan.' : 'Liftoff checks this itself. Press Verify.');
         }
         return save((s) => setCheck(s, rest[1], done, 'you'));

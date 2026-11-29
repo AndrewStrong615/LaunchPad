@@ -80,11 +80,11 @@ function statusOf(item, now, provable) {
 }
 
 // The report for an app as it stands. Pure: the caller runs verify first.
-export function assess(state, { now = Date.now(), stripeConnected = false, uses = usesOf(state) } = {}) {
+export function assess(state, { now = Date.now(), stripeConnected = false, uses = usesOf(state), browser = false } = {}) {
   const required = new Set(requiredChecks(state, { stripeConnected, uses }));
   const checks = checklistFor(state.platforms || [], featuresOf(state)).map((c) => {
     const cur = state.checklist?.[c.id] || { done: false };
-    const status = statusOf({ id: c.id, ...cur }, now, canProve(state, c.id, { uses, stripeConnected }));
+    const status = statusOf({ id: c.id, ...cur }, now, canProve(state, c.id, { uses, stripeConnected, browser }));
     const ticked = status === 'proven' || status === 'stale' || status === 'reported';
     return {
       id: c.id,
@@ -130,7 +130,7 @@ const reportsDir = (ctx, uid, slug) => path.join(ctx.store.appDir(uid, slug), 'r
 export async function createReport(ctx, uid, slug) {
   const { state } = await verifyApp(ctx, uid, slug, null, { by: 'report' });
   const now = Date.now();
-  const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state) });
+  const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state), browser: !!ctx.proof?.enabled });
   const id = ctx.store.newPublicId('rp');
   const dir = path.join(reportsDir(ctx, uid, slug), id);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -244,7 +244,7 @@ export function badgeNow(ctx, uid, state, now = Date.now()) {
   if (revoked) return { certified: false, live: false, at: latest.at, until: null, uptime: null, withdrawn: revoked.at };
   const w = ctx.watch.view(uid, state);
   if (w.watching && w.uptime) {
-    const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state) });
+    const a = assess(state, { now, stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state), browser: !!ctx.proof?.enabled });
     const at = [latest.at, w.daily?.at].filter(Boolean).sort().at(-1);
     return { certified: a.certified && w.status !== 'down', live: true, at, until: null, uptime: w.uptime.month ?? null };
   }
@@ -275,7 +275,7 @@ export function countClick(ctx, uid, slug) {
 
 // What the Flight Board shows.
 export function reportView(ctx, uid, state) {
-  const a = assess(state, { stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state) });
+  const a = assess(state, { stripeConnected: hasStripe(ctx.store, uid), uses: usesFor(ctx.store, uid, state), browser: !!ctx.proof?.enabled });
   const base = ctx.config.publicUrl;
   const badgeId = state.report?.badgeId || null;
   const history = (state.report?.history || []).map((r) => ({ ...r, url: `${base}/r/${r.id}` }));
