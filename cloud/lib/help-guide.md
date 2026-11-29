@@ -80,6 +80,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - For web apps that take payments through Stripe. Liftoff's own browser signs up on your app, buys with Stripe's test card, checks Pro unlocks, cancels, and checks Pro locks again, with a screenshot of each step. Stripe's records decide the result.
 - It needs: a connected Stripe **test** key, a deploy that uses Stripe test keys (the `preview.url` setting on the app's Settings tab, or the live address), and the test ids the *Purchase flow test* step adds to the app (`signup-email`, `signup-password`, `signup-submit`, `upgrade-button`, `pro-active`).
 - An app that makes new users confirm their email before they can sign in can't be tested this way yet.
+- A shop that sells one-time orders (no subscription) doesn't get the purchase test yet. Stripe's records still prove its payments when you press Verify.
 
 ## Launch reports and the badge
 

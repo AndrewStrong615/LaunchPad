@@ -91,6 +91,8 @@ export function appWeek(ctx, uid, state, t) {
     name: state.name,
     host: hostOf(state.liveUrl),
     uptime: total ? Math.floor((1000 * up) / total) / 10 : null,
+    // Watching began this week: the uptime covers only the days since.
+    watchedFrom: w.first && Date.parse(w.first) > from ? w.first : null,
     outages: outages.length,
     downMs,
     downNow: outages.some((i) => !i.closedAt),
@@ -114,7 +116,7 @@ export function appWeek(ctx, uid, state, t) {
 export function appLines(a, publicUrl) {
   const lines = [`${a.name}${a.host ? ` · ${a.host}` : ''}`];
   if (a.downNow) lines.push(`• Down right now. ${plural(a.outages, 'outage')} this week, ${minutes(a.downMs)} in all`);
-  else if (a.uptime !== null) lines.push(`• Up ${a.uptime}% of the week${a.outages ? `, ${plural(a.outages, 'outage')} (${minutes(a.downMs)} in all)` : ', no outages'}`);
+  else if (a.uptime !== null) lines.push(`• Up ${a.uptime}% ${a.watchedFrom ? `since ${dayMonth(a.watchedFrom)}` : 'of the week'}${a.outages ? `, ${plural(a.outages, 'outage')} (${minutes(a.downMs)} in all)` : ', no outages'}`);
   if (a.broken.length) lines.push(`• Still broken: ${a.broken.map((b) => `${said(b.title).replace(/: stopped passing$/, '')} (since ${dayMonth(b.since)})`).join('; ')}`);
   if (a.fixed.length) lines.push(`• Fixed this week: ${a.fixed.map((f) => said(f.title).replace(/: stopped passing$/, '')).join('; ')}`);
   if (a.checks) lines.push(`• Checks: ${a.checks.passed} passing${a.checks.failed ? `, ${a.checks.failed} failing` : ''}`);

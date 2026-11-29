@@ -30,6 +30,7 @@ import path from 'node:path';
 import { ACCOUNTS } from '../../lib/catalog.mjs';
 import { PLAIN_ENV } from './accounts.mjs';
 import { customKey, listCustomServices } from './custom.mjs';
+import { githubTokens } from './github-auth.mjs';
 import { readJson, writeJson } from './store.mjs';
 
 const DAY = 86_400_000;
@@ -155,7 +156,11 @@ export class KeyLog {
 
   // Wrap a fetch for one operation on the person's saved keys; done() logs it.
   track(uid, fetch = this.ctx.safeFetch) {
-    const t = tracker(keysOf(this.ctx.store, uid), fetch);
+    const keys = keysOf(this.ctx.store, uid);
+    // The GitHub sign-in's token too: Verify's CI check uses it when no token was added.
+    const signin = githubTokens(this.ctx.store, uid).find((k) => k.from === 'signin');
+    if (signin) keys.push({ account: SIGNIN.account, name: SIGNIN.name, value: signin.token });
+    const t = tracker(keys, fetch);
     return { fetch: t.fetch, done: (meta) => this.add(uid, t.used(), meta) };
   }
 

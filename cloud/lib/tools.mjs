@@ -256,6 +256,18 @@ export function paymentAlerts(ctx, uid, state) {
   return { id: 'pay-alerts', ok: false, detail: why };
 }
 
+// "Uptime check on the live URL or API", proven by Liftoff itself while it
+// watches the app: lib/watch.mjs asks the live address every few minutes and
+// alerts when it's down. Not watched, the app needs its own uptime workflow
+// (verify's mon-uptime). A health path that answers an error still fails.
+export function uptimeWatch(ctx, uid, state, result) {
+  if (!ctx.watch?.status(uid, state).watching) return null;
+  if (!checklistFor(state.platforms || [], featuresOf(state)).some((c) => c.id === 'mon-uptime')) return null;
+  if (result?.ok === false && !/no uptime workflow$/.test(result.detail || '')) return null;
+  const n = ctx.watch.cfg.uptimeMinutes;
+  return { id: 'mon-uptime', ok: true, detail: `Liftoff checks ${ctx.watch.target(state)} every ${n === 1 ? 'minute' : `${n} minutes`}` };
+}
+
 // Server-side verify (and the Flight Board's Verify button).
 // `extra` passes check options through, like { checkout } after a purchase test.
 // by: who asked (lib/keylog.mjs): 'you', 'daily check', 'run' (with run, its
@@ -266,10 +278,15 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
   // One-click connections whose access is about to run out are renewed first (lib/connect.mjs).
   await ctx.connect?.freshen(uid);
   const keys = ctx.keylog?.track(uid);
+  // The CI check reads GitHub as the person: a token added under Accounts,
+  // else the GitHub sign-in's (lib/github-auth.mjs picks, skipping refused ones).
+  const env = userEnv(ctx.store, uid);
+  const gh = githubToken(ctx.store, uid);
+  if (gh) env.GITHUB_TOKEN = gh;
   const results = await runVerify(snap, {
     failedTest: failedPurchaseTest(snap),
     ...extra,
-    env: userEnv(ctx.store, uid),
+    env,
     files: walk(snap.root),
     only,
     fetch: keys?.fetch || ctx.safeFetch,
@@ -281,6 +298,12 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
   if (!only || only.includes('pay-alerts')) {
     const alerts = paymentAlerts(ctx, uid, snap);
     if (alerts) results.push(alerts);
+  }
+  if (!only || only.includes('mon-uptime')) {
+    const i = results.findIndex((r) => r.id === 'mon-uptime');
+    const watched = uptimeWatch(ctx, uid, snap, results[i]);
+    if (watched && i >= 0) results[i] = watched;
+    else if (watched) results.push(watched);
   }
   const state = ctx.store.updateApp(uid, slug, (s) => {
     applyVerify(s, results);
