@@ -160,7 +160,7 @@ function terms(f) {
       f.checkups ? `For apps from GitHub, Pro also includes a weekly check-up: when the app’s code changed or a check broke that week, ${f.ai} looks it over, fixes what it can and opens a draft pull request for you to review. Nothing changes in your app until you merge it. It doesn’t use the Launch Pass’s tokens, and you can turn it off on the app’s page.` : null,
       `${f.watch ? 'Each plan' : 'It'} renews each month until you cancel. Cancel any time on the app’s page or on Stripe’s billing page. Watching carries on until the end of the month you’ve paid for, and nothing more is charged.`,
       f.watch ? 'You can switch an app between Watch and Pro on its page. Stripe works out the difference for the rest of the month and adds it to, or takes it off, your next bill.' : null,
-      `Added during the ${f.days} days that come with a Launch Pass, ${f.watch ? 'a plan' : 'Pro'} charges nothing until those days end. Cancel before then and you pay nothing.`,
+      `Added during the ${f.days} days that come with a Launch Pass, ${f.watch ? 'a plan' : 'Pro'} charges nothing until those days end. Cancel before then and you pay nothing. A Launch Pass bought for an app already on ${f.watch ? 'a plan' : 'Pro'} covers its next payment instead.`,
       `If a payment fails, Stripe tries again for a while and watching carries on. If it keeps failing, ${f.watch ? 'the plan' : 'Pro'} ends.`,
       'Before a price change applies to your plan, we tell you in Liftoff at least 30 days ahead, so you can cancel first.',
     ]),
@@ -241,12 +241,14 @@ function refunds(f) {
       'Cancel any time, and you won’t be charged again. We don’t refund part of a month.',
       `Forgot to cancel? Ask within 7 days of a renewal, and we refund that month and end ${f.watch ? 'the plan' : 'Pro'} straight away.`,
       `The ${f.days} days of watching that come with a Launch Pass are free, so there’s nothing to refund for them.`,
+      `Buy a Launch Pass for an app already on ${f.watch ? 'Watch or Pro' : 'Pro'}, and it covers that plan’s next payment instead of its ${f.days} days, as a credit Stripe takes off your next invoice.`,
     ]),
 
     h2('what-changes', 'What a refund changes'),
     ul([
       `A refunded Launch Pass is taken back from its app as soon as Stripe tells Liftoff: runs that are going stop, new runs can’t start, the purchase test and new launch reports lock, the watching days that came with it end, and a ${f.watch ? 'Watch or Pro' : 'Pro'} plan that hasn’t charged yet is cancelled.`,
       'The app’s “Launch certified” badge goes back to “launch report”, and its report pages say the certificate was withdrawn. The reports stay up until you take them down.',
+      `A plan payment the pass covered is charged as usual, unless Stripe already took the credit off an invoice.`,
       `Buy a pass for the same app again and it starts a new ${f.days} days. Tokens used before the refund still count against it.`,
       f.watch ? 'A refund of the Watch or Pro month you’re in ends that plan straight away. A refund for an earlier month doesn’t change your plan.' : 'A refund of the Pro month you’re in ends Pro straight away. A refund for an earlier month doesn’t change your plan.',
       'A partial refund, given as a goodwill credit, changes nothing.',

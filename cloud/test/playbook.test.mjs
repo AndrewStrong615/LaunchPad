@@ -107,6 +107,11 @@ async function setup({ anthropic, env = {} }) {
   const add = async (name) => {
     const r = await me.call('POST', `/api/import/zip?name=${name}.zip`, zipDirectory(path.join(FIXTURES, 'next-saas')), { 'content-type': 'application/zip' });
     assert.equal(r.status, 200, r.text);
+    // These tests are about the webhook check: what Verify found at import
+    // is set aside.
+    t.ctx.store.updateApp(uid(), r.body.slug, (s) => {
+      for (const c of Object.values(s.checklist)) delete c.verify;
+    });
     return r.body.slug;
   };
   const uid = () => fs.readdirSync(path.join(t.dataDir, 'users'))[0];

@@ -17,6 +17,9 @@
 import path from 'node:path';
 import { HttpError } from './http.mjs';
 import { badgeNow } from './report.mjs';
+import { checklistFor } from '../../lib/catalog.mjs';
+import { featuresOf } from '../../lib/profile.mjs';
+import { withProof } from './tools.mjs';
 import { readJson, writeJson } from './store.mjs';
 
 const MIN = 60_000;
@@ -72,6 +75,16 @@ export function fixList(w) {
     .map((i) => ({ id: String(i.key), title: clip(i.title, 160), detail: clip(i.detail, 300), since: i.openedAt }));
 }
 
+// The checks as the app's Checks tab counts them now (the ones Liftoff
+// proves, done of all), with the ones the latest Verify says fail: a Verify
+// pressed after the daily run counts too.
+export function checkCounts(ctx, uid, state) {
+  const checklist = checklistFor(state.platforms || [], featuresOf(state)).map((c) => ({ ...c, ...(state.checklist?.[c.id] || { done: false }) }));
+  if (!checklist.some((c) => c.verify)) return null;
+  const s = withProof(ctx, uid, state, { checklist });
+  return { done: s.checksDone, total: s.checksTotal, failed: s.checklist.filter((c) => c.proves && !c.done && c.verify?.ok === false).length };
+}
+
 // One app's week, from its watching record, its pull request checks and Pulse.
 export function appWeek(ctx, uid, state, t) {
   const from = t - WEEK;
@@ -98,7 +111,7 @@ export function appWeek(ctx, uid, state, t) {
     downNow: outages.some((i) => !i.closedAt),
     broken: w.incidents.filter((i) => !i.closedAt && i.key !== 'down').map((i) => ({ title: i.title, since: i.openedAt })),
     fixed: w.incidents.filter((i) => i.closedAt && i.key !== 'down' && Date.parse(i.closedAt) > from).map((i) => ({ title: i.title })),
-    checks: w.daily ? { passed: w.daily.passed, failed: w.daily.failed } : null,
+    checks: checkCounts(ctx, uid, state),
     prs: checked ? { checked: checked.length, problems: checked.filter((h) => h.result === 'problems').length } : null,
     pulse: p ? {
       mrr,
@@ -119,7 +132,7 @@ export function appLines(a, publicUrl) {
   else if (a.uptime !== null) lines.push(`• Up ${a.uptime}% ${a.watchedFrom ? `since ${dayMonth(a.watchedFrom)}` : 'of the week'}${a.outages ? `, ${plural(a.outages, 'outage')} (${minutes(a.downMs)} in all)` : ', no outages'}`);
   if (a.broken.length) lines.push(`• Still broken: ${a.broken.map((b) => `${said(b.title).replace(/: stopped passing$/, '')} (since ${dayMonth(b.since)})`).join('; ')}`);
   if (a.fixed.length) lines.push(`• Fixed this week: ${a.fixed.map((f) => said(f.title).replace(/: stopped passing$/, '')).join('; ')}`);
-  if (a.checks) lines.push(`• Checks: ${a.checks.passed} passing${a.checks.failed ? `, ${a.checks.failed} failing` : ''}`);
+  if (a.checks) lines.push(`• Checks: ${a.checks.done} of ${a.checks.total} done${a.checks.failed ? `, ${a.checks.failed} failing` : ''}`);
   if (a.badge) lines.push(`• Badge: ${a.badge.certified ? `launch certified${a.badge.live ? ', watched' : ''}` : 'not certified right now'}`);
   if (a.prs) lines.push(`• Pull requests: ${a.prs.checked ? `${a.prs.checked} checked, ${a.prs.problems ? `${a.prs.problems} with problems` : 'nothing broken'}` : 'none checked this week'}`);
   if (a.pulse) {

@@ -553,7 +553,7 @@
     return [
       obHead(`Reading ${name}…`, 'Usually under a minute. Liftoff copies the code into a private folder and scans it there.'),
       h('section', { class: 'card ob-panel ob-scan', role: 'status' },
-        h('ul', { class: 'scan-lines' }, ['Copying the code', 'Working out the stack and platforms', 'Running the App Store pre-scan', 'Looking for leaked keys'].map((t) => h('li', { key: t }, h('span', { class: 'st', 'aria-hidden': 'true' }), t)))),
+        h('ul', { class: 'scan-lines' }, ['Copying the code', 'Working out the stack and platforms', 'Running the App Store pre-scan', 'Looking for leaked keys', 'Running the security checks'].map((t) => h('li', { key: t }, h('span', { class: 'st', 'aria-hidden': 'true' }), t)))),
     ];
   }
 
@@ -1167,7 +1167,7 @@
       return h('div', { class: 'line', key: `pass-${x.payment || x.at}` },
         h('span', { class: 'tile' }, icon(x.plan === 'done' ? 'shield' : 'rocket')),
         h('div', { class: 'grow' }, h('div', { class: 'name' }, `${what} for ${appLabel(x.slug, x.app)}`),
-          h('div', { class: 'small' }, [longDate(x.at), moneyOf(x.amount, x.currency), `${tok(x.tokens)} for runs`, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
+          h('div', { class: 'small' }, [longDate(x.at), moneyOf(x.amount, x.currency), `${tok(x.tokens)} for runs`, x.covered ? `covered a ${x.covered.plan === 'watch' ? 'Watch' : 'Pro'} payment (${usd0(x.covered.usd)})` : null, x.test ? 'test mode' : null].filter(Boolean).join(' · '))),
         back ? h('span', { class: 'pill sm warn' }, back) : null,
         x.receipt ? h('button', { class: 'btn quiet', type: 'button', 'aria-label': `Receipt for ${what} for ${appLabel(x.slug, x.app)}`, onclick: receipt(x) }, 'Receipt', icon('external')) : null);
     };
@@ -1820,7 +1820,7 @@
         !now.certified && missing.length ? h('ul', { class: 'report-missing' },
           missing.map((m) => h('li', { key: m }, icon('circle'), h('span', {}, m))),
           now.missing.length > missing.length ? h('li', { key: 'more', class: 'more' }, h('span', {}, `and ${now.missing.length - missing.length} more`)) : null) : null,
-        now.unnamed ? h('p', { class: 'small report-what' }, `The public page counts ${now.unnamed === 1 ? 'the security check' : `the ${now.unnamed} security checks`} that haven’t passed without naming ${now.unnamed === 1 ? 'it' : 'them'}, so it doesn’t point anyone at a weakness.`) : null,
+        now.unnamed ? h('p', { class: 'small report-what' }, now.unnamed === 1 ? 'The public page counts the security check that hasn’t passed without naming it, so it doesn’t point anyone at a weakness.' : `The public page counts the ${now.unnamed} security checks that haven’t passed without naming them, so it doesn’t point anyone at a weakness.`) : null,
         h('div', { class: 'row' },
           h('button', { class: `btn${now.certified || !latest ? ' primary' : ''}`, disabled: locked(app), onclick: create }, icon('flag'), latest ? 'Make a new report' : 'Make the report'),
           locked(app) ? passHint() : null),
@@ -1885,7 +1885,7 @@
     const watchPrice = app.cloud?.pass?.watch ? `${usd0(app.cloud.pass.watch.usd)}/month` : '';
     const github = app.cloud?.source?.type === 'github';
     const proAdds = github && app.cloud?.checkups?.why !== 'off';
-    const badgeLine = !!app.cloud?.report?.badge;
+    const badgeLine = !!app.cloud?.report?.badge && !app.cloud.report.badge.says?.withdrawn;
     const plan = () => {
       const pro = w.pro;
       const p = pro?.via === 'pro' ? pro.plan : null;
@@ -2273,17 +2273,19 @@
   });
 
   // What's free for every app, first on the Plan tab: the scan (leaked keys
-  // and the security checks with it), Verify and the launch score, with what
+  // and the security checks with it), Verify and release readiness, with what
   // they found for this app.
   function freeCard(app) {
-    const now = app.cloud?.report?.now;
-    const scanIds = new Set((app.cloud?.scan?.failing || []).map((f) => f.id));
-    const problems = app.checklist.filter((c) => c.verify?.ok === false || scanIds.has(c.id)).slice(0, 3);
+    // What the scan found in the code first (the most serious first), then
+    // what Verify proved isn't working.
+    const scanIds = (app.cloud?.scan?.failing || []).map((f) => f.id);
+    const problems = [...scanIds.map((id) => app.checklist.find((c) => c.id === id)), ...app.checklist.filter((c) => c.verify?.ok === false && !scanIds.includes(c.id))].filter(Boolean).slice(0, 3);
     return h('section', { class: 'card plan-free', key: 'free' },
       h('div', { class: 'card-head' }, icon('shield'), h('h2', {}, 'Free'), h('span', { class: 'pill sm good' }, 'Every app')),
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'The scan, leaked keys and the security checks, Verify against your live services, and the launch score. Run them as often as you like.'),
-        now ? h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')), h('div', { class: 'small' }, 'Launch score: what Liftoff has proven so far')) : null,
+        h('p', { class: 'small' }, 'The scan, leaked keys and the security checks, Verify against your live services, and release readiness. Run them as often as you like.'),
+        // The same number as the ring at the top of the page, so one page shows one score.
+        h('div', { class: 'report-score' }, h('div', { class: 'num' }, String(pctOf(app)), h('span', {}, '%')), h('div', { class: 'small' }, 'Release readiness: the steps and checks done so far')),
         problems.length ? [
           h('div', { class: 'k' }, 'Top problems found'),
           h('ul', { class: 'report-missing' }, problems.map((c) => h('li', { key: c.id }, icon('x'), h('span', {}, problemTitle(c, c.id))))),
@@ -2303,7 +2305,8 @@
     const word = on ? PLAN_WORD[on] : 'A plan';
     const usd = { watch: pass.watch?.usd || null, pro: pass.pro.usd };
     const monthly = (k) => `${usd0(usd[k])}/month`;
-    const badge = !!app.cloud?.report?.badge;
+    // A badge withdrawn with a refunded pass doesn't stay live with a plan.
+    const badge = !!app.cloud?.report?.badge && !app.cloud.report.badge.says?.withdrawn;
     const checkups = app.cloud?.source?.type === 'github' && app.cloud?.checkups?.why !== 'off';
     // Pro adds the weekly check-up, so an app that can't have one (a zip,
     // or check-ups off) is offered Watch alone.
@@ -2347,8 +2350,11 @@
       acts = [h('button', { class: 'btn', type: 'button', onclick: renewPro(app.slug, true, word) }, `Keep ${word}`), manage];
     } else if (p) {
       pill = h('span', { class: 'pill sm good' }, 'On');
-      const when = p.chargesFrom ? `first payment on ${shortDay(p.chargesFrom)}, when the Launch Pass days end` : p.renewsAt ? `renews on ${shortDay(p.renewsAt)}` : 'monthly';
-      said = `${word}: ${monthly(on)}, ${when}.${plans.length > 1 ? ' Switching puts the difference on your next bill.' : ''}`;
+      const when = p.chargesFrom ? `first payment on ${shortDay(p.chargesFrom)}, when the Launch Pass days end`
+        : p.covered ? (p.covered.usd >= usd[on] ? `the payment on ${shortDay(p.covered.at)} covered by the Launch Pass` : `${usd0(p.covered.usd)} off the payment on ${shortDay(p.covered.at)}, from the Launch Pass`)
+        : p.renewsAt ? `renews on ${shortDay(p.renewsAt)}` : 'monthly';
+      // During the pass's free days nothing is charged, so a switch costs nothing then.
+      said = `${word}: ${monthly(on)}, ${when}.${plans.length > 1 && !p.chargesFrom ? ' Switching puts the difference on your next bill.' : ''}`;
       acts = [manage, h('button', { class: 'btn quiet', type: 'button', onclick: renewPro(app.slug, false, word) }, `Cancel ${word}`)];
     } else if (pro.via === 'pass') {
       pill = h('span', { class: 'pill sm good' }, 'Included');

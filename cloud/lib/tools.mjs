@@ -266,7 +266,10 @@ export function uptimeWatch(ctx, uid, state, result) {
   if (!checklistFor(state.platforms || [], featuresOf(state)).some((c) => c.id === 'mon-uptime')) return null;
   if (result?.ok === false && !/no uptime workflow$/.test(result.detail || '')) return null;
   const n = ctx.watch.cfg.uptimeMinutes;
-  return { id: 'mon-uptime', ok: true, detail: `Liftoff checks ${ctx.watch.target(state)} every ${n === 1 ? 'minute' : `${n} minutes`}` };
+  const every = n === 1 ? 'minute' : `${n} minutes`;
+  // The proof: Liftoff's own watching, and the live site's answer just now.
+  const proof = [{ kind: 'note', looked: true, text: `Liftoff’s watching asks ${ctx.watch.target(state)} every ${every} and alerts you when it’s down` }, ...(result?.proof || []).filter((p) => p.kind === 'request')];
+  return { id: 'mon-uptime', ok: true, detail: `Liftoff checks ${ctx.watch.target(state)} every ${every}`, proof };
 }
 
 // Server-side verify (and the Flight Board's Verify button).
