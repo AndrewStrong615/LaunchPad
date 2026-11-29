@@ -1441,6 +1441,77 @@
       statTile('Turned away', num(hp.capped), hp.errors ? `${hp.errors} failed` : 'At a daily cap'))], 'Free');
   }
 
+  // Liftoff's own AI bill today (lib/guard.mjs): the daily limit, who's using
+  // it, and the switches for when something looks wrong.
+  async function guardPost(btn, path, body, done) {
+    await busy(btn, async () => {
+      const res = await post(path, body);
+      if (C.records) C.records.guard = res.guard;
+      repaint();
+      if (done) toast(done(res));
+    });
+  }
+
+  function guardCard(g) {
+    if (!g) return null;
+    const t = g.today;
+    const small = (n) => `$${Number(n || 0).toFixed(n && n < 1 ? 3 : 2)}`;
+    const share = g.dailyUsd ? Math.min(100, (t.used / g.dailyUsd) * 100) : 0;
+    const [word, tone] = g.off ? ['Off', 'bad'] : g.paused ? ['Paused', 'bad'] : t.left < 1 ? ['At today’s limit', 'warn'] : ['On', 'good'];
+    const pause = (e) => guardPost(e.currentTarget, '/api/records/guard', { paused: !g.paused }, () => (g.paused ? `${ai()} is back on` : `${ai()} is paused`));
+    const stopAll = (e) => {
+      if (!confirm(`Stop every run that’s going, on every account?`)) return;
+      guardPost(e.currentTarget, '/api/records/guard/stop', {}, (res) => (res.stopped ? `Stopped ${Board.plural(res.stopped, 'run')}` : 'No runs were going'));
+    };
+    const saveLimits = (e) => {
+      e.preventDefault();
+      const f = e.currentTarget.elements;
+      const val = (input, was) => (input.value.trim() === '' ? null : Number(input.value) === was ? undefined : Number(input.value));
+      const body = { dailyUsd: val(f.daily, g.dailyUsd), personUsd: val(f.person, g.personUsd) };
+      guardPost(e.submitter || f.save, '/api/records/guard', body, () => 'Limits saved');
+    };
+    const person = (p) => (e) => guardPost(e.currentTarget, `/api/records/guard/people/${encodeURIComponent(p.uid)}`, { paused: !p.blocked }, () => (p.blocked ? `${ai()} is back on for ${p.login}` : `${ai()} is paused for ${p.login}`));
+    const who = (p) => h('div', { class: 'line' },
+      h('div', { class: 'grow' },
+        h('div', { class: 'name' }, p.login),
+        h('div', { class: 'small' }, p.runs != null ? [usd(p.usd), Board.plural(p.runs, 'run'), p.going ? `${p.going} going` : null].filter(Boolean).join(' · ') : `Paused ${ago(p.at)}`)),
+      p.runs != null ? h('span', { class: 'pill sm' + (p.free && !p.admin ? ' warn' : '') }, p.admin ? 'Admin' : p.free ? 'Free' : 'Paid') : null,
+      p.blocked ? h('span', { class: 'pill sm bad' }, 'Paused') : null,
+      p.admin ? null : h('button', { class: 'btn sm', type: 'button', 'aria-label': `${p.blocked ? 'Turn back on' : 'Pause'} for ${p.login}`, onclick: person(p) }, p.blocked ? 'Turn back on' : 'Pause'));
+    const listed = new Set(g.people.map((p) => p.uid));
+    const blockedOnly = g.blocked.filter((b) => !listed.has(b.uid)).map((b) => ({ ...b, blocked: true, runs: null }));
+    const field = (name, label, value, fallback) => h('label', { class: 'field guard-field' },
+      h('span', {}, label, value === fallback ? null : h('span', { class: 'hint' }, ` (server: $${fallback})`)),
+      h('input', { class: 'in', name, type: 'number', min: '1', step: '1', inputmode: 'decimal', value: String(value), 'aria-label': label }));
+    const body = [
+      h('p', { class: 'small' }, g.off
+        ? `${ai()} is off on this server (LIFTOFF_AI=0): no runs, check-ups or help.`
+        : `New runs stop at the daily limit. A run that’s going holds its whole budget until it stops, so the day never goes over.`),
+      g.locked ? h('div', { class: 'note-box warn' }, icon('lock'), h('span', {}, 'Payments aren’t live, so runs are only for admins and free logins.')) : null,
+      h('div', { class: 'meter guard-meter', role: 'meter', 'aria-label': 'Today’s AI spend', 'aria-valuemin': '0', 'aria-valuemax': String(g.dailyUsd), 'aria-valuenow': String(t.used) },
+        h('span', { class: share >= 80 ? 'blk' : 'ok', style: { width: `${Math.max(share, t.used ? 1 : 0)}%` } })),
+      h('section', { class: 'stats', 'aria-label': 'AI spend today' },
+        statTile('Today', usd(t.used), `of $${num(g.dailyUsd)} · ${usd(t.held)} held by runs going`),
+        statTile('Runs today', num(t.runs), `${t.going} going now`),
+        statTile('Help today', small(t.help), 'Counted in today'),
+        statTile('Turned away', num(t.refused), t.signupsRefused ? `${Board.plural(t.signupsRefused, 'sign-up')} too` : 'At a limit')),
+      g.off ? null : h('div', { class: 'row guard-acts' },
+        h('button', { class: 'btn' + (g.paused ? ' primary' : ''), type: 'button', onclick: pause }, icon(g.paused ? 'play' : 'stop'), g.paused ? `Turn ${ai()} back on` : `Pause ${ai()}`),
+        h('button', { class: 'btn quiet', type: 'button', onclick: stopAll, disabled: !t.going }, 'Stop every run')),
+      g.paused ? h('p', { class: 'small' }, `Paused ${ago(g.paused.at)}${g.paused.by ? ` by ${g.paused.by}` : ''}. No new runs, check-ups or help. Runs already going keep going until you stop them.`) : null,
+      h('form', { class: 'guard-limits', onsubmit: saveLimits },
+        field('daily', 'Daily limit ($)', g.dailyUsd, g.defaults.dailyUsd),
+        field('person', 'Free runs, each person ($)', g.personUsd, g.defaults.personUsd),
+        h('button', { class: 'btn', type: 'submit', name: 'save' }, 'Save')),
+      h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Who used it today')),
+      g.people.length || blockedOnly.length
+        ? h('div', { class: 'rows' }, [...g.people, ...blockedOnly].map(who))
+        : h('p', { class: 'small' }, 'No runs today yet.'),
+      g.history.length ? h('p', { class: 'small' }, `Before today: ${g.history.map((x) => `${new Date(`${x.day}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric' })} ${usd(x.usd)}`).join(' · ')}`) : null,
+    ];
+    return recCard(`${ai()} spend today`, null, body, h('span', { class: `pill sm ${tone}` }, word));
+  }
+
   function recordsView() {
     const r = C.records;
     const head = h('div', { class: 'page-head' },
@@ -1452,7 +1523,7 @@
     if (!C.me.admin) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Run records are only for the admins of this server.'))];
     if (C.recordsError && !r) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.recordsError))];
     if (!r) return [head, h('div', { class: 'card empty' }, h('p', {}, 'Loading the records…'))];
-    if (!r.total) return [head, h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help)];
+    if (!r.total) return [head, guardCard(r.guard), h('div', { class: 'card empty' }, h('p', {}, 'No runs recorded yet. Each run adds one when it starts, and fills it in when it stops.')), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help)];
 
     const stats = h('section', { class: 'stats', 'aria-label': 'Totals' },
       statTile('Runs', String(r.total), `${Board.plural(r.apps, 'app')} since ${new Date(r.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}`),
@@ -1507,7 +1578,7 @@
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
       h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
 
-    return [head, stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), costs, byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
+    return [head, guardCard(r.guard), stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), costs, byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
 
   // What runs cost (lib/records.mjs costSummary): per kind of run, per engine

@@ -106,6 +106,8 @@ export class RunManager {
   save(run) {
     if (run.events.length > MAX_EVENTS) run.events = run.events.slice(-MAX_EVENTS);
     this.ctx.store.saveRun(run);
+    // What it spent and may still spend today (lib/guard.mjs).
+    this.ctx.guard?.track(run);
     // Once it stops working, its run record says how it went (lib/records.mjs).
     this.ctx.records?.settle(run);
   }
@@ -173,6 +175,9 @@ export class RunManager {
     const token = githubToken(store, uid);
     // GitHub turned down every token: a run couldn't push its branch, so ask for a new sign-in first.
     if (state.source?.type === 'github' && !token && githubProblem(store, uid)) throw refusalReply(this.ctx, uid);
+    // Liftoff's own AI bill (lib/guard.mjs): paused, today's limit, free runs
+    // per person. The budget comes back trimmed to what today has left.
+    const admitted = this.ctx.guard ? this.ctx.guard.admit(uid, { budgetUsd: budgetUsd ?? config.runBudgetUsd }) : { budgetUsd: budgetUsd ?? config.runBudgetUsd, free: false };
     const mode = state.source?.type === 'github' && token ? 'github' : 'upload';
     // The mode the person picked (or their default), and what does the work behind it.
     const runTier = tierOf(model || this.defaultModel(uid)) || 'cruise';
@@ -201,8 +206,10 @@ export class RunManager {
       effort: spec.effort,
       engineWhy: choice.why,
       createdAt: new Date().toISOString(),
-      budgetUsd: Math.round((budgetUsd ?? config.runBudgetUsd) * 100) / 100,
+      budgetUsd: Math.round(admitted.budgetUsd * 100) / 100,
       cost: null,
+      // Nobody paid for it (lib/guard.mjs): it counts toward the person's free runs today.
+      ...(admitted.free ? { free: true } : {}),
       ...(checkup ? { checkup: { from: checkup.from || null, to: checkup.to || null, changed: !!checkup.changed } } : {}),
       ...(done && !checkup && !fix?.length ? { done: true } : {}),
       pending: [],
@@ -689,6 +696,15 @@ export class RunManager {
     if (run.status === 'needs-you') throw new HttpError(409, `Answer what ${this.name} asked first.`);
     if (run.status === 'budget') throw new HttpError(409, 'This run is paused at its budget. Raise the budget to keep going.');
     if (run.status === 'failed' && !run.sessionId) throw new HttpError(409, 'This run failed before it started.');
+    // A run that stopped working starts again and may spend the rest of its
+    // budget: only what today has left of Liftoff's AI limit (lib/guard.mjs).
+    if (!LIVE.has(run.status) && this.ctx.guard) {
+      const lower = this.ctx.guard.reopen(run);
+      if (lower !== null) {
+        await this.client.beta.sessions.update(run.sessionId, { budget: { type: 'limit', max_list_cost: { amount: toCents(lower), currency: 'USD' } } });
+        run.budgetUsd = lower;
+      }
+    }
     this.live.set(run.id, run);
     // Add the message before sending it: the session can echo it back on the
     // stream before send() returns, and the echo is only skipped if it's here.
@@ -748,6 +764,8 @@ export class RunManager {
     if (!Number.isFinite(add) || add < 1 || add > 100) throw new HttpError(400, `Add between ${tokenWord(toTokens(1, this.rate))} and ${tokenWord(toTokens(100, this.rate))}.`);
     if (run.status !== 'budget') throw new HttpError(409, 'This run is not paused at its budget.');
     add = limit(add);
+    // And no more than today has left of Liftoff's AI limit (lib/guard.mjs).
+    if (this.ctx.guard) add = this.ctx.guard.more(run, add);
     this.live.set(run.id, run);
     const next = Math.round((Math.max(run.cost ?? 0, run.budgetUsd) + add) * 100) / 100;
     await this.client.beta.sessions.update(run.sessionId, { budget: { type: 'limit', max_list_cost: { amount: toCents(next), currency: 'USD' } } });
