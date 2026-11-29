@@ -1057,11 +1057,14 @@
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('github')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'GitHub'),
-            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.' : 'Liftoff can read your public repos.'}`
+            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.' : 'Liftoff can read your public repos.'}${canPr && !/\bworkflow\b/.test(gh.scope || '') && gh.oauth ? ` Sign in again to let ${ai()} add GitHub Actions workflows, like CI, to its pull requests: GitHub turns those down without that permission.` : ''}`
               : gh.token ? 'Using the GitHub token you added under Accounts.'
                 : canConnectGitHub() ? 'Not connected. Connect it to import your repos and get pull requests. It joins this account, so you can sign in with either.'
                   : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.')),
-          gh.signedIn ? h('a', { class: 'btn quiet', href: 'https://github.com/settings/applications', target: '_blank', rel: 'noopener', title: 'See or take back the access you gave Liftoff Cloud' }, 'Manage on GitHub', icon('external'))
+          // Signed in before Liftoff asked for the workflow permission: GitHub
+          // refuses Pilot's pushes to .github/workflows until they sign in again.
+          gh.signedIn && canPr && !/\bworkflow\b/.test(gh.scope || '') && gh.oauth ? h('a', { class: 'btn', href: signInAgainHref(), title: `Sign in again so ${ai()} can add CI workflows to its pull requests` }, icon('github'), 'Sign in again')
+            : gh.signedIn ? h('a', { class: 'btn quiet', href: 'https://github.com/settings/applications', target: '_blank', rel: 'noopener', title: 'See or take back the access you gave Liftoff Cloud' }, 'Manage on GitHub', icon('external'))
             : canConnectGitHub() ? connectGitHubBtn('#!settings')
               : h('span', { class: 'pill sm' + (gh.token ? ' good' : '') }, gh.token ? 'Token' : 'Not connected')),
         h('div', { class: 'line' },
@@ -1838,7 +1841,8 @@
   const PROOF_WORD = { queued: 'Waiting its turn', running: 'Testing', passed: 'Passed', failed: 'Failed', error: "Didn't finish" };
   const PROOF_TONE = { queued: 'run', running: 'run', passed: 'good', failed: 'bad', error: 'warn' };
   const PROOF_NEXT = ['Opening the app', 'Signing up', 'Paying with the test card', 'Waiting for Pro to unlock', 'Cancelling in Stripe', 'Waiting for Pro to lock', "Checking Stripe's records"];
-  const hostOf = (u) => { try { return new URL(u).host; } catch { return null; } };
+  // The host, and the path when the app lives under one (me.github.io/my-app).
+  const hostOf = (u) => { try { const x = new URL(u); return x.host + x.pathname.replace(/\/+$/, ''); } catch { return null; } };
 
   // Where to fix what a card says is missing, now that the page has tabs.
   function fixWhere(app, text) {
@@ -3102,7 +3106,7 @@
         chatPanel(app, run),
         h('div', { class: 'stack run-side' },
           runInfo(app, run),
-          run.outputs?.length ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, icon('download'), h('h2', {}, 'Your updated code')),
+          run.outputs?.length ? h('section', { class: 'card' }, h('div', { class: 'card-head' }, icon('download'), h('h2', {}, run.mode === 'upload' ? 'Your updated code' : 'Files from this run')),
             h('div', { class: 'card-body rows' }, run.outputs.map((f) => h('div', { class: 'line', key: f.id },
               h('span', { class: 'tile' }, icon('file')), h('div', { class: 'grow' }, h('div', { class: 'name' }, f.filename), h('div', { class: 'small' }, f.size ? `${Math.round(f.size / 1024)} KB` : '')),
               h('a', { class: 'btn', href: `/api/apps/${C.slug}/runs/${run.id}/outputs/${encodeURIComponent(f.id)}` }, icon('download'), 'Download'))))) : null,

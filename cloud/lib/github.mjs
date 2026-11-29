@@ -26,6 +26,12 @@ function notFound(token, what = 'that repository') {
     : `GitHub couldn't find ${what}. If it's private, sign in with GitHub, or add a GitHub token under Accounts.`;
 }
 
+// What the GitHub sign-in asks for. repo: import code and push Pilot's
+// branches. workflow: lets those branches add or change files in
+// .github/workflows (CI, the Sentry upload); GitHub refuses those pushes
+// without it. read:user: the name and picture.
+export const GITHUB_SCOPES = 'repo workflow read:user';
+
 export class GitHub {
   constructor(config, fetchImpl = globalThis.fetch) {
     this.cfg = config.github;
@@ -38,7 +44,7 @@ export class GitHub {
   }
 
   authorizeUrl(state) {
-    const q = new URLSearchParams({ client_id: this.cfg.clientId, redirect_uri: this.redirectUri, scope: 'repo read:user', state, allow_signup: 'true' });
+    const q = new URLSearchParams({ client_id: this.cfg.clientId, redirect_uri: this.redirectUri, scope: GITHUB_SCOPES, state, allow_signup: 'true' });
     return `${this.cfg.web}/login/oauth/authorize?${q}`;
   }
 
