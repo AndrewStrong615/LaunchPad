@@ -76,7 +76,8 @@ function patch(a, b) {
     if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
     return;
   }
-  for (const { name } of [...a.attributes]) if (name !== 'style' && !b.hasAttribute(name)) a.removeAttribute(name);
+  // data-busy marks a button that's working on something (Liftoff Cloud's busy()); it outlives a refresh.
+  for (const { name } of [...a.attributes]) if (name !== 'style' && name !== 'data-busy' && !b.hasAttribute(name)) a.removeAttribute(name);
   for (const { name, value } of [...b.attributes]) if (name !== 'style' && a.getAttribute(name) !== value) a.setAttribute(name, value);
   // Styles go through the CSSOM, since the cloud's CSP blocks style attributes
   // set as text. The cursor-spotlight position (--mx/--my) stays on the live node.
@@ -126,7 +127,8 @@ const ICONS = {
 };
 function icon(name, cls = '') {
   const span = document.createElement('span');
-  span.innerHTML = `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  // i-<name> lets the styles move an icon its own way (a rocket leans up on hover).
+  span.innerHTML = `<svg class="i i-${name} ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   return span.firstChild;
 }
 

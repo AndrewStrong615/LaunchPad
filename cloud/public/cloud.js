@@ -87,7 +87,10 @@
   async function busy(btn, fn) {
     if (C.busy) return;
     C.busy = true;
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute('data-busy', '');
+    }
     try {
       return await fn();
     } catch (e) {
@@ -96,7 +99,86 @@
       if (e.action) refresh(true).catch(() => {});
     } finally {
       C.busy = false;
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute('data-busy');
+      }
+    }
+  }
+
+  // ---------- celebrations (moments.js) ----------
+  // Three big moments: something bought, an app Launch certified, and hello
+  // (a new account's welcome tour, a new app's tile). Each returns false when
+  // celebrations are off on this device, so the caller says it with a toast.
+  const moments = () => window.LiftoffMoments || null;
+  const party = () => !!moments()?.enabled();
+  const tint = (app) => (app?.slug ? Board.colorFor(app.slug) : undefined);
+  function celebratePaid(kind, app, force) {
+    const M = moments();
+    if (!M || (!force && !M.enabled())) return false;
+    const name = app?.name || 'Your app';
+    const said = {
+      pass: [`Launch Pass active`, `${name} is cleared for launch. Runs with ${ai()}, the purchase test and reports are open.`],
+      done: ['Done for you is on', `${ai()} takes ${name} the whole way. Press “Let ${ai()} do every step” to start.`],
+      pro: ['Pro is on', `Liftoff keeps watching ${name}: uptime every few minutes and every check once a day.`],
+    }[kind] || [];
+    return M.pass({ kind, name, color: tint(app), title: said[0], text: said[1], force });
+  }
+  function celebrateCertified(app, report, force) {
+    const M = moments();
+    if (!M || (!force && !M.enabled())) return false;
+    return M.certified({
+      name: app?.name || 'Your app', score: report?.score ?? null, color: tint(app), force,
+      text: 'Every required check ran on Liftoff’s server and passed. The report and your badge say so now.',
+    });
+  }
+  // A new app's tile lands on the page it opens on.
+  function celebrateArrival(app) {
+    if (!party()) return;
+    requestAnimationFrame(() => moments().arrive(document.querySelector('.hero .avatar'), { color: tint(app) }));
+  }
+  // Plays once the apps have loaded (back from Stripe, the page is new).
+  function whenLoaded(fn) {
+    let tries = 0;
+    const wait = () => (state.lastSync || ++tries > 50 ? fn() : setTimeout(wait, 100));
+    setTimeout(wait, 350);
+  }
+
+  // After each render: numbers new on screen count up, the welcome and new-app
+  // tiles land, and a payment Stripe was still confirming gets its moment
+  // once the pass (or Pro) turns on.
+  let shownPanel = null;
+  function afterMoments() {
+    const M = moments();
+    if (!M) return;
+    const main = document.getElementById('main');
+    const panel = document.getElementById('tab-panel');
+    if (main?.classList.contains('entering')) M.countUp(main);
+    else if (panel && panel !== shownPanel) M.countUp(panel);
+    shownPanel = panel;
+    if (state.view === 'welcome') {
+      const ob = C.ob;
+      const mark = ob.hello && !ob.helloPlayed && ob.step === 0 && document.querySelector('.ob-step.hello .ob-mark .mark');
+      if (mark) {
+        ob.helloPlayed = true;
+        M.arrive(mark, { big: true, delay: 160 });
+      }
+      const tile = ob.arrived && document.querySelector('.ob-result .avatar');
+      if (tile) {
+        M.arrive(tile, { color: Board.colorFor(ob.arrived), delay: 220 });
+        M.countUp(document.querySelector('.ob-result'));
+        ob.arrived = null;
+      }
+    }
+    const w = C.waitPaid;
+    if (w && state.lastSync) {
+      const a = appOf(w.slug);
+      const paid = w.kind === 'pro' ? a?.cloud?.watch?.pro?.via === 'pro' : !!a?.cloud?.pass?.pass;
+      if (paid || !a || Date.now() > w.until) {
+        C.waitPaid = null;
+        const kind = w.kind === 'pass' && a?.cloud?.done ? 'done' : w.kind;
+        if (paid && !celebratePaid(kind, a)) toast(kind === 'pro' ? 'Pro is on. Liftoff keeps watching this app.' : 'Launch Pass active. Runs, the purchase test and reports are open for this app.');
+      }
     }
   }
 
@@ -220,6 +302,7 @@
         await refresh(true);
         toast(importedSaid(app, before));
         go('app', app.slug);
+        if (!before.has(app.slug)) celebrateArrival(app);
       });
     } },
     repoPick,
@@ -244,6 +327,7 @@
         await refresh(true);
         toast(importedSaid(body, before));
         go('app', body.slug);
+        if (!before.has(body.slug)) celebrateArrival(body);
       });
     };
     const drop = h('label', {
@@ -285,7 +369,9 @@
   // the sidebar and top bar step aside while it's open (body.ob-on).
 
   const OB_STEPS = ['Welcome', 'Add your app', 'Connect services', 'Free and Launch Pass'];
-  const obFresh = () => ({ step: 0, slug: null, src: 'github', q: '', importing: null });
+  // hello: the welcome screen plays its arrival (a new account, or Start tour).
+  // arrived: the app just added, whose tile lands on the result screen.
+  const obFresh = () => ({ step: 0, slug: null, src: 'github', q: '', importing: null, hello: false, helloPlayed: false, arrived: null });
   C.ob = obFresh();
   try {
     const saved = JSON.parse(sessionStorage.getItem('lc-welcome') || 'null');
@@ -298,6 +384,7 @@
   // step before (popstate below), not out of the tour.
   function obGo(step) {
     if (step !== C.ob.step) history.pushState({ ob: step }, '', '#!welcome');
+    if (step !== 0) C.ob.hello = false;
     C.ob.step = step;
     obSave();
     render();
@@ -308,8 +395,9 @@
     C.ob.step = Math.min(Math.max(saved?.ob | 0, 0), OB_STEPS.length - 1);
     obSave();
   }
-  function obStart() {
+  function obStart(hello) {
     C.ob = obFresh();
+    C.ob.hello = hello === true && party();
     obSave();
     go('welcome');
   }
@@ -379,12 +467,14 @@
     if (C.busy) return;
     C.ob.importing = name || 'your app';
     render();
+    const before = new Set(state.apps.map((a) => a.slug));
     busy(null, async () => {
       try {
         const app = await run();
         if (!app) return;
         await refresh(true);
         C.ob.slug = app.slug;
+        if (!before.has(app.slug)) C.ob.arrived = app.slug;
         obSave();
       } finally {
         C.ob.importing = null;
@@ -580,7 +670,7 @@
       : ob.step === 1 ? obAdd(app)
         : !app ? h('div', { class: 'ob-head' }, h('p', {}, 'Loading…'))
           : ob.step === 2 ? obKeys(app) : obPlans(app);
-    return [obTop(), h('div', { class: 'ob-step', key: `step-${ob.step}-${ob.importing ? 'scan' : app ? 'app' : 'pick'}` }, body)];
+    return [obTop(), h('div', { class: 'ob-step' + (ob.hello && ob.step === 0 ? ' hello' : ''), key: `step-${ob.step}-${ob.importing ? 'scan' : app ? 'app' : 'pick'}` }, body)];
   }
 
   function tourCard() {
@@ -590,7 +680,7 @@
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('rocket')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Welcome tour'), h('div', { class: 'small' }, 'Add an app, connect the services it uses, and see what’s free, in four short steps.')),
-          h('button', { class: 'btn', type: 'button', onclick: obStart }, 'Start tour'))));
+          h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Start tour'))));
   }
 
   // ---------- accounts ----------
@@ -852,7 +942,30 @@
           h('span', { class: 'cap' }, icon(t.icon), h('span', {}, t.label), h('span', { class: 'tick', 'aria-hidden': 'true' }))))),
         h('p', { class: 'small tip' }, now === 'system'
           ? 'Follows your phone or computer: light when it’s set to light, dark when it’s set to dark.'
-          : 'The sun and moon button at the top of each page switches it too.')));
+          : 'The sun and moon button at the top of each page switches it too.'),
+        celebrationsPref()));
+  }
+
+  // Celebrations on or off, kept on this device (moments.js). Admins can play each one.
+  function celebrationsPref() {
+    const M = moments();
+    if (!M) return null;
+    const on = M.enabled();
+    const sample = state.apps.find((a) => a.slug === C.slug) || state.apps[0] || { slug: 'your-app', name: 'Your app' };
+    const play = (fn) => (e) => {
+      e.currentTarget.blur();
+      fn();
+    };
+    return h('div', { class: 'mo-pref' },
+      h('button', { class: 'feat' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), onclick: () => { M.setEnabled(!on); render(); } },
+        h('span', { class: 'sw', 'aria-hidden': 'true' }),
+        h('span', { class: 'ft' }, h('b', {}, 'Celebrations'),
+          h('span', { class: 'small' }, `A few seconds of animation when you get a Launch Pass or Pro, add an app, or an app is Launch certified. ${reduced() ? 'Your device asks for less motion, so they show as still pictures.' : 'Click or press Esc to skip one.'} Saved on this device.`))),
+      C.me?.admin ? h('div', { class: 'mo-try' }, h('span', { class: 'small' }, 'Play one:'),
+        h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pass', sample, true)) }, 'Launch Pass'),
+        h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pro', sample, true)) }, 'Pro'),
+        h('button', { class: 'btn', type: 'button', onclick: play(() => celebrateCertified(sample, { score: 100 }, true)) }, 'Launch certified'),
+        h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Welcome')) : null);
   }
 
   function profileCard(me) {
@@ -1639,7 +1752,9 @@
   const badgeCode = (b) => `<a href="${b.url}"><img src="${b.image}" alt="Liftoff launch report" height="20"></a>`;
   async function copyText(text, done) {
     try {
+      const btn = document.activeElement;
       await navigator.clipboard.writeText(text);
+      moments()?.copied(btn);
       toast(done);
     } catch {
       toast('Select the code in the box and copy it.');
@@ -1666,10 +1781,13 @@
     const { now, latest, badge } = r;
     const c = now.counts;
     const create = (e) => busy(e.currentTarget, async () => {
+      // Certified for the first time (or again after a withdrawn certificate) gets the lift-off.
+      const was = !!latest?.certified && !badge?.says?.withdrawn;
       toast('Running every check again for the report…');
       await post(`/api/apps/${app.slug}/report`);
       await refresh(true);
       const made = appOf(app.slug)?.cloud?.report?.latest;
+      if (made?.certified && !was && celebrateCertified(appOf(app.slug), made)) return;
       toast(made?.certified ? 'Launch certified. The report and your badge are updated.' : 'Report made. It lists what’s left to prove.');
     });
     const takeDown = (id) => (e) => busy(e.currentTarget, async () => {
@@ -2890,8 +3008,9 @@
       // A new account with no apps starts on the welcome tour, once.
       if (!C.obChecked && C.me && state.lastSync) {
         C.obChecked = true;
-        if (!C.me.prefs?.onboarded && !state.apps.length && state.view === 'overview') queueMicrotask(obStart);
+        if (!C.me.prefs?.onboarded && !state.apps.length && state.view === 'overview') queueMicrotask(() => obStart(true));
       }
+      afterMoments();
       const ta = document.querySelector('.composer textarea');
       if (ta) grow(ta);
       const t = document.querySelector('.thread');
@@ -2950,18 +3069,28 @@
     return m && m[1] !== 'accounts' ? `#${m[1]}/${tab}` : location.hash;
   };
 
-  // Back from Stripe Checkout.
+  // Back from Stripe Checkout. A payment that went through gets the pass
+  // moment; one Stripe is still confirming gets it when the pass turns on.
+  const backSlug = (() => {
+    const m = /^#([^/!]+)$/.exec(location.hash);
+    return m ? decodeURIComponent(m[1]) : null;
+  })();
   const back = new URLSearchParams(location.search).get('pass');
   if (back) {
     history.replaceState(null, '', location.pathname + onTab('plan'));
     const said = { ok: 'Launch Pass active. Runs, the purchase test and reports are open for this app.', done: `Done for you is on. Press “Let ${ai()} do every step” below to start.`, pending: 'Stripe is still confirming the payment. The pass turns on as soon as it does.', error: 'Couldn’t confirm that checkout. If you paid, it turns on once Stripe tells Liftoff.' }[back];
-    if (said) setTimeout(() => toast(said), 600);
+    const kind = { ok: 'pass', done: 'done' }[back];
+    if (back === 'pending' && backSlug) C.waitPaid = { slug: backSlug, kind: 'pass', until: Date.now() + 15 * 60_000 };
+    if (kind && backSlug && party()) whenLoaded(() => celebratePaid(kind, appOf(backSlug)) || toast(said));
+    else if (said) setTimeout(() => toast(said), 600);
   }
   const backPro = new URLSearchParams(location.search).get('pro');
   if (backPro) {
     history.replaceState(null, '', location.pathname + onTab('plan'));
     const said = { ok: 'Pro is on. Liftoff keeps watching this app.', pending: 'Stripe is still confirming. Pro turns on as soon as it does.' }[backPro];
-    if (said) setTimeout(() => toast(said), 600);
+    if (backPro === 'pending' && backSlug) C.waitPaid = { slug: backSlug, kind: 'pro', until: Date.now() + 15 * 60_000 };
+    if (backPro === 'ok' && backSlug && party()) whenLoaded(() => celebratePaid('pro', appOf(backSlug)) || toast(said));
+    else if (said) setTimeout(() => toast(said), 600);
   }
 
   // From the weekly digest's "Fix it" link: bring the app's Fix it button (Live tab) into view.
