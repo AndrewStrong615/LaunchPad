@@ -359,14 +359,14 @@ export function createApp(ctx) {
       if (!store.findUserBy('email', email) && knownClient(req, config.production) && !ctx.guard.signupOpen(ip)) {
         throw new HttpError(429, 'Too many new accounts from this network today. Try again tomorrow.');
       }
-      const id = await ctx.signin.sendCode(email);
-      return send(res, 200, { sent: true, to: maskEmail(email) }, undefined, { 'set-cookie': cookie(EMAIL_COOKIE, sign(store.keys, id), { maxAge: 900, secure, path: '/auth/email' }) });
+      const { id, again } = await ctx.signin.sendCode(email);
+      return send(res, 200, { sent: true, to: maskEmail(email), again }, undefined, { 'set-cookie': cookie(EMAIL_COOKIE, sign(store.keys, id), { maxAge: 900, secure, path: '/auth/email' }) });
     }
     if (url.pathname === '/auth/email/code' && req.method === 'POST') {
       limit(`email-code:${ip}`, 30, 600000);
       const typed = (await readJson(req)).code;
       const id = unsign(store.keys, parseCookies(req)[EMAIL_COOKIE] || '');
-      if (!id) throw new HttpError(400, 'That code expired. Ask for a new one.');
+      if (!id) throw new HttpError(400, 'That code expired. Send a new code.');
       return signInAs(req, res, 'email', { email: ctx.signin.useCode(id, typed), emailVerified: true }, { clear, json: true });
     }
     // The link in the email opens the sign-in page, which posts its token here
@@ -1155,6 +1155,10 @@ export function createApp(ctx) {
         if (PAGES[url.pathname]) {
           const [file, type] = PAGES[url.pathname];
           return send(res, 200, fs.readFileSync(path.join(PUBLIC, file), 'utf8'), type);
+        }
+        // The logo in sign-in emails (lib/signin-email.mjs): email apps load it from anywhere.
+        if (url.pathname === '/email/logo.png') {
+          return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'email-logo.png')), 'image/png', { 'cache-control': 'public, max-age=86400', 'cross-origin-resource-policy': 'cross-origin' });
         }
         if (LEGAL_PATHS[url.pathname]) {
           // Liftoff's own privacy, terms and refund pages (lib/legal.mjs): public, no sign-in.
