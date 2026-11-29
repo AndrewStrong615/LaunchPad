@@ -593,7 +593,11 @@ export function createApp(ctx) {
       }
       if (rest[0] === 'rescan' && M === 'POST') {
         limit(`import:${uid}`, 20, 3600000);
-        return ok(view(uid, await rescan(ctx, uid, slug)));
+        await rescan(ctx, uid, slug);
+        // Verify runs too: the checks that read the code (lib/checks-code.mjs)
+        // read this new copy, so a fix shows as soon as it's rescanned.
+        const { state: next } = await verifyApp(ctx, uid, slug);
+        return ok(view(uid, next));
       }
       if (rest[0] === 'verify' && M === 'POST') {
         limit(`verify:${uid}`, 20, 60000);

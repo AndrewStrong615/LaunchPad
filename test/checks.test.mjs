@@ -317,6 +317,10 @@ test('sign-ins come from Liftoff’s purchase test, or from Supabase, Clerk or F
   assert.match(by['auth-signin'].detail, /purchase test signed up a new user/);
   assert.equal(by['pay-entitlement'].ok, true);
   assert.match(by['pay-entitlement'].detail, /saw Pro lock again/);
+  // The day the test ran, as a date (the test keeps its time in milliseconds).
+  const day = new Date(now - 86_400_000).toISOString().slice(0, 10);
+  assert.ok(by['pay-entitlement'].detail.endsWith(`(${day})`), by['pay-entitlement'].detail);
+  assert.ok(by['auth-signin'].detail.endsWith(day), by['auth-signin'].detail);
 
   const stayedOn = structuredClone(tested);
   stayedOn.proof.latest.status = 'failed';
@@ -338,6 +342,54 @@ test('sign-ins come from Liftoff’s purchase test, or from Supabase, Clerk or F
   const clerk = appState(dir, { auth: 'clerk' });
   by = await run(clerk, ['auth-signin'], { env: { CLERK_SECRET_KEY: 'sk_test_c' }, fetch: fakeFetch({ 'GET https://api.clerk.com/v1/users': [{ created_at: now - 1000, last_sign_in_at: now - 500 }] }) });
   assert.equal(by['auth-signin'].ok, true, by['auth-signin'].detail);
+});
+
+test('the Supabase project is found on its own: the app’s Supabase URL, else the only project the key sees', async () => {
+  const REF = 'abcdefghijklmnopqrst';
+  const ENV_REF = 'zyxwvutsrqponmlkjihg';
+  const asked = [];
+  const db = (projects) => fakeFetch({
+    'GET https://api.supabase.com/v1/projects$': projects,
+    'POST https://api.supabase.com/v1/projects/': (url) => { asked.push(String(url).split('/')[5]); return []; },
+    'GET https://api.supabase.com/v1/projects/': { pitr_enabled: true },
+  });
+  const env = { SUPABASE_ACCESS_TOKEN: 'sbp_x' };
+  const supa = (dir) => appState(dir, { integrations: { supabase: true }, auth: 'supabaseAuth' });
+  const ids = ['sec-rls', 'sec-backup', 'auth-signin'];
+
+  // In the code.
+  const inCode = makeApp('supa-code', { 'package.json': { name: 'a', dependencies: { next: '15', '@supabase/supabase-js': '2' } }, 'lib/supabase.ts': `import { createClient } from '@supabase/supabase-js';\nexport const supabase = createClient('https://${REF}.supabase.co', 'anon');\n` });
+  let by = await run(supa(inCode), ids, { env, fetch: db([]) });
+  assert.equal(by['sec-rls'].ok, true, by['sec-rls'].detail);
+  assert.equal(by['sec-backup'].ok, true, by['sec-backup'].detail);
+  assert.match(by['auth-signin'].detail, /nobody has signed up in Supabase yet/);
+  assert.ok(asked.length >= 2 && asked.every((r) => r === REF), asked.join());
+
+  // In a .env file, which isn't code.
+  asked.length = 0;
+  const inEnv = makeApp('supa-env', { 'package.json': { name: 'a', dependencies: { next: '15' } }, '.env.local': `NEXT_PUBLIC_SUPABASE_URL=https://${ENV_REF}.supabase.co\n` });
+  by = await run(supa(inEnv), ['sec-rls'], { env, fetch: db([]) });
+  assert.equal(by['sec-rls'].ok, true, by['sec-rls'].detail);
+  assert.deepEqual(asked, [ENV_REF]);
+
+  // Not in the code: the only project the key sees that isn't paused.
+  asked.length = 0;
+  const none = makeApp('supa-none', { 'package.json': { name: 'a', dependencies: { next: '15' } } });
+  by = await run(supa(none), ['sec-rls'], { env, fetch: db([{ id: 'onlyoneprojectref000', status: 'ACTIVE_HEALTHY' }, { id: 'oldpausedproject0000', status: 'INACTIVE' }]) });
+  assert.equal(by['sec-rls'].ok, true, by['sec-rls'].detail);
+  assert.deepEqual(asked, ['onlyoneprojectref000']);
+
+  // Several: it says so, and supabase.ref set by hand still wins.
+  by = await run(supa(none), ['sec-rls'], { env, fetch: db([{ id: 'a'.repeat(20), status: 'ACTIVE_HEALTHY' }, { id: 'b'.repeat(20), status: 'ACTIVE_HEALTHY' }]) });
+  assert.equal(by['sec-rls'].ok, null);
+  assert.equal(by['sec-rls'].detail, 'set supabase.ref to check row-level security: the Supabase token sees 2 projects');
+  asked.length = 0;
+  by = await run({ ...supa(inCode), config: { 'supabase.ref': 'b'.repeat(20) } }, ['sec-rls'], { env, fetch: db([]) });
+  assert.deepEqual(asked, ['b'.repeat(20)]);
+
+  // Not connected: the chip says to connect Supabase.
+  by = await run(supa(inCode), ['sec-rls'], { env: {}, fetch: db([]) });
+  assert.equal(by['sec-rls'].detail, 'Supabase not connected');
 });
 
 test('emails: Resend and Postmark say what was delivered; a quiet month fails', async () => {

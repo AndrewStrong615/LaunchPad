@@ -2996,7 +2996,7 @@
     whoTicked: (by) => (by === 'claude' ? ai() : null),
     heroMeta: sourceLine,
     heroActions: (app) => [
-      h('button', { class: 'btn', title: 'Fetch the code again and rescan it', onclick: (e) => busy(e.currentTarget, async () => { toast('Rescanning…'); await post(`/api/apps/${app.slug}/rescan`); await refresh(true); toast('Rescanned'); }) }, icon('refresh'), 'Rescan'),
+      h('button', { class: 'btn', title: 'Fetch the code again, rescan it and verify', onclick: (e) => busy(e.currentTarget, async () => { toast('Rescanning…'); await post(`/api/apps/${app.slug}/rescan`); await refresh(true); toast('Rescanned and verified'); }) }, icon('refresh'), 'Rescan'),
       h('button', { class: 'btn primary', onclick: () => openRun(app.slug, app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run.id : null) }, icon('play'), app.cloud?.run && OPEN.has(app.cloud.run.status) ? 'Open run' : `Run with ${ai()}`),
     ],
     // The app page's tabs (board.js renderApp): what can't wait sits above

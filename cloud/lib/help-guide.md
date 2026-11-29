@@ -21,7 +21,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **From GitHub**: search your repositories or paste a link. Private repositories need you signed in with GitHub, with access to that repository.
 - **Upload a zip** of the code (up to {uploadMb} MB). Leave out node_modules and build folders.
 - Liftoff reads the code (it never runs it): the framework, platforms (web, iOS, Android), sign-in, payments and services it uses, plus an App Store pre-scan and a search for leaked secret keys. This is free.
-- **Rescan** (top of the app page) fetches the code again, for example after you push changes.
+- **Rescan** (top of the app page) fetches the code again and runs Verify, for example after you push a fix.
 - **What the app does** (Launch tab): switches for payments, accounts, database, email, AI, uploads and community. Liftoff guesses them from the code. Set them right and press *Looks right*: the steps and checks follow, so an app that takes no payments isn't asked for payment steps.
 
 ## Launch steps and Needs you
@@ -36,7 +36,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - *Release readiness* is the checklist an app needs before launch (HTTPS, legal pages, no secret keys in the code, webhooks, backups, crash reports and so on).
 - **Verify** (free) checks items against the live site and your connected services. Passing items are ticked as proven; failing ones show why.
 - **Two lists of checks** on the Checks tab:
-  - **Release readiness** holds the checks Liftoff proves itself, with a shield instead of a box. Only Verify or the code scan ticks them (a green shield means proven, a red cross means it didn't pass, a grey shield means not proven yet; hover for details). Only these count toward the readiness percent and the Checks count. Checks the scan reads in the code (like what the payment webhook does) change after a fix and a Rescan, not with Verify.
+  - **Release readiness** holds the checks Liftoff proves itself, with a shield instead of a box. Only Verify or the code scan ticks them (a green shield means proven, a red cross means it didn't pass, a grey shield means not proven yet; hover for details). Only these count toward the readiness percent and the Checks count. Checks read in the code (like what the payment webhook does, or the launch kit) change after a fix and a Rescan.
   - Shield checks include what Verify reads on the live site (a support email whose domain takes mail, the main button, an email field, terms that ban abuse), in the code (account deletion, AI kept on the server with limits, rate limits, upload limits, report and block, a feedback link, the launch kit in `launch/`, source maps, keys kept out of the repo), in connected services (the billing portal, sign-ins, delivered emails, production env vars and previews on Vercel or Netlify, PostHog's identify and activated events, alerts) and, for mobile apps, in App Store Connect and Google Play.
   - **Your own checklist** holds the checks no service lets Liftoff read (a spend cap, Apple's privacy labels, Google Play's data safety form and content rating). Tick them yourself as you do them. A tick is the owner's word: it doesn't move readiness, never counts toward Launch certified, and Verify leaves it as it is.
   - Ticks by hand made on shield checks before this rule were taken back.
