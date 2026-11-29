@@ -6,17 +6,20 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { addTask, confirmProfile, removeTask, setCheck, setConfig, setFeature, setTaskDone, summarize, CONFIG_KEYS } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
+import { detectProject } from '../../lib/detect.mjs';
+import { logoFile, logoHeaders } from '../../lib/identity.mjs';
 import { nextAction } from '../../lib/advice.mjs';
 import { costReport } from '../../lib/costs.mjs';
 import { ACCOUNTS, CHECKLIST, stepsFor } from '../../lib/catalog.mjs';
 import { VERIFIABLE } from '../../lib/verify.mjs';
+import { CODE_CHECKS } from '../../lib/checks-code.mjs';
 import { ASSETS } from '../../lib/server.mjs';
 import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
 import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
 import { cleanCustomService, listCustomServices, removeCustomService, saveCustomService, testCustomKey } from './custom.mjs';
 import { checkKey } from './key-check.mjs';
-import { githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
+import { applyIdentity, githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
 import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from './github-auth.mjs';
 import { provableFor, pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp, withProof } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
@@ -27,7 +30,7 @@ import { fixList } from './digest.mjs';
 import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
 import { PROVIDERS } from './connect.mjs';
 import { renderResults } from './outcomes.mjs';
-import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportShot, reportView } from './report.mjs';
+import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportLogo, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PAGES = {
@@ -43,7 +46,7 @@ const PAGES = {
   '/report.css': ['report.css', 'text/css; charset=utf-8'],
 };
 // Launch reports and badges are public: anyone with the link can open them.
-const REPORT_PATH = /^\/r\/(rp_[A-Za-z0-9_-]{20})(?:\/(\d{2}-[a-z-]{1,20}\.jpg))?$/;
+const REPORT_PATH = /^\/r\/(rp_[A-Za-z0-9_-]{20})(?:\/(\d{2}-[a-z-]{1,20}\.jpg|logo\.(?:png|jpg|gif|webp|ico|svg)))?$/;
 const BADGE_PATH = /^\/b\/(bd_[A-Za-z0-9_-]{20})(\.svg)?$/;
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|fetch|curl|wget|python|node|go-http/i;
 const SID_COOKIE = 'lc_sid';
@@ -107,8 +110,21 @@ export function createApp(ctx) {
   const tokens = (usd) => toTokens(usd, config.tokensPerUsd);
   const pub = (run, after = 0) => publicRun(run, after, config.tokensPerUsd);
 
+  // Apps scanned before Liftoff read each app's own name and logo get them
+  // once, from the code already stored, without waiting for a rescan.
+  function ownIdentity(uid, state) {
+    if ('logo' in state || !isSlug(state.slug)) return;
+    let detected = {};
+    try {
+      if (fs.existsSync(state.root)) detected = detectProject(state.root);
+    } catch {}
+    applyIdentity(state, detected);
+    store.updateApp(uid, state.slug, (s) => applyIdentity(s, detected), { touch: false });
+  }
+
   // Everything the Flight Board shows for one app, plus what the cloud adds.
   function view(uid, state, accounts = accountsOf(uid)) {
+    ownIdentity(uid, state);
     const s = summarize(state, { accounts, custom: listCustomServices(store, uid) });
     // The next action reads every check, before readiness narrows to the proven ones.
     const next = nextAction(s, s.pulse, { web: true, assistant: config.assistant });
@@ -568,6 +584,13 @@ export function createApp(ctx) {
         store.deleteApp(uid, slug);
         return ok({ deleted: slug });
       }
+      if (rest[0] === 'logo' && rest.length === 1 && M === 'GET') {
+        // The app's own logo from its code (lib/identity.mjs).
+        const logo = logoFile(state.root, state.logo);
+        if (!logo) throw new HttpError(404, 'No logo');
+        res.writeHead(200, logoHeaders(logo.type, logo.body.length));
+        return res.end(logo.body);
+      }
       if (rest[0] === 'rescan' && M === 'POST') {
         limit(`import:${uid}`, 20, 3600000);
         return ok(view(uid, await rescan(ctx, uid, slug)));
@@ -645,7 +668,7 @@ export function createApp(ctx) {
         // What Liftoff proves itself only Verify ticks (lib/verify.mjs canProve).
         const item = CHECKLIST.find((c) => c.id === rest[1]);
         if (done && item && provableFor(ctx, uid, state)(item.id)) {
-          const inCode = (state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id);
+          const inCode = item.id in CODE_CHECKS || ((state.lastScan?.findings || []).some((f) => f.id === item.id) && !VERIFIABLE.includes(item.id));
           throw new HttpError(400, inCode ? 'Liftoff checks this in your code. Fix it, then Rescan.' : 'Liftoff checks this itself. Press Verify.');
         }
         return save((s) => setCheck(s, rest[1], done, 'you'));
@@ -779,6 +802,13 @@ export function createApp(ctx) {
       const ref = store.published(m[1]);
       const gone = () => send(res, 404, renderMissing(), 'text/html; charset=utf-8', { 'x-robots-tag': 'noindex' });
       if (!ref) return gone();
+      if (m[2]?.startsWith('logo.')) {
+        // The app's own logo, kept with the report.
+        const logo = reportLogo(ctx, ref.uid, ref.slug, m[1], m[2]);
+        if (!logo) throw new HttpError(404, 'Not found');
+        res.writeHead(200, { ...logoHeaders(logo.type, logo.body.length, PUBLIC_CACHE['cache-control']), 'x-robots-tag': 'noindex' });
+        return res.end(logo.body);
+      }
       if (m[2]) {
         const body = reportShot(ctx, ref.uid, ref.slug, m[1], m[2]);
         if (!body) throw new HttpError(404, 'Not found');

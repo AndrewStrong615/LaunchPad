@@ -2077,7 +2077,7 @@
           Object.entries(keys).map(([k, d]) => h('div', { class: 'set', key: k },
             h('div', {}, h('div', { class: 'k' }, k), h('div', { class: 'd' }, d)),
             h('input', {
-              class: 'in', type: 'text', value: app.config[k] || '', 'aria-label': k, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app' }[k] || '',
+              class: 'in', type: 'text', value: app.config[k] || '', 'aria-label': k, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app', 'ios.bundle': 'com.example.app', 'android.package': 'com.example.app' }[k] || '',
               onchange: (e) => save(k, e.currentTarget.value),
               onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
             }))))));

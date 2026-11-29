@@ -186,7 +186,18 @@ async function api(path, opts = {}) {
 // ---------- helpers ----------
 const PALETTE = ['#57534e', '#10b981', '#f97316', '#db2777', '#3b82f6', '#ca8a04', '#0d9488', '#e11d48'];
 function colorFor(slug) { let n = 0; for (const c of slug) n = (n * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[n % PALETTE.length]; }
-function avatar(app, lg) { return h('span', { class: 'avatar' + (lg ? ' lg' : ''), style: { '--c': colorFor(app.slug) }, 'aria-hidden': 'true' }, app.name[0].toUpperCase()); }
+// An app's tile: its own logo from its code when it has one, else its first
+// letter on its colour. size: true (or 'lg') for the big one, 'xs' for a tiny one.
+const brokenLogos = new Set();
+function avatar(app, size) {
+  const cls = 'avatar' + (size === 'xs' ? ' xs' : size ? ' lg' : '');
+  const src = app.logo?.hash ? `/api/apps/${encodeURIComponent(app.slug)}/logo?v=${encodeURIComponent(app.logo.hash)}` : null;
+  if (src && !brokenLogos.has(src)) {
+    return h('span', { class: `${cls} own`, 'aria-hidden': 'true' },
+      h('img', { src, alt: '', decoding: 'async', draggable: 'false', onerror: () => { if (!brokenLogos.has(src)) { brokenLogos.add(src); render(); } } }));
+  }
+  return h('span', { class: cls, style: { '--c': colorFor(app.slug) }, 'aria-hidden': 'true' }, (app.name || '?')[0].toUpperCase());
+}
 function host(url) { try { return new URL(url).host; } catch { return url; } }
 function doneCount(a) { return a.stepsDone + a.checksDone; }
 function totalCount(a) { return a.stepsTotal + a.checksTotal; }
@@ -534,7 +545,7 @@ function taskRow(app, t, showApp) {
     h('div', { class: 't' },
       h('div', { class: 'title', title: t.title }, t.title),
       (showApp || (t.blocksRelease && !t.done) || (t.leadTime && !t.done) || (t.url && !t.done)) ? h('div', { class: 'meta' },
-        showApp ? [h('span', { class: 'avatar', style: { width: '14px', height: '14px', fontSize: '9px', borderRadius: '4px', background: colorFor(app.slug) } }, app.name[0]), h('span', {}, app.name)] : null,
+        showApp ? [avatar(app, 'xs'), h('span', {}, app.name)] : null,
         t.blocksRelease && !t.done ? h('span', { class: 'pill bad sm' }, 'Blocks release') : null,
         t.leadTime && !t.done ? h('span', { class: 'pill warn sm' }, `Takes ${t.leadTime}`) : null,
         // Paperwork starts somewhere; anything else with a link (a pull request) opens it.

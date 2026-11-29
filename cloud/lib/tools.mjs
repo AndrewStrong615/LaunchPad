@@ -35,11 +35,14 @@ export function isProvable(ctx, uid, state, item) {
 // The same question for every check of one app, working out the services once.
 // The code scan proves checks too (lib/scan.mjs applyScan): secrets in shipped
 // code, the App Store pre-scan and what the payment webhook does.
+// Liftoff's test browser (lib/proof.mjs) proves sign-up and that Pro locks
+// again, for apps it can run the purchase test on.
 export function provableFor(ctx, uid, state) {
   const uses = usesFor(ctx.store, uid, state);
   const stripe = stripeConnected(ctx.store, uid);
+  const browser = !!ctx.proof?.enabled;
   const scanned = new Set((state.lastScan?.findings || []).map((f) => f.id));
-  return (item) => item === 'sec-keys' || scanned.has(item) || canProve(state, item, { uses, stripeConnected: stripe });
+  return (item) => item === 'sec-keys' || scanned.has(item) || canProve(state, item, { uses, stripeConnected: stripe, browser });
 }
 
 // A check counts toward readiness when Liftoff ticked it: Verify or the code
@@ -134,6 +137,10 @@ export function validateSetting(key, value) {
       if (u.protocol !== 'https:' || u.username || u.password) bad('use an https URL without a username or password');
       return u.origin;
     }
+    case 'ios.bundle':
+    case 'android.package':
+      if (!/^[A-Za-z][\w-]*(\.[A-Za-z0-9][\w-]*)+$/.test(v) || v.length > 155) bad('use an ID like com.example.app');
+      return v;
     case 'email.domain':
       if (!/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(v)) bad('use a domain like example.com');
       return v.toLowerCase();
@@ -240,20 +247,14 @@ export function failedPurchaseTest(state) {
   return last?.status === 'failed' ? { at: last.at, detail: last.detail || null } : null;
 }
 
-// "Alerts for failed webhooks and failed payments", proven by Liftoff
-// itself: it asks Stripe every hour about payment events the app's webhook
-// didn't take (lib/watch.mjs), and has a Slack or Discord channel to tell.
-// Without that, the item is the owner's to tick (Stripe's own emails, an
-// error tracker), unless Liftoff had proven it before: then it comes undone.
-export function paymentAlerts(ctx, uid, state) {
-  if (!ctx.watch || !checklistFor(state.platforms || [], featuresOf(state)).some((c) => c.id === 'pay-alerts')) return null;
-  const channel = ctx.alerts?.view(uid).channel;
-  const watched = ctx.watch.status(uid, state).watching;
-  const deliveries = ctx.watch.watchesDeliveries(uid, state);
-  if (watched && deliveries && channel) return { id: 'pay-alerts', ok: true, detail: `Liftoff asks Stripe every hour about payment events the webhook didn't take, and alerts you in ${channel.label}` };
-  if (state.checklist?.['pay-alerts']?.by !== 'verified') return null;
-  const why = !deliveries ? "Liftoff can't see this app's payment deliveries (it watches apps that sell through Stripe)" : !watched ? 'Liftoff stopped watching this app' : 'no Slack or Discord channel for alerts';
-  return { id: 'pay-alerts', ok: false, detail: why };
+// What Liftoff watches for an app (lib/watch.mjs) and where it alerts
+// (lib/alerts.mjs), for the checks that count Liftoff's own alerts: payment
+// webhook failures (pay-alerts) and downtime (mon-alerts).
+export function watchingFor(ctx, uid, state) {
+  if (!ctx.watch) return null;
+  const watched = !!ctx.watch.status(uid, state).watching;
+  const can = !!ctx.watch.watchesDeliveries(uid, state);
+  return { uptime: watched, deliveries: watched && can, canDeliveries: can, channel: ctx.alerts?.view(uid).channel?.label || null };
 }
 
 // "Uptime check on the live URL or API", proven by Liftoff itself while it
@@ -294,11 +295,8 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     uses: usesFor(ctx.store, uid, snap),
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
+    watching: watchingFor(ctx, uid, snap),
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
-  if (!only || only.includes('pay-alerts')) {
-    const alerts = paymentAlerts(ctx, uid, snap);
-    if (alerts) results.push(alerts);
-  }
   if (!only || only.includes('mon-uptime')) {
     const i = results.findIndex((r) => r.id === 'mon-uptime');
     const watched = uptimeWatch(ctx, uid, snap, results[i]);

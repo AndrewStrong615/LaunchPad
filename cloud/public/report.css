@@ -52,6 +52,8 @@ main { max-width: 760px; margin: 0 auto; padding: 28px 16px 64px; }
 .top span::before { content: "/"; margin-right: 10px; color: var(--faint); }
 
 h1 { font-size: clamp(28px, 6vw, 38px); line-height: 1.15; letter-spacing: -.025em; margin: 0 0 6px; font-weight: 680; overflow-wrap: anywhere; }
+/* The app's own logo, from its code. */
+h1 .app-logo { width: 1.05em; height: 1.05em; border-radius: .24em; vertical-align: -.17em; margin-right: .32em; object-fit: contain; background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08), 0 4px 12px -6px rgba(0, 0, 0, .4); }
 .meta { margin: 0 0 24px; color: var(--muted); overflow-wrap: anywhere; }
 .meta a { text-decoration: none; border-bottom: 1px solid var(--line); }
 .meta a:hover { border-color: var(--muted); }
