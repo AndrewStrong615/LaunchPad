@@ -49,7 +49,7 @@
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Cloud-only state.
-  const C = { me: null, slug: null, run: null, runs: null, pick: {}, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, engine: null, open: {}, sent: null, zipName: '', autoScroll: 0, reportShown: {}, frameH: {} };
+  const C = { me: null, slug: null, run: null, runs: null, pick: {}, pickNote: null, stick: true, busy: false, repos: null, note: '', draft: '', loading: false, tier: null, engine: null, open: {}, sent: null, zipName: '', autoScroll: 0, reportShown: {}, frameH: {} };
   const ai = () => C.me?.assistant?.name || 'Pilot';
   const tiers = () => C.me?.tiers?.choices || [];
   const tierLabel = (id) => tiers().find((t) => t.id === id)?.label || id;
@@ -1689,6 +1689,7 @@
         h('div', { class: 'report-score' },
           h('div', { class: 'num' }, String(now.score), h('span', {}, '/100')),
           h('div', { class: 'small' }, [`${c.proven} proven by Liftoff`, c.reported - (c.auto || 0) ? `${c.reported - (c.auto || 0)} marked done by you or ${ai()}` : null, c.auto ? `${c.auto} found in the code` : null, c.failed ? `${c.failed} failing` : null, `${c.unproven + c.open} to go`].filter(Boolean).join(' · '))),
+        !now.certified && missing.length ? h('div', { class: 'small report-need' }, `Still needed for “Launch certified”:`) : null,
         !now.certified && missing.length ? h('ul', { class: 'report-missing' },
           missing.map((m) => h('li', { key: m }, icon('circle'), h('span', {}, m))),
           now.missing.length > missing.length ? h('li', { key: 'more', class: 'more' }, h('span', {}, `and ${now.missing.length - missing.length} more`)) : null) : null,
@@ -2222,7 +2223,7 @@
     C.slug = slug;
     C.run = null;
     C.runs = null;
-    C.pick = {};
+    C.pick = {}; C.pickNote = null;
     C.stick = true;
     C.runId = runId;
     C.loading = true;
@@ -2261,11 +2262,43 @@
     }
   }
 
+  // The unfinished steps these steps wait on, and what those wait on, in launch order.
+  function needsOf(app, ids) {
+    const byId = new Map(app.steps.map((s) => [s.id, s]));
+    const out = new Set();
+    const walk = (id) => { for (const n of byId.get(id)?.waitingOn || []) if (!out.has(n)) { out.add(n); walk(n); } };
+    for (const id of ids) walk(id);
+    return app.steps.filter((s) => out.has(s.id)).map((s) => s.id);
+  }
+  // "Database, Sign-in and Deploy and domain", with each name in bold so the
+  // "and" inside a name doesn't read as another step.
+  const stepList = (app, ids) => ids.flatMap((id, i) => [i === 0 ? null : i === ids.length - 1 ? ' and ' : ', ', h('b', { key: id }, stepLabel(app, id))]).filter(Boolean);
+  // Ticking a step ticks what it waits on (Pilot can't start it before them);
+  // unticking one unticks the picked steps that wait on it. A note says so.
+  function pickStep(app, s, on) {
+    C.pick[s.id] = on;
+    C.pickNote = null;
+    if (on) {
+      const add = needsOf(app, [s.id]).filter((id) => !C.pick[id]);
+      for (const id of add) C.pick[id] = true;
+      if (add.length) C.pickNote = { pre: 'Added ', ids: add, post: `: ${s.label} waits on ${add.length === 1 ? 'it' : 'them'}.` };
+    } else {
+      const drop = app.steps.filter((x) => C.pick[x.id] && needsOf(app, [x.id]).includes(s.id)).map((x) => x.id);
+      for (const id of drop) C.pick[id] = false;
+      if (drop.length) C.pickNote = { pre: 'Also took off ', ids: drop, post: `: ${drop.length === 1 ? 'it waits' : 'they wait'} on ${s.label}.` };
+    }
+    render();
+  }
+
   function stepPicker(app) {
     const steps = app.steps;
     const left = steps.filter((s) => !['done', 'skipped'].includes(s.status));
     if (!Object.keys(C.pick).length) for (const s of steps) C.pick[s.id] = !['done', 'skipped'].includes(s.status);
     const chosen = steps.filter((s) => C.pick[s.id]);
+    // Picked steps can still wait on unpicked ones (a saved draft, an older
+    // run's steps): Pilot couldn't start those, so say what to add.
+    const gap = needsOf(app, chosen.map((s) => s.id)).filter((id) => !C.pick[id]);
+    const waiters = chosen.filter((s) => (s.waitingOn || []).some((id) => gap.includes(id)));
     const missing = app.accounts.filter((a) => !a.connected);
     const picked = tiers().some((t) => t.id === C.tier) ? C.tier : C.me?.tiers?.default;
     const mode = app.cloud?.source?.type === 'github' && C.me?.github.token ? 'github' : 'upload';
@@ -2291,13 +2324,17 @@
           h('span', {}, `Not connected yet: ${missing.map((a) => a.label).join(', ')}. Steps that need them are marked blocked with a task for you. `,
             h('a', { href: '#accounts', onclick: (e) => { e.preventDefault(); go('accounts'); } }, 'Connect accounts'))) : null,
         h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Steps'), h('span', { class: 'count' }, `${chosen.length}/${steps.length}`),
-          h('button', { class: 'btn quiet sm', type: 'button', onclick: () => { for (const s of steps) C.pick[s.id] = false; render(); } }, 'Clear')),
+          h('button', { class: 'btn quiet sm', type: 'button', onclick: () => { for (const s of steps) C.pick[s.id] = false; C.pickNote = null; render(); } }, 'Clear')),
         h('div', { class: 'picker' }, steps.map((s) => {
           const done = ['done', 'skipped'].includes(s.status);
           return h('label', { class: 'pick spot' + (C.pick[s.id] ? ' on' : '') + (done && !C.pick[s.id] ? ' off' : ''), key: s.id },
-            h('input', { type: 'checkbox', checked: !!C.pick[s.id], onchange: (e) => { C.pick[s.id] = e.currentTarget.checked; render(); } }),
+            h('input', { type: 'checkbox', checked: !!C.pick[s.id], onchange: (e) => pickStep(app, s, e.currentTarget.checked) }),
             h('span', { class: 't' }, h('b', {}, s.label), h('span', { class: 'small' }, done ? Board.STEP_WORD[s.status] : s.waitingOn?.length ? `Waits on ${s.waitingOn.map((id) => stepLabel(app, id)).join(', ')}` : s.note || 'Not started')));
         })),
+        gap.length ? h('div', { class: 'note-box warn', role: 'status' }, icon('flag'),
+          h('span', {}, ...stepList(app, waiters.map((s) => s.id)), ` ${waiters.length === 1 ? 'waits' : 'wait'} on `, ...stepList(app, gap), `, so ${ai()} can’t start ${waiters.length === 1 ? 'it' : 'them'} in this run. `,
+            h('button', { class: 'linkish', type: 'button', onclick: () => { for (const id of gap) C.pick[id] = true; C.pickNote = null; render(); } }, gap.length === 1 ? `Add ${stepLabel(app, gap[0])}` : `Add these ${gap.length} steps`)))
+          : C.pickNote ? h('div', { class: 'note-box', role: 'status' }, icon('layers'), h('span', {}, C.pickNote.pre, ...stepList(app, C.pickNote.ids), C.pickNote.post)) : null,
         tiers().length > 1 ? [
           h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Mode')),
           h('div', { class: 'picker models', role: 'radiogroup', 'aria-label': 'Mode' }, tiers().map((t) => h('label', { class: 'pick spot' + (t.id === picked ? ' on' : ''), key: t.id },
@@ -2316,7 +2353,7 @@
           h('button', { class: 'btn primary big', type: 'button', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`),
           h('span', { class: 'small' }, `Cloud runs are part of the Launch Pass, with ${tok(app.cloud.pass.price.tokens)} included.`))
         : h('div', { class: 'launch-go' },
-          h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.claude.ok || !chosen.length || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
+          h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.claude.ok || !chosen.length || gap.length > 0 || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
           h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? 'This app’s tokens are used up.' : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
   }
 
@@ -2342,8 +2379,10 @@
   const toolIcon = (e) => TOOL_ICON[e.tool] || (e.kind === 'liftoff' ? 'rocket' : 'terminal');
 
   // A Liftoff step that finished, got blocked or was skipped shows as a milestone.
+  // Not when Liftoff turned the change down (it waits on another step, say):
+  // that stays in the tool group with its error, and the step didn't change.
   function milestone(app, e) {
-    if (e.kind !== 'liftoff' || e.tool !== 'liftoff_step') return null;
+    if (e.kind !== 'liftoff' || e.tool !== 'liftoff_step' || e.isError) return null;
     const m = String(e.text).match(/^(\S+) → (done|blocked|skipped)(?:: (.*))?$/s);
     return m ? { label: stepLabel(app, m[1]), status: m[2], note: m[3] || '' } : null;
   }
@@ -2677,7 +2716,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'This run'), h('span', { class: 'end' }, h('span', { class: 'sub' }, `Started ${ago(run.createdAt)}`))),
       h('div', { class: 'card-body' },
         h('div', { class: 'spend' },
-          h('div', { class: 'spend-top' }, h('span', { class: 'spend-n' }, num(run.tokens)), h('span', { class: 'small' }, `tokens of a ${num(run.budgetTokens)}-token budget`)),
+          h('div', { class: 'spend-top' }, h('span', { class: 'spend-n' }, num(run.tokens)), h('span', { class: 'small' }, `${Number(run.tokens) === 1 ? 'token' : 'tokens'} of a ${num(run.budgetTokens)}-token budget`)),
           h('div', { class: 'meter', role: 'meter', 'aria-label': 'Tokens used', 'aria-valuemin': '0', 'aria-valuemax': String(run.budgetTokens || 0), 'aria-valuenow': String(run.tokens || 0) }, h('span', { class: 'ok', style: { width: `${Math.max(spent, run.tokens ? 2 : 0)}%` } }))),
         h('dl', { class: 'kv' },
           h('div', {}, h('dt', {}, 'Mode'), h('dd', {}, run.tier ? tierLabel(run.tier) : '–')),
@@ -2708,7 +2747,7 @@
         run && LIVE.has(run.status) ? h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/stop`); render(); }) }, icon('stop'), 'Stop') : null,
         run && !OPEN.has(run.status) && strongest() && run.tier !== strongest() && tiers().some((t) => t.id === strongest()) && C.me?.claude.ok
           ? h('button', { class: 'btn', title: `Start a new run for the same ${run.fix ? 'problems' : 'steps'} in ${tierLabel(strongest())} mode`, onclick: (e) => busy(e.currentTarget, () => startRun(C.slug, run.fix ? { fix: true, note: run.note || '', tier: strongest() } : { steps: run.steps, note: run.note || '', tier: strongest() })) }, icon('refresh'), `Try again with ${tierLabel(strongest())}`) : null,
-        run && !OPEN.has(run.status) ? h('button', { class: 'btn', onclick: () => { C.runId = null; C.run = null; C.pick = {}; remember(); render(); } }, icon('plus'), 'New run') : null,
+        run && !OPEN.has(run.status) ? h('button', { class: 'btn', onclick: () => { C.runId = null; C.run = null; C.pick = {}; C.pickNote = null; remember(); render(); } }, icon('plus'), 'New run') : null,
         h('button', { class: 'btn quiet', onclick: () => go('app', app.slug) }, `Back to ${app.name}`, icon('arrow'))));
 
     if (C.loading) return [head, h('div', { class: 'card empty' }, orb('running', true), h('p', {}, 'Loading the run…'))];

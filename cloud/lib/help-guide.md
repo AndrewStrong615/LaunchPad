@@ -53,6 +53,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 ## Runs with {assistant}
 
 - Press *Run with {assistant}* (top of the app page). Pick the steps (or all that are left), a mode, add a note if you like, and start.
+- A step that waits on unfinished steps needs them in the same run: ticking it ticks them too, and unticking a step unticks the ones that wait on it. {assistant} can't start a step before the steps it waits on are done or skipped.
 - **Modes**: *Cruise* (the default) is quick and light on tokens, right for most steps. *Boost* thinks harder, for steps that got stuck, and uses about twice the tokens. Your default mode is in Account settings.
 - {assistant} works on a copy of your code. You see its messages and what it runs. It asks before anything that spends money, changes DNS, goes live, submits to a store or deletes something; questions and approvals show as cards in the run. You can leave and come back.
 - **Budget**: each run asks before going past {runTokens}. A run that reaches it pauses at budget: press *Add {topUpTokens} and continue*, or stop it.

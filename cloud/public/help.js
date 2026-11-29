@@ -22,12 +22,19 @@
 
   const KEEP = 'lc-help';
   const H = { me: null, open: false, msgs: [], busy: false, fail: null, left: null, lastError: null };
+  // Who the kept chat belongs to. The sign-in page clears it (login.js); this
+  // also catches someone else signing in without passing it.
+  const whoOf = (me) => (me?.user?.login ? `${me.user.via || ''}:${String(me.user.login).toLowerCase()}` : null);
+  let keptFor = null;
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEEP) || 'null');
-    if (saved && Array.isArray(saved.msgs)) Object.assign(H, { msgs: saved.msgs.slice(-20), open: !!saved.open });
+    if (saved && Array.isArray(saved.msgs)) {
+      Object.assign(H, { msgs: saved.msgs.slice(-20), open: !!saved.open });
+      keptFor = saved.who || null;
+    }
   } catch {}
   const keep = () => {
-    try { sessionStorage.setItem(KEEP, JSON.stringify({ msgs: H.msgs.slice(-20), open: H.open })); } catch {}
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ who: whoOf(H.me), msgs: H.msgs.slice(-20), open: H.open })); } catch {}
   };
   const name = () => H.me?.assistant?.name || 'Pilot';
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -337,6 +344,12 @@
       const res = await fetch('/api/me', { headers: { 'content-type': 'application/json' } });
       if (!res.ok) return;
       H.me = await res.json();
+      // A chat kept for someone else (or from before chats said whose they
+      // were) is dropped before it's ever shown.
+      if ((H.msgs.length || H.open) && keptFor !== whoOf(H.me)) {
+        Object.assign(H, { msgs: [], open: false });
+        try { sessionStorage.removeItem(KEEP); } catch {}
+      }
       if (H.left === null && typeof H.me.help?.left === 'number') H.left = H.me.help.left;
     } catch {}
     paint({ scroll: 'jump' });
