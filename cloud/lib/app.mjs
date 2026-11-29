@@ -629,10 +629,20 @@ export function createApp(ctx) {
         return ok(await ctx.billing.checkout(uid, slug, { plan: body.plan === 'done' ? 'done' : 'pass' }));
       }
       if (rest[0] === 'pro' && M === 'POST') {
-        // Pro, the monthly plan for watching this app: Checkout to start it,
-        // renew to stop it renewing or keep it, billing for Stripe's own page.
+        // The monthly plans for watching this app, Watch and Pro: Checkout to
+        // start one, switch to move between them, renew to stop it renewing
+        // or keep it, billing for Stripe's own page.
         limit(`pass:${uid}`, 20, 3600000);
-        if (rest.length === 1) return ok(await ctx.billing.proCheckout(uid, slug));
+        if (rest.length === 1) {
+          const body = await readJson(req);
+          return ok(await ctx.billing.proCheckout(uid, slug, Date.now(), { plan: body.plan === 'watch' ? 'watch' : 'pro' }));
+        }
+        if (rest[1] === 'switch' && rest.length === 2) {
+          const body = await readJson(req);
+          if (!['watch', 'pro'].includes(body.plan)) throw new HttpError(400, 'plan is watch or pro.');
+          await ctx.billing.switchPlan(uid, slug, body.plan);
+          return ok(view(uid, store.loadApp(uid, slug)));
+        }
         if (rest[1] === 'renew' && rest.length === 2) {
           const body = await readJson(req);
           if (typeof body.renew !== 'boolean') throw new HttpError(400, 'renew is true or false.');
@@ -900,7 +910,8 @@ export function createApp(ctx) {
           try {
             limit(`pass:${me.user.id}`, 20, 3600000);
             const { slug, paid, kind, plan } = await ctx.billing.confirm(me.user.id, url.searchParams.get('session_id'));
-            return redirect(res, `/?${kind === 'pro' ? 'pro' : 'pass'}=${paid ? (plan === 'done' ? 'done' : 'ok') : 'pending'}#${encodeURIComponent(slug)}`);
+            // ?pro=… for a monthly plan (watch=1 when it's Watch), ?pass=… for a pass.
+            return redirect(res, `/?${kind === 'pro' ? 'pro' : 'pass'}=${paid ? (plan === 'done' ? 'done' : 'ok') : 'pending'}${kind === 'pro' && plan === 'watch' ? '&watch=1' : ''}#${encodeURIComponent(slug)}`);
           } catch (e) {
             if (!(e instanceof HttpError)) console.error('[liftoff-cloud] /billing/done:', e?.stack || e);
             return redirect(res, '/?pass=error');

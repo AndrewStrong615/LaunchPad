@@ -10,11 +10,17 @@
 // Importing, the scan, verify, Pulse, the Flight Board and the readiness
 // score stay free: they're how people see what's left before they pay.
 //
-// Pro is the monthly plan, per app, for watching it once it's live
-// (lib/watch.mjs): uptime, every check again each day, and alerts. Every
-// Launch Pass comes with its first 30 days, and Pro started during those
-// days charges nothing until they end. It's a Stripe subscription on the same
-// account, which the person cancels or manages from the app's page.
+// Watch and Pro are the monthly plans, per app, for watching it once it's
+// live (lib/watch.mjs): uptime, every check again each day (leaked keys and
+// the security checks with them), and alerts. Watch is just that, at a small
+// price, for people still finding out whether anyone wants their app. Pro adds
+// the assistant's weekly check-up (lib/checkups.mjs). Every Launch Pass comes
+// with 30 days of watching, and a plan started during those days charges
+// nothing until they end. Each is a Stripe subscription on the same account,
+// one per app, which the person switches, cancels or manages from the app's
+// page. Underneath both are the same kind of subscription ('pro' in Stripe's
+// metadata), with metadata.plan saying which: 'watch', or 'pro' when it's
+// missing (plans bought before Watch existed).
 //
 // Billing is off until LIFTOFF_STRIPE_SECRET_KEY is set, and then everything
 // above needs a pass. Stripe Checkout takes the payment; the pass is granted
@@ -56,6 +62,9 @@ const PAYMENT = /^pi_[A-Za-z0-9_]{8,200}$/;
 const INVOICE = /^in_[A-Za-z0-9_]{8,200}$/;
 const KIND = 'launch_pass';
 const PRO = 'pro';
+// The monthly plans, by what metadata.plan says. Anything else is Pro.
+const planOf = (v) => (v === 'watch' ? 'watch' : 'pro');
+const PLAN_NAME = { watch: 'Watch', pro: 'Pro' };
 // The subscription states that keep Pro on. past_due: a payment failed and
 // Stripe is retrying it, so watching carries on while it does.
 const PRO_ON = new Set(['active', 'trialing', 'past_due']);
@@ -232,14 +241,16 @@ export class Billing {
     return !end || now < end + PRO_GRACE;
   }
 
-  // Whether Liftoff watches this app: { active, via, until, plan }. via is
-  // 'open' (payments off, so everything is free), 'free' (a
-  // LIFTOFF_FREE_LOGINS login), 'pro' (the monthly plan), 'pass' (the days
-  // that come with the Launch Pass), 'ended' (those days are over) or 'none'
-  // (no pass yet). plan says where the monthly plan stands, for the page.
+  // Whether Liftoff watches this app: { active, via, until, plan, level }.
+  // via is 'open' (payments off, so everything is free), 'free' (a
+  // LIFTOFF_FREE_LOGINS login), 'pro' (a monthly plan, Watch or Pro), 'pass'
+  // (the days that come with the Launch Pass), 'ended' (those days are over)
+  // or 'none' (no pass yet). plan says where the monthly plan stands, for the
+  // page. level is what's included now: 'pro' (the weekly check-up too),
+  // 'watch' (watching only: the Watch plan, or the pass's days), or null.
   pro(uid, slug, now = Date.now()) {
-    if (!this.enabled) return { active: true, via: 'open', until: null, plan: null };
-    if (this.free(uid)) return { active: true, via: 'free', until: null, plan: null };
+    if (!this.enabled) return { active: true, via: 'open', until: null, plan: null, level: 'pro' };
+    if (this.free(uid)) return { active: true, via: 'free', until: null, plan: null, level: 'pro' };
     const sub = this.subscription(uid, slug);
     if (this.subOn(sub, now)) {
       const plan = {
@@ -249,12 +260,17 @@ export class Billing {
         chargesFrom: sub.status === 'trialing' ? sub.trialEnd : null,
         pastDue: sub.status === 'past_due',
       };
-      return { active: true, via: 'pro', until: sub.cancelAt || null, plan };
+      return { active: true, via: 'pro', until: sub.cancelAt || null, plan, level: planOf(sub.plan) };
     }
     const p = this.pass(uid, slug);
-    if (!p) return { active: false, via: 'none', until: null, plan: null };
+    if (!p) return { active: false, via: 'none', until: null, plan: null, level: null };
     const until = Date.parse(p.at) + PRO_DAYS_WITH_PASS * DAY;
-    return { active: now < until, via: now < until ? 'pass' : 'ended', until: new Date(until).toISOString(), plan: null };
+    return { active: now < until, via: now < until ? 'pass' : 'ended', until: new Date(until).toISOString(), plan: null, level: now < until ? 'watch' : null };
+  }
+
+  // A monthly plan's price: Watch's, or Pro's. Null when Watch isn't offered.
+  planUsd(plan) {
+    return planOf(plan) === 'watch' ? this.cfg.watchUsd || null : this.cfg.proUsd;
   }
 
   // Claude time on the pass, in dollars: what's included, what finished runs
@@ -389,7 +405,7 @@ export class Billing {
   // What the Flight Board shows.
   view(uid, state) {
     // Off, everything is free; the Plan tab still says what's for sale, and at what price.
-    if (!this.enabled) return { enabled: false, unlocked: true, off: { passUsd: this.cfg.passUsd, proUsd: this.cfg.proUsd, doneUsd: this.cfg.done?.usd || null } };
+    if (!this.enabled) return { enabled: false, unlocked: true, off: { passUsd: this.cfg.passUsd, watchUsd: this.cfg.watchUsd || null, proUsd: this.cfg.proUsd, doneUsd: this.cfg.done?.usd || null } };
     const free = this.free(uid);
     const p = this.pass(uid, state.slug);
     const fit = this.fit(uid, state);
@@ -407,6 +423,8 @@ export class Billing {
       revoked: p ? null : this.revoked(uid, state.slug),
       // Pro: its price, and whether there's a Stripe billing page to send people to.
       pro: { usd: this.cfg.proUsd, billingPage: !!this.load(uid).customer },
+      // Watch, the smaller monthly plan, when it's offered.
+      watch: this.cfg.watchUsd ? { usd: this.cfg.watchUsd } : null,
       // Done for you, when this app can buy it (lib/done.mjs).
       done: this.doneFit(uid, state).offer,
     };
@@ -506,7 +524,7 @@ export class Billing {
     if (![KIND, PRO].includes(s.metadata?.kind) || s.metadata?.uid !== uid) throw new HttpError(404, 'No such checkout');
     if (s.metadata.kind === PRO) {
       const sub = await this.proFrom(s, 'return');
-      return { slug: s.metadata.slug, paid: !!sub && PRO_ON.has(sub.status), kind: PRO };
+      return { slug: s.metadata.slug, paid: !!sub && PRO_ON.has(sub.status), kind: PRO, plan: planOf(sub?.plan || s.metadata.plan) };
     }
     this.grantFrom(s, 'return');
     return { slug: s.metadata.slug, paid: this.isPaid(s), kind: KIND, plan: s.metadata.plan === 'done' ? 'done' : 'pass' };
@@ -548,33 +566,52 @@ export class Billing {
 
   // ---------- Pro ----------
 
-  // A Checkout page for this app's Pro plan. During the days that come with
-  // the Launch Pass, the first payment waits until they end.
-  async proCheckout(uid, slug, now = Date.now()) {
+  // What a monthly plan is called on Checkout, receipts and invoices, and
+  // the line under it.
+  planProduct(plan, state) {
+    const name = String(state.name).slice(0, 80);
+    if (planOf(plan) === 'watch') {
+      return { name: 'Liftoff Watch', description: `Liftoff watches ${name}: every launch check again each day, leaked keys included, its live site every few minutes, and alerts when something breaks.` };
+    }
+    return {
+      name: 'Liftoff Pro',
+      description: `Liftoff watches ${name}: its live site every few minutes, every launch check again each day, and alerts when something breaks.${this.ctx.config.checkups?.on && state.source?.type === 'github' ? ` Each week the code changed or a check broke, ${this.ctx.config.assistant} looks it over and opens a pull request with fixes.` : ''}`,
+    };
+  }
+
+  // A Checkout page for this app's monthly plan: Pro, or Watch. During the
+  // days that come with the Launch Pass, the first payment waits until they end.
+  async proCheckout(uid, slug, now = Date.now(), { plan = 'pro' } = {}) {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
     const state = this.ctx.store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
+    plan = planOf(plan);
+    const usd = this.planUsd(plan);
+    if (!usd) throw new HttpError(409, 'Watch isn’t offered on this server. Pro is.');
     const cur = this.pro(uid, slug, now);
     if (cur.via === 'free') throw new HttpError(409, 'Liftoff watches this account’s apps for free.');
-    if (cur.via === 'pro') throw new HttpError(409, 'This app is already on Pro.');
+    if (cur.via === 'pro') throw new HttpError(409, cur.level === plan ? `This app is already on ${PLAN_NAME[plan]}.` : `This app is on ${PLAN_NAME[cur.level]}. Switch plans on its Plan tab.`);
     const base = this.ctx.config.publicUrl;
+    const product = this.planProduct(plan, state);
     const form = {
       mode: 'subscription',
       'line_items[0][quantity]': '1',
       'line_items[0][price_data][currency]': 'usd',
-      'line_items[0][price_data][unit_amount]': cents(this.cfg.proUsd),
+      'line_items[0][price_data][unit_amount]': cents(usd),
       'line_items[0][price_data][recurring][interval]': 'month',
-      'line_items[0][price_data][product_data][name]': 'Liftoff Pro',
-      'line_items[0][price_data][product_data][description]': `Liftoff watches ${String(state.name).slice(0, 80)}: its live site every few minutes, every launch check again each day, and alerts when something breaks.${this.ctx.config.checkups?.on && state.source?.type === 'github' ? ` Each week the code changed or a check broke, ${this.ctx.config.assistant} looks it over and opens a pull request with fixes.` : ''}`,
+      'line_items[0][price_data][product_data][name]': product.name,
+      'line_items[0][price_data][product_data][description]': product.description,
       'custom_text[submit][message]': this.termsLine(true),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
       'metadata[kind]': PRO,
       'metadata[uid]': uid,
       'metadata[slug]': slug,
+      'metadata[plan]': plan,
       'subscription_data[metadata][kind]': PRO,
       'subscription_data[metadata][uid]': uid,
       'subscription_data[metadata][slug]': slug,
+      'subscription_data[metadata][plan]': plan,
       success_url: `${base}/billing/done?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/#${encodeURIComponent(slug)}/plan`,
     };
@@ -583,7 +620,7 @@ export class Billing {
     const customer = this.load(uid).customer;
     if (customer) form.customer = customer;
     const session = await this.stripe('POST', 'checkout/sessions', form);
-    this.log({ event: 'pro-checkout', uid, slug, session: session.id, usd: this.cfg.proUsd, trialEnd: isoOf(Number(form['subscription_data[trial_end]'])) });
+    this.log({ event: 'pro-checkout', uid, slug, session: session.id, plan, usd, trialEnd: isoOf(Number(form['subscription_data[trial_end]'])) });
     if (typeof session.url !== 'string' || !/^https:\/\//.test(session.url)) throw new HttpError(502, "Stripe didn't return a checkout page.");
     return { url: session.url };
   }
@@ -621,9 +658,16 @@ export class Billing {
     }
     const periodEnd = isoOf(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end);
     const at = new Date().toISOString();
+    // Which plan: Stripe's metadata says, or what was kept for this
+    // subscription before when a caller didn't pass it on.
+    const plan = sub.metadata?.plan ? planOf(sub.metadata.plan) : cur?.sub === sub.id ? planOf(cur.plan) : 'pro';
+    const amount = sub.items?.data?.[0]?.price?.unit_amount;
     const next = {
       sub: sub.id,
       status,
+      plan,
+      // The monthly price Stripe charges, when it says.
+      usd: Number.isFinite(amount) ? money(amount / 100) : cur?.sub === sub.id && cur.plan === plan && cur.usd ? cur.usd : this.planUsd(plan),
       periodEnd,
       cancelAt: sub.cancel_at_period_end ? periodEnd : isoOf(sub.cancel_at),
       trialEnd: isoOf(sub.trial_end),
@@ -636,12 +680,15 @@ export class Billing {
     this.save(uid, b);
     const wasOn = cur?.sub === sub.id && PRO_ON.has(cur.status);
     const isOn = PRO_ON.has(status);
-    if (cur?.status !== status || cur?.sub !== sub.id || cur?.cancelAt !== next.cancelAt) this.log({ event: 'pro', via, uid, slug, sub: sub.id, status, cancelAt: next.cancelAt, livemode: next.livemode });
-    const note = isOn && !wasOn ? 'Pro started'
-      : !isOn && wasOn ? ended
-      : isOn && next.cancelAt && !cur?.cancelAt ? `Pro set to end on ${dayOf(next.cancelAt)}`
-      : isOn && !next.cancelAt && cur?.cancelAt ? 'Pro set to renew again'
-      : status === 'past_due' && cur?.status !== 'past_due' ? 'Pro payment failed: Stripe is retrying it'
+    const switched = wasOn && isOn && planOf(cur.plan) !== plan;
+    if (cur?.status !== status || cur?.sub !== sub.id || cur?.cancelAt !== next.cancelAt || switched) this.log({ event: 'pro', via, uid, slug, sub: sub.id, status, plan, cancelAt: next.cancelAt, livemode: next.livemode });
+    const word = PLAN_NAME[plan];
+    const note = isOn && !wasOn ? `${word} started`
+      : !isOn && wasOn ? (planOf(cur.plan) === 'watch' ? ended.replace(/^Pro\b/, 'Watch') : ended)
+      : switched ? `Switched to ${word}`
+      : isOn && next.cancelAt && !cur?.cancelAt ? `${word} set to end on ${dayOf(next.cancelAt)}`
+      : isOn && !next.cancelAt && cur?.cancelAt ? `${word} set to renew again`
+      : status === 'past_due' && cur?.status !== 'past_due' ? `${word} payment failed: Stripe is retrying it`
       : null;
     if (note && this.ctx.store.loadApp(uid, slug)) this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at, msg: note }));
     return true;
@@ -652,9 +699,52 @@ export class Billing {
     if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
     const cur = this.subscription(uid, slug);
     if (!this.subOn(cur)) throw new HttpError(404, 'This app isn’t on Pro.');
-    const sub = await this.stripe('POST', `subscriptions/${cur.sub}`, { cancel_at_period_end: renew ? 'false' : 'true' }, { problem: renew ? "Stripe didn't take that just now, so Pro still ends as planned. Try again in a minute." : "Stripe didn't take that just now, so Pro still renews. Try again in a minute." });
+    const word = PLAN_NAME[planOf(cur.plan)];
+    const sub = await this.stripe('POST', `subscriptions/${cur.sub}`, { cancel_at_period_end: renew ? 'false' : 'true' }, { problem: renew ? `Stripe didn't take that just now, so ${word} still ends as planned. Try again in a minute.` : `Stripe didn't take that just now, so ${word} still renews. Try again in a minute.` });
     if (sub.id !== cur.sub) throw new HttpError(502, 'Stripe answered about another plan.');
-    this.keepSub(uid, slug, { ...sub, metadata: { kind: PRO, uid, slug } }, via);
+    this.keepSub(uid, slug, { ...sub, metadata: { ...(sub.metadata || {}), kind: PRO, uid, slug } }, via);
+    return this.pro(uid, slug);
+  }
+
+  // Move this app's plan between Watch and Pro, on the same subscription.
+  // Stripe works out the difference for the rest of the month and puts it on
+  // the next bill (a credit when it's Watch). During the pass's days nothing
+  // is charged either way. The plan gets its own product, so receipts and
+  // invoices say which it is.
+  async switchPlan(uid, slug, to, via = 'app') {
+    if (!this.enabled) throw new HttpError(404, 'Payments are off on this server.');
+    to = planOf(to);
+    const usd = this.planUsd(to);
+    if (!usd) throw new HttpError(409, 'Watch isn’t offered on this server.');
+    const cur = this.subscription(uid, slug);
+    if (!this.subOn(cur)) throw new HttpError(404, 'This app isn’t on a monthly plan.');
+    if (planOf(cur.plan) === to) throw new HttpError(409, `This app is already on ${PLAN_NAME[to]}.`);
+    const from = PLAN_NAME[planOf(cur.plan)];
+    if (cur.cancelAt) throw new HttpError(409, `${from} is set to end. Keep it first, then switch.`);
+    if (cur.status === 'past_due') throw new HttpError(409, `Stripe couldn’t take the last ${from} payment. Update the card first, then switch.`);
+    const state = this.ctx.store.loadApp(uid, slug);
+    if (!state) throw new HttpError(404, 'No such app');
+    const problem = `Stripe didn't take that just now, so this app stays on ${from}. Try again in a minute.`;
+    const now = await this.stripe('GET', `subscriptions/${cur.sub}`, null, { problem });
+    const item = now?.items?.data?.[0];
+    if (now?.id !== cur.sub || !/^si_[A-Za-z0-9_]{6,200}$/.test(String(item?.id || ''))) throw new HttpError(502, problem);
+    const product = await this.stripe('POST', 'products', this.planProduct(to, state), { problem });
+    if (!/^prod_[A-Za-z0-9_]{6,200}$/.test(String(product?.id || ''))) throw new HttpError(502, problem);
+    const sub = await this.stripe('POST', `subscriptions/${cur.sub}`, {
+      'items[0][id]': item.id,
+      'items[0][price_data][currency]': 'usd',
+      'items[0][price_data][product]': product.id,
+      'items[0][price_data][unit_amount]': cents(usd),
+      'items[0][price_data][recurring][interval]': 'month',
+      'metadata[kind]': PRO,
+      'metadata[uid]': uid,
+      'metadata[slug]': slug,
+      'metadata[plan]': to,
+      proration_behavior: 'create_prorations',
+    }, { problem });
+    if (sub.id !== cur.sub) throw new HttpError(502, 'Stripe answered about another plan.');
+    this.keepSub(uid, slug, { ...sub, metadata: { ...(sub.metadata || {}), kind: PRO, uid, slug, plan: to } }, via);
+    this.log({ event: 'pro-switch', via, uid, slug, sub: cur.sub, from: planOf(cur.plan), to, usd });
     return this.pro(uid, slug);
   }
 
@@ -679,7 +769,7 @@ export class Billing {
       }
     }
     for (const [slug, sub] of Object.entries(b.pro)) {
-      items.push({ kind: 'pro', slug, app: name(slug), at: sub.startedAt || sub.updatedAt, usd: this.cfg.proUsd, test: !sub.livemode, on: this.subOn(sub), status: sub.status, renewsAt: sub.cancelAt ? null : sub.periodEnd, endsAt: sub.cancelAt, chargesFrom: sub.status === 'trialing' ? sub.trialEnd : null });
+      items.push({ kind: 'pro', plan: planOf(sub.plan), slug, app: name(slug), at: sub.startedAt || sub.updatedAt, usd: sub.usd || this.planUsd(sub.plan) || this.cfg.proUsd, test: !sub.livemode, on: this.subOn(sub), status: sub.status, renewsAt: sub.cancelAt ? null : sub.periodEnd, endsAt: sub.cancelAt, chargesFrom: sub.status === 'trialing' ? sub.trialEnd : null });
     }
     items.sort((x, y) => String(y.at).localeCompare(String(x.at)));
     // Stripe's billing page (card, invoices, plans) opens from any app with Pro.
@@ -860,13 +950,13 @@ export class Billing {
   async endSubNow(uid, slug, subId, via, ended, known = null) {
     const cur = known || (await this.stripe('GET', `subscriptions/${subId}`, null, { missingOk: true }));
     if (!cur) return null;
-    const metadata = { kind: PRO, uid, slug };
+    const metadata = (s) => ({ ...(s.metadata || {}), kind: PRO, uid, slug });
     if (SUB_OVER.has(cur.status)) {
-      this.keepSub(uid, slug, { ...cur, metadata }, via, ended);
+      this.keepSub(uid, slug, { ...cur, metadata: metadata(cur) }, via, ended);
       return cur;
     }
     const done = await this.stripe('DELETE', `subscriptions/${subId}`, null, { problem: "Stripe didn't take that just now. Try again in a minute.", missingOk: true });
-    if (done) this.keepSub(uid, slug, { ...done, metadata }, via, ended);
+    if (done) this.keepSub(uid, slug, { ...done, metadata: metadata(done) }, via, ended);
     return done;
   }
 

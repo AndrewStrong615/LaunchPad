@@ -115,6 +115,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   console.log(`  purchase test: ${ctx.proof.enabled ? `test browser at ${config.proof.url}` : config.proof.problem || 'off (set LIFTOFF_PROOF_URL and LIFTOFF_PROOF_SECRET)'}`);
   const pay = config.billing;
   console.log(`  Launch Pass: ${ctx.billing.enabled ? `$${pay.passUsd} with $${pay.claudeUsd} of Claude time, shown as ${tokenWord(toTokens(pay.claudeUsd, config.tokensPerUsd))} (Stripe ${/^(sk|rk)_live_/.test(pay.secretKey) ? 'live' : 'test'} mode${pay.webhookSecret ? '' : ', no webhook secret'})` : 'off, everything is free (set LIFTOFF_STRIPE_SECRET_KEY)'}`);
+  if (ctx.billing.enabled) console.log(`  monthly plans: ${pay.watchUsd ? `Watch $${pay.watchUsd}, ` : 'Watch not offered, '}Pro $${pay.proUsd}`);
   console.log(`  watching: ${config.watch.on ? `live sites every ${config.watch.uptimeMinutes} min, every check again every ${config.watch.dailyHours} h` : 'off (LIFTOFF_WATCH=0)'}`);
   console.log(`  assistant: ${config.assistant}, ${config.tokensPerUsd} tokens to the dollar of Claude time`);
   const help = ctx.help.view(null);
