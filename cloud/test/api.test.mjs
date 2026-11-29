@@ -130,8 +130,14 @@ test('sign-in, origin checks and the plain API', async (t) => {
   assert.ok(r.body.tasks.find((x) => x.id === task.id).done);
   r = await me.post('/api/apps/invoicely/tasks/nope', { done: true });
   assert.equal(r.status, 400);
+  // Checks Liftoff proves itself (Stripe's products here) only Verify ticks.
   r = await me.post('/api/apps/invoicely/checklist/pay-products', { done: true });
-  assert.equal(r.body.checklist.find((c) => c.id === 'pay-products').by, 'you');
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Liftoff checks “Products and prices created in test mode” itself, so it can’t be ticked by hand/);
+  r = await me.post('/api/apps/invoicely/checklist/pay-entitlement', { done: true });
+  assert.equal(r.body.checklist.find((c) => c.id === 'pay-entitlement').by, 'you');
+  assert.equal(r.body.checklist.find((c) => c.id === 'pay-entitlement').proves, false);
+  assert.equal(r.body.checklist.find((c) => c.id === 'pay-products').proves, true, 'the page shows it without a box');
   r = await me.get('/api/apps/../../etc');
   assert.equal(r.status, 404);
 
@@ -147,7 +153,7 @@ test('sign-in, origin checks and the plain API', async (t) => {
   assert.deepEqual(r.body.profile.overridden, [], 'a pricing page is only a hint, so nothing to flag');
   r = await me.post('/api/apps/invoicely/profile', { feature: 'payments', on: null });
   assert.equal(r.body.features.payments, true);
-  assert.equal(r.body.checklist.find((c) => c.id === 'pay-products').by, 'you', 'progress came back');
+  assert.equal(r.body.checklist.find((c) => c.id === 'pay-entitlement').by, 'you', 'progress came back');
   r = await me.post('/api/apps/invoicely/profile', { confirm: true });
   assert.ok(r.body.profile.confirmedAt);
   r = await me.post('/api/apps/invoicely/profile', { feature: 'payments', on: 'maybe' });

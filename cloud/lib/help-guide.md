@@ -34,7 +34,9 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 ## Checks, Verify and the scan
 
 - *Release readiness* is the checklist an app needs before launch (HTTPS, legal pages, no secret keys in the code, webhooks, backups, crash reports and so on).
-- **Verify** (free) checks items against the live site and your connected services. Passing items are ticked as proven; failing ones show why. Some items can only be ticked by Verify or the scan, never by hand.
+- **Verify** (free) checks items against the live site and your connected services. Passing items are ticked as proven; failing ones show why.
+- **Two kinds of checks**: the ones with a shield ("Liftoff checks") are proven by Liftoff itself, so they have no box to tick: only Verify or the scan ticks them. The others have a box: tick them yourself once they're done. A tick by hand is the owner's word, not proof, and never counts toward Launch certified. Ticks by hand made on shield checks before this rule were taken back.
+- **After Verify**, the *Last Verify* box at the top of the checklist says how many checks passed, didn't pass, or couldn't be checked yet, and what each group needs (the live address, a connected service, or a setting under *Service details*), with a button to it.
 - *Found in your code* lists what the scan found, like a secret key in a file that ships to browsers.
 - Verify needs a live address for site checks. If the app is already live, enter it under *Already live?* on the Deployments card (Live tab). `myapp.com` means `https://myapp.com`.
 - Service checks need that service connected on Accounts.
@@ -103,6 +105,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 - **"Not passing" on a check after a fix**: press Verify again. Code fixes count once they're merged and deployed to the live address.
 - **Verify skips site checks**: there's no live address. Add it under *Already live?* on the Live tab.
+- **"I ticked everything and Verify did nothing"**: shield checks can't be ticked by hand, and Verify can only prove what it can reach. The *Last Verify* box lists what it couldn't check and what each needs.
 - **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts.
 - **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.

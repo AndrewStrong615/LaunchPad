@@ -30,6 +30,7 @@ import { provision } from './lib/provision.mjs';
 import { modelFor } from './lib/agent.mjs';
 import { toTokens, tokenWord } from './lib/brand.mjs';
 import { legalMissing } from './lib/legal.mjs';
+import { sweepHandTicks } from './lib/tools.mjs';
 
 // Everything the routes need. Tests pass fakes for `anthropic`, `fetch`
 // (GitHub, and Liftoff's own Stripe account), `safeFetch` (the services
@@ -86,6 +87,9 @@ export async function startCloud(config = loadConfig(), deps = {}) {
   // Liftoff's own legal pages show placeholders until these are set.
   const missing = legalMissing(config);
   if (config.billing.secretKey && missing.length) console.warn(`[liftoff-cloud] Payments are on, but /privacy, /terms and /refunds still show placeholders. Set ${missing.map((m) => m.env).join(', ')}.`);
+  // Checks Liftoff proves can't be ticked by hand any more; take back old ticks.
+  const taken = sweepHandTicks(ctx);
+  if (taken) console.log(`[liftoff-cloud] Took back ${taken} tick(s) by hand on checks Liftoff proves itself`);
   const resumed = ctx.runs.resumeAll();
   if (deps.watch?.autostart !== false) {
     ctx.watch.start();

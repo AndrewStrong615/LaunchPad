@@ -6,7 +6,7 @@
 // Rendering builds fresh nodes with h() and then patches the live DOM to match
 // (see patch() below) instead of replacing it, so the few-second refresh keeps
 // hover, focus, scroll and running transitions, and only new things animate in.
-const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {} };
+const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {}, verifying: {} };
 const HOOKS = {};
 const hook = (name, ...args) => (typeof HOOKS[name] === 'function' ? HOOKS[name](...args) : undefined);
 const $ = (id) => document.getElementById(id);
@@ -124,6 +124,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   monitor: '<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>',
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
 };
 function icon(name, cls = '') {
   const span = document.createElement('span');
@@ -727,14 +728,110 @@ function needsYouCard(app) {
         h('span', { class: 'small task-left', id: `task-left-${app.slug}`, 'aria-live': 'polite' }, leftOf(state.taskLen[app.slug] || 0)))));
 }
 
+// What a check Verify couldn't do waits on, in words for the person. Checks
+// waiting on the same thing group into one line, with a way to fix it from
+// the host (Liftoff Cloud: open the Live tab, Accounts or Service details).
+function waitsOn(detail = '') {
+  let m;
+  if (/no live URL/i.test(detail)) return { key: 'live', text: 'Add the address where the app is live' };
+  if ((m = /^(.+?) not connected$/.exec(detail))) return { key: `account:${m[1]}`, text: `Connect ${m[1]}` };
+  if ((m = /^set ([\w.]+(?: and [\w.]+)?)/.exec(detail))) return { key: `setting:${m[1]}`, text: `Fill in ${m[1]}` };
+  if ((m = /^couldn.t check: (.+)$/.exec(detail))) return { key: `error:${m[1]}`, text: `Couldn’t reach it this time (${m[1]}). Try again` };
+  return { key: detail, text: detail ? detail[0].toUpperCase() + detail.slice(1) : 'Not checked yet' };
+}
+
+// The checks the last Verify ran, for the checks Liftoff proves: what passed,
+// what didn't, and what it couldn't check yet and why.
+function lastVerify(app) {
+  if (!app.lastVerifiedAt) return null;
+  const ran = app.checklist.filter((c) => c.verify?.at === app.lastVerifiedAt && c.proves !== false);
+  if (!ran.length) return null;
+  const passed = ran.filter((c) => c.verify.ok === true).length;
+  const failed = ran.filter((c) => c.verify.ok === false).length;
+  const groups = [];
+  for (const c of ran.filter((x) => x.verify.ok !== true && x.verify.ok !== false)) {
+    const w = waitsOn(c.verify.detail);
+    const g = groups.find((x) => x.key === w.key);
+    if (g) g.n++;
+    else groups.push({ ...w, n: 1 });
+  }
+  groups.sort((a, b) => b.n - a.n);
+  const waiting = groups.reduce((t, g) => t + g.n, 0);
+  return h('div', { class: 'verify-sum', key: 'verify-sum', role: 'status' },
+    h('div', { class: 'vs-head' }, h('b', {}, `Last Verify ${ago(app.lastVerifiedAt)}`), h('span', { class: 'small' }, `checked ${plural(ran.length, 'thing')}`)),
+    h('div', { class: 'vs-counts' },
+      h('span', { class: 'ok' }, icon('checkCircle'), `${passed} passed`),
+      h('span', { class: failed ? 'no' : '' }, icon('x'), `${failed} didn’t pass`),
+      h('span', { class: waiting ? 'wait' : '' }, icon('circle'), `${waiting} couldn’t be checked yet`)),
+    groups.length ? h('div', { class: 'small vs-lead' }, 'To check the rest:') : null,
+    groups.length ? h('ul', { class: 'vs-needs' }, groups.map((g) => h('li', { key: g.key },
+      h('span', { class: 'grow' }, g.text, h('span', { class: 'n' }, ` · ${plural(g.n, 'check')}`)),
+      hook('verifyFix', app, g)))) : null);
+}
+
+// Which checks Liftoff proves and which you tick, once the host says so.
+function proofLegend(app) {
+  const proves = app.checklist.filter((c) => c.proves).length;
+  if (!proves) return null;
+  const own = app.checklist.length - proves;
+  return h('div', { class: 'proof-legend small', key: 'legend' },
+    h('p', {}, icon('shield'), h('span', {}, h('b', {}, `Liftoff proves ${proves} of these`), ' by checking your live site and services when you press Verify. They can’t be ticked by hand.')),
+    own ? h('p', {}, icon('check'), h('span', {}, h('b', {}, `You tick the other ${own}`), ' once they’re done. A tick is your word, not proof, so it never counts toward Launch certified.')) : null);
+}
+
+function checkRow(app, c) {
+  if (!c.proves) {
+    return h('label', { class: 'check', key: c.id },
+      h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
+      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
+      c.done && c.by ? h('span', { class: 'by' }, BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}`) : null);
+  }
+  // A check Liftoff proves: no box, just what the last check found.
+  const v = c.verify;
+  const tone = c.done && c.by === 'verified' ? 'ok' : v?.ok === false ? 'no' : c.done ? 'found' : 'wait';
+  const note = tone === 'no' ? h('span', { class: 'why' }, `Didn’t pass: ${v.detail}`)
+    : tone === 'ok' ? (v?.ok === true && v.detail ? h('span', { class: 'found-it' }, v.detail) : null)
+    : v?.at ? h('span', { class: 'wait' }, `Not proven yet. ${waitsOn(v.detail).text}.`) : null;
+  const meta = tone === 'ok' ? `proven ${ago(c.at)}` : tone === 'found' ? 'found in code' : 'Liftoff checks';
+  return h('div', { class: `check proved ${tone}`, key: c.id },
+    h('span', { class: `state ${tone}`, role: 'img', 'aria-label': { ok: 'Proven', no: 'Didn’t pass', found: 'Found in code', wait: 'Not proven yet' }[tone] }, icon({ ok: 'checkCircle', no: 'x', found: 'checkCircle', wait: 'circle' }[tone])),
+    h('span', { class: 'tx' }, c.title, note),
+    h('span', { class: 'by lp', title: 'Liftoff proves this itself. Press Verify to check it.' }, icon('shield'), meta));
+}
+
+async function verifyNow(app) {
+  const slug = app.slug;
+  state.verifying[slug] = true;
+  render();
+  toast('Checking the live site and services…');
+  try {
+    await api(`/api/apps/${encodeURIComponent(slug)}/verify`, { method: 'POST' });
+    delete state.verifying[slug];
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === slug);
+    const ran = (now?.checklist || []).filter((c) => c.verify?.at === now.lastVerifiedAt && c.proves !== false);
+    const n = (ok) => ran.filter((c) => (ok === null ? c.verify.ok !== true && c.verify.ok !== false : c.verify.ok === ok)).length;
+    toast(ran.length
+      ? `Verify checked ${plural(ran.length, 'thing')}: ${n(true)} passed, ${n(false)} didn’t pass, ${n(null)} couldn’t be checked yet.${n(null) ? ' Last Verify, above the list, says what they need.' : ''}`
+      : 'Verify had nothing it can check for this app yet.', { bad: n(false) > 0 });
+  } catch (err) {
+    delete state.verifying[slug];
+    toast(err.message, { bad: true });
+    render();
+  }
+}
+
 function readinessCard(app) {
   const cats = [...new Set(app.checklist.map((c) => c.category))];
   const openKey = (cat) => `${app.slug}:${cat}`;
+  const busy = !!state.verifying[app.slug];
   return h('section', { class: 'card', key: 'readiness' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Release readiness'), h('span', { class: 'count' }, `${app.checksDone}/${app.checksTotal}`),
       h('span', { class: 'end' },
-        h('span', { class: 'sub' }, app.lastVerifiedAt ? `Verified ${ago(app.lastVerifiedAt)}` : 'Not verified yet'),
-        h('button', { class: 'btn', title: 'Check against the live site and connected services', onclick: (e) => { e.currentTarget.disabled = true; toast('Checking the live site and services…'); mutate(`/api/apps/${app.slug}/verify`, 'POST'); } }, icon('checkCircle'), 'Verify'))),
+        h('span', { class: 'sub' }, busy ? 'Verifying…' : app.lastVerifiedAt ? `Verified ${ago(app.lastVerifiedAt)}` : 'Not verified yet'),
+        h('button', { class: 'btn', disabled: busy, 'aria-busy': busy ? 'true' : 'false', title: 'Check against the live site and connected services', onclick: () => verifyNow(app) }, icon(busy ? 'spinner' : 'checkCircle', busy ? 'spin' : ''), busy ? 'Verifying' : 'Verify'))),
+    proofLegend(app),
+    lastVerify(app),
     cats.map((cat) => {
       const items = app.checklist.filter((c) => c.category === cat);
       const done = items.filter((c) => c.done).length;
@@ -744,10 +841,7 @@ function readinessCard(app) {
         h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
           h('div', { class: 'meter' }, h('span', { class: 'ok', style: { width: `${(done / items.length) * 100}%` } })),
           h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
-        h('div', { class: 'items' }, items.map((c) => h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-          h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, `Didn’t pass: ${c.verify.detail}`) : null),
-          c.done && c.by ? h('span', { class: 'by' }, BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}`) : null))));
+        h('div', { class: 'items' }, items.map((c) => checkRow(app, c))));
     }),
     leftOutChecks(app));
 }
