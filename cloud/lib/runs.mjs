@@ -1,4 +1,4 @@
-// Launch runs: one Claude Managed Agents session per run. This server starts
+// Launch runs: one Managed Agents session per run. This server starts
 // the session (code mounted, keys in a vault), follows its event stream,
 // carries out Liftoff tools, and holds the assistant's questions and approval
 // requests for the user, who answers them in the web app. The user sees the
@@ -9,7 +9,7 @@ import { confirmProfile } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
 import { DEFAULT_MODEL, EFFORT, ENGINES, MODELS, engineOf, engineSpec, kickoff, modelFor, tierOf } from './agent.mjs';
 import { meterStep, meterWait, pickEngine, usageOf } from './engine.mjs';
-import { DEFAULT_TOKENS_PER_USD, fromTokens, toTokens, tokenWord } from './brand.mjs';
+import { DEFAULT_TOKENS_PER_USD, aiProblem, fromTokens, isAiError, scrubAi, toTokens, tokenWord } from './brand.mjs';
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
 import { githubProblem, refusalReply } from './github-auth.mjs';
@@ -82,7 +82,7 @@ export class RunManager {
   // Whether runs can start, and why not.
   readiness() {
     const { config } = this.ctx;
-    if (!this.client || !config.anthropic.configured) return { ok: false, why: 'The server has no Anthropic API key (ANTHROPIC_API_KEY).' };
+    if (!this.client || !config.anthropic.configured) return { ok: false, why: 'Cloud runs aren’t set up on this server yet: it has no AI key.' };
     if (!config.anthropic.agentId || !config.anthropic.environmentId) return { ok: false, why: 'Cloud runs are not set up on this server yet. Check the server log, or run `npm run setup` in cloud/.' };
     return { ok: true };
   }
@@ -294,7 +294,9 @@ export class RunManager {
   }
 
   fail(run, e) {
-    const msg = e?.status === 401 ? 'The server\'s Anthropic API key was refused.' : e?.message || String(e);
+    // Errors from the AI service are told in Liftoff's words (lib/brand.mjs); the log keeps the original.
+    if (isAiError(e)) console.error(`[liftoff-cloud] run ${run.id}:`, e?.status, e?.message || e);
+    const msg = isAiError(e) ? aiProblem(e, this.name) : e?.message || String(e);
     run.status = 'failed';
     run.error = clip(msg, 500);
     run.endedAt = new Date().toISOString();
@@ -480,7 +482,8 @@ export class RunManager {
         break;
       case 'session.error': {
         const msg = ev.error?.message || ev.error?.type || 'Unknown error';
-        this.push(run, { id: ev.id, at, kind: 'error', text: clip(msg, 500) });
+        if (msg !== scrubAi(msg, this.name)) console.error(`[liftoff-cloud] run ${run.id} session error:`, msg);
+        this.push(run, { id: ev.id, at, kind: 'error', text: clip(scrubAi(msg, this.name), 500) });
         break;
       }
       case 'session.usage': {

@@ -43,7 +43,8 @@ test('help is off without a model, and the page loads it either way', async (t) 
   const me = await signIn(srv.base);
   const r = await me.get('/api/me');
   assert.equal(r.body.help.on, false);
-  assert.match(r.body.help.why, /Anthropic API key/);
+  assert.match(r.body.help.why, /Help isn't set up on this server yet/);
+  assert.doesNotMatch(r.text, /anthropic|claude/i);
   const asked = await me.post('/api/help', q('How does Liftoff work?'));
   assert.equal(asked.status, 503);
 
@@ -95,7 +96,8 @@ test('a question goes to the small model with the guide, the page it was asked o
   assert.match(rules, /You are Pilot, the help assistant/);
   assert.match(rules, /Checks tab/);
   assert.match(rules, /1,500 tokens/);
-  assert.match(rules, /Claude, made by Anthropic/);
+  assert.match(rules, /Liftoff doesn't share which AI model is behind it\. Never name a model or an AI company as yours, and never claim to be a different one\./);
+  assert.doesNotMatch(rules, /Claude|Anthropic/, 'Pilot never calls itself Claude');
   assert.doesNotMatch(rules, /\{assistant\}|\{uploadMb\}|\{runTokens\}|\{topUpTokens\}|\{maxRuns\}/);
   assert.doesNotMatch(rules, /Sonnet|Opus|Haiku|\$\d/, 'no model names or prices in the rules');
   const page = params.system[1].text;
@@ -167,7 +169,8 @@ test('help is free with a daily cap per person and for the server, and admins se
   r = await me.get('/api/records');
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.help.messages, 2);
-  assert.equal(r.body.help.model, 'claude-haiku-5-5');
+  assert.equal(r.body.help.engine, 'Lite', 'admins see the engine, not the model');
+  assert.doesNotMatch(r.text, /claude|anthropic|haiku|sonnet|opus/i);
   assert.equal(r.body.help.today.messages, 2);
   assert.ok(r.body.help.usd > 0 && r.body.help.usd < 0.01);
 

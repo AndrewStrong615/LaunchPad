@@ -1032,8 +1032,8 @@
         h('dl', { class: 'kv' },
           h('div', {}, h('dt', {}, 'Budget per run'), h('dd', {}, tok(me.limits.runBudgetTokens))),
           h('div', {}, h('dt', {}, 'Runs at once'), h('dd', {}, `Up to ${me.limits.maxRuns}`)),
-          h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.claude.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.claude.why }, 'Not available yet')))),
-        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s launch assistant. It runs on Claude, an AI model made by Anthropic.`)));
+          h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.ai.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.ai.why }, 'Not available yet')))),
+        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s launch assistant.`)));
   }
 
   function connectionsCard(me) {
@@ -1466,13 +1466,13 @@
     if (!d || (!d.on && !d.sold)) return null;
     const settled = d.sold - d.open;
     const note = h('p', { class: 'small' }, d.on
-      ? `Done for you is ${usd0(d.usd)} per app (LIFTOFF_DONE_USD), with ${usd(d.claudeUsd)} of Claude time, for apps up to ${num(d.maxFiles)} code files. If an app isn’t Launch certified within ${d.days} days, Liftoff refunds it by itself, unless the owner didn’t merge ${ai()}’s last pull request.`
+      ? `Done for you is ${usd0(d.usd)} per app (LIFTOFF_DONE_USD), with ${usd(d.aiUsd)} of AI time, for apps up to ${num(d.maxFiles)} code files. If an app isn’t Launch certified within ${d.days} days, Liftoff refunds it by itself, unless the owner didn’t merge ${ai()}’s last pull request.`
       : 'Done for you is off (LIFTOFF_DONE_USD isn’t set). What was sold before:');
     return recCard('Done for you', null, [note, h('section', { class: 'stats', 'aria-label': 'Done for you' },
       statTile('Sold', String(d.sold), `${d.open} still in their days`),
       statTile('Certified', String(d.met), settled ? `${rate(d.met, settled)} of the ${settled} settled` : 'None settled yet'),
       statTile('Refunded', String(d.refunded), d.refunded ? `${usd(d.refundedUsd)} back` : 'Nothing back yet'),
-      statTile('Claude cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
+      statTile('AI cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
   }
 
   // Help in the corner (lib/help.mjs): free for people, so admins see what it costs.
@@ -1480,7 +1480,7 @@
     if (!hp || (!hp.on && !hp.messages)) return null;
     const small = (n) => (n === null || n === undefined ? '–' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`);
     const note = h('p', { class: 'small' }, hp.on
-      ? `Help answers with ${hp.model}, free for people: up to ${num(hp.perDay)} questions a day each (LIFTOFF_HELP_PER_DAY) and ${num(hp.sitePerDay)} for the whole server (LIFTOFF_HELP_SITE_PER_DAY). Chats aren’t kept, only these counts.`
+      ? `Help answers with the ${hp.engine} engine, free for people: up to ${num(hp.perDay)} questions a day each (LIFTOFF_HELP_PER_DAY) and ${num(hp.sitePerDay)} for the whole server (LIFTOFF_HELP_SITE_PER_DAY). Chats aren’t kept, only these counts.`
       : 'Help is off on this server. What it answered before:');
     return recCard('Help', null, [note, h('section', { class: 'stats', 'aria-label': 'Help' },
       statTile('Questions', num(hp.messages), `last ${hp.days} days, ${num(hp.today.messages)} today`),
@@ -1600,8 +1600,8 @@
       { label: 'Why it got stuck', cell: (x) => (x.why.length ? h('span', { class: 'small' }, x.why[0].text) : '–') },
     ], r.bySteps), 'A step is tried when a run works on it and it wasn’t done yet');
 
-    const byModel = recCard('By mode and model', null, recTable('Runs by mode and model', [
-      { label: 'Mode · model', cell: (x) => h('b', {}, x.label) },
+    const byModel = recCard('By mode and engine', null, recTable('Runs by mode and engine', [
+      { label: 'Mode · engine', cell: (x) => h('b', {}, x.label) },
       { label: 'Runs', num: true, cell: (x) => x.runs },
       { label: 'Finished', num: true, cell: (x) => rate(x.finished, x.ended) },
       { label: 'Per run', num: true, cell: (x) => usd(x.avgCost) },
@@ -1656,7 +1656,7 @@
     const used = c.engineNames.filter((e) => c.steps.some((s) => s.cells[e.id]));
     const steps = c.steps.length ? recTable('Cost per step done, by engine', [
       { label: 'Step', cell: (x) => h('b', {}, x.label) },
-      ...used.map((e) => ({ label: e.label, num: true, cell: (x) => (x.cells[e.id] ? h('span', { title: `${x.cells[e.id].n} done on ${e.name}` }, usd(x.cells[e.id].median)) : '–') })),
+      ...used.map((e) => ({ label: e.label, num: true, cell: (x) => (x.cells[e.id] ? h('span', { title: `${x.cells[e.id].n} done on ${e.label}` }, usd(x.cells[e.id].median)) : '–') })),
     ], c.steps) : h('p', { class: 'small' }, 'Each step’s cost shows here once runs report it.');
     const sec = (title) => h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, title));
     return recCard('What runs cost', null, [
@@ -2132,7 +2132,7 @@
       await openRun(app.slug, run.id);
     });
     const fixBlock = () => {
-      if (!fixable.length || !C.me?.claude.ok) return null;
+      if (!fixable.length || !C.me?.ai.ok) return null;
       const what = `${ai()} looks for the cause, fixes it, and proves the fix with Verify. Code changes come back for you to review before they go live.`;
       if (locked(app)) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} Runs are part of the Launch Pass.`), notYet(app) ? null : h('div', { class: 'row' }, h('button', { class: 'btn', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`)));
       if (runOpen) return h('div', { class: 'watch-fix' }, h('p', { class: 'small' }, `${what} A run is going on this app now.`), h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openRun(app.slug, runOpen.id) }, icon('play'), 'Open the run')));
@@ -2660,7 +2660,7 @@
             h('li', {}, icon(mode === 'github' ? 'pr' : 'download'), mode === 'github' ? `Changes go on a new branch with a draft pull request on ${app.cloud.source.fullName}.` : 'Changes come back as a patch and an updated zip to download.'),
             h('li', {}, icon('shield'), 'Connected accounts are used through placeholders. Real keys stay on the server.')))),
       h('div', { class: 'launch-body' },
-        !C.me?.claude.ok ? h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.me?.claude.why || 'Cloud runs are not set up on this server.')) : null,
+        !C.me?.ai.ok ? h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.me?.ai.why || 'Cloud runs are not set up on this server.')) : null,
         missing.length ? h('div', { class: 'note-box warn' }, icon('key'),
           h('span', {}, `Not connected yet: ${missing.map((a) => a.label).join(', ')}. Steps that need them are marked blocked with a task for you. `,
             h('a', { href: '#accounts', onclick: (e) => { e.preventDefault(); go('accounts'); } }, 'Connect accounts'))) : null,
@@ -2685,8 +2685,8 @@
         engines ? h('label', { class: 'field' },
           h('span', {}, 'Engine ', h('span', { class: 'pill sm' }, 'Admin')),
           h('select', { class: 'in', 'aria-label': 'Engine', onchange: (e) => { C.engine = e.currentTarget.value || null; render(); } },
-            h('option', { value: '', selected: !engine }, engines.lite ? 'Automatic: Cruise hands light work to Lite' : 'Automatic: the mode’s own model (Lite is off)'),
-            engines.choices.map((x) => h('option', { value: x.id, selected: engine === x.id }, `${x.label}: ${x.name}, ${x.effort} effort`))),
+            h('option', { value: '', selected: !engine }, engines.lite ? 'Automatic: Cruise hands light work to Lite' : 'Automatic: the mode’s own engine (Lite is off)'),
+            engines.choices.map((x) => h('option', { value: x.id, selected: engine === x.id }, `${x.label}, ${x.effort} effort`))),
           h('span', { class: 'small' }, 'Only admins see this. Pick one to compare engines on a test app: the run records show what each run and step cost.')) : null,
         h('label', { class: 'field' }, h('span', {}, `Note for ${ai()} `, h('span', { class: 'hint' }, '(optional)')),
           h('textarea', { class: 'in', oninput: (e) => { C.note = e.currentTarget.value; }, placeholder: `Anything ${ai()} should know? e.g. "Use Cloudflare, not Vercel" or "Price Pro at $8/month"`, 'aria-label': `Note for ${ai()}`, maxlength: '1000' }, C.note || '')),
@@ -2695,7 +2695,7 @@
           h('button', { class: 'btn primary big', type: 'button', onclick: buyPass(app.slug) }, icon('rocket'), `Get the Launch Pass · ${usd0(app.cloud.pass.price.usd)}`),
           h('span', { class: 'small' }, `Cloud runs are part of the Launch Pass, with ${tok(app.cloud.pass.price.tokens)} included.`))
         : h('div', { class: 'launch-go' },
-          h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.claude.ok || !chosen.length || gap.length > 0 || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
+          h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.ai.ok || !chosen.length || gap.length > 0 || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
           h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? outOfTokens(app) : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
   }
 
@@ -2854,7 +2854,7 @@
     let lastAt = 0;
     const lastYou = [...run.events].reverse().find((e) => e.kind === 'you');
     const flush = () => {
-      if (group) rows.push({ side: 'claude', key: `g-${group.key}`, group });
+      if (group) rows.push({ side: 'pilot', key: `g-${group.key}`, group });
       group = null;
     };
     const stamp = (at) => {
@@ -2877,7 +2877,7 @@
       const key = `${e.n}`;
       if (p) {
         pending.delete(e.id);
-        rows.push({ side: 'claude', key: `p-${p.id}`, node: askCard(run, p), card: true });
+        rows.push({ side: 'pilot', key: `p-${p.id}`, node: askCard(run, p), card: true });
         continue;
       }
       const ms = milestone(app, e);
@@ -2888,13 +2888,13 @@
       }
       switch (e.kind) {
         case 'message':
-          rows.push({ side: 'claude', key, node: h('div', { class: 'bubble rich', title: clock(e.at) }, rich(e.text)) });
+          rows.push({ side: 'pilot', key, node: h('div', { class: 'bubble rich', title: clock(e.at) }, rich(e.text)) });
           break;
         case 'question':
-          rows.push({ side: 'claude', key, node: h('div', { class: 'bubble rich asked', title: clock(e.at) }, h('span', { class: 'asked-tag' }, icon('flag'), 'Asked you'), rich(e.text)) });
+          rows.push({ side: 'pilot', key, node: h('div', { class: 'bubble rich asked', title: clock(e.at) }, h('span', { class: 'asked-tag' }, icon('flag'), 'Asked you'), rich(e.text)) });
           break;
         case 'error':
-          rows.push({ side: 'claude', key, node: h('div', { class: 'bubble err', title: clock(e.at) }, icon('x'), h('span', {}, e.text)) });
+          rows.push({ side: 'pilot', key, node: h('div', { class: 'bubble err', title: clock(e.at) }, icon('x'), h('span', {}, e.text)) });
           break;
         case 'you': {
           const decision = String(e.text).match(/^(Allowed|Declined): ([\s\S]*)$/);
@@ -2914,9 +2914,9 @@
       }
     }
     flush();
-    for (const p of pending.values()) rows.push({ side: 'claude', key: `p-${p.id}`, node: askCard(run, p), card: true });
+    for (const p of pending.values()) rows.push({ side: 'pilot', key: `p-${p.id}`, node: askCard(run, p), card: true });
     if (run.status === 'budget') {
-      rows.push({ side: 'claude', key: 'budget', card: true, node: h('div', { class: 'ask-card' },
+      rows.push({ side: 'pilot', key: 'budget', card: true, node: h('div', { class: 'ask-card' },
         h('div', { class: 'ask-top' }, h('span', { class: 'ask-badge' }, icon('flag'), 'Paused at budget')),
         h('div', { class: 'ask-q' }, `This run used its budget of ${tok(run.budgetTokens)} and paused.`, budgetFrom(app)),
         h('div', { class: 'ask-actions' }, h('button', { class: 'btn primary', type: 'button', disabled: usedUp(app), onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/budget`, { addTokens: topUp() }); render(); }) }, `Add ${tok(Math.min(topUp(), tokensLeft(app)))} and continue`))) });
@@ -2925,7 +2925,7 @@
     const tail = rows[rows.length - 1];
     if (tail?.group) tail.working = working;
     if (working) {
-      rows.push({ side: 'claude', key: 'typing', node: h('div', { class: 'bubble typing', role: 'status' },
+      rows.push({ side: 'pilot', key: 'typing', node: h('div', { class: 'bubble typing', role: 'status' },
         h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
         h('span', { class: 'shimmer' }, run.status === 'starting' ? 'Setting up the sandbox' : `${ai()} is working`)) });
     }
@@ -2956,8 +2956,8 @@
       const first = rows[i - 1]?.side !== r.side;
       const last = rows[i + 1]?.side !== r.side;
       out.push(h('div', { class: `cmsg ${r.side}${first ? ' first' : ''}${last ? ' last' : ''}${r.card || r.group ? ' wide' : ''}${isNew}`, key: `${run.id}-${r.key}` },
-        r.side === 'claude' ? h('div', { class: 'gutter' }, last ? orb(r.key === 'typing' ? 'running' : run.status === 'needs-you' && r.card ? 'needs-you' : 'idle') : null) : null,
-        h('div', { class: 'col' }, first && r.side === 'claude' && r.key !== 'typing' ? h('div', { class: 'who-line' }, ai()) : null, r.node)));
+        r.side === 'pilot' ? h('div', { class: 'gutter' }, last ? orb(r.key === 'typing' ? 'running' : run.status === 'needs-you' && r.card ? 'needs-you' : 'idle') : null) : null,
+        h('div', { class: 'col' }, first && r.side === 'pilot' && r.key !== 'typing' ? h('div', { class: 'who-line' }, ai()) : null, r.node)));
     });
     return out;
   }
@@ -3087,7 +3087,7 @@
       h('div', { class: 'grow' }, h('h1', {}, app.name), h('p', {}, run ? runTitle(app, run) : 'Launch run')),
       h('div', { class: 'actions' },
         run && LIVE.has(run.status) ? h('button', { class: 'btn', onclick: (e) => busy(e.currentTarget, async () => { C.run = await post(`/api/apps/${C.slug}/runs/${run.id}/stop`); render(); }) }, icon('stop'), 'Stop') : null,
-        run && !OPEN.has(run.status) && strongest() && run.tier !== strongest() && tiers().some((t) => t.id === strongest()) && C.me?.claude.ok
+        run && !OPEN.has(run.status) && strongest() && run.tier !== strongest() && tiers().some((t) => t.id === strongest()) && C.me?.ai.ok
           ? h('button', { class: 'btn', title: `Start a new run for the same ${run.fix ? 'problems' : 'steps'} in ${tierLabel(strongest())} mode`, onclick: (e) => busy(e.currentTarget, () => startRun(C.slug, run.fix ? { fix: true, note: run.note || '', tier: strongest() } : { steps: run.steps, note: run.note || '', tier: strongest() })) }, icon('refresh'), `Try again with ${tierLabel(strongest())}`) : null,
         run && !OPEN.has(run.status) ? h('button', { class: 'btn', onclick: () => { C.runId = null; C.run = null; C.pick = {}; C.pickNote = null; remember(); render(); } }, icon('plus'), 'New run') : null,
         h('button', { class: 'btn quiet', onclick: () => go('app', app.slug) }, `Back to ${app.name}`, icon('arrow'))));

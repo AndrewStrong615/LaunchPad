@@ -337,7 +337,7 @@ function renderOverview() {
     return h('div', { class: 'card empty' },
       h('div', { class: 'tile' }, icon('rocket')),
       h('h2', {}, 'No apps yet'),
-      h('p', {}, 'Open an app in Claude Code and run ', h('code', {}, '/liftoff:launch'), '. It shows up here right away.'));
+      h('p', {}, 'Run ', h('code', {}, '/liftoff:launch'), ' in an app. It shows up here right away.'));
   }
   const apps = state.apps;
   const live = apps.filter((a) => a.liveUrl).length;
@@ -728,7 +728,7 @@ function factLink(app, tab, label, value) {
 function stepsCard(app) {
   return h('section', { class: 'card', key: 'steps' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Launch steps'), h('span', { class: 'count' }, `${app.stepsDone}/${app.stepsTotal}`),
-      h('span', { class: 'end' }, hook('stepsHeadEnd', app) || h('span', { class: 'sub' }, 'Claude works through these in order'))),
+      h('span', { class: 'end' }, hook('stepsHeadEnd', app) || h('span', { class: 'sub' }, 'Worked through in order'))),
     h('div', { class: 'roadmap' }, app.steps.map((s) => {
       const st = s.status || 'todo';
       return h('div', { class: 'step ' + st, key: s.id, title: s.note || STEP_WORD[st] },
@@ -1065,7 +1065,7 @@ function tabPanel(app, id) {
       app.profile && !app.profile.confirmedAt ? profileCard(app) : null,
       nextCard(app),
       app.profile?.confirmedAt ? profileCard(app) : null,
-      // What only you can do comes first, then the steps Claude works through,
+      // What only you can do comes first, then the steps Liftoff works through,
       // across the full width so each tile has room for what it waits on.
       topThenFull(needsYouCard(app), [hook('launchSide', app), activityCard(app)], stepsCard(app)),
     ];

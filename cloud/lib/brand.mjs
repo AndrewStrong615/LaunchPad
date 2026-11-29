@@ -35,3 +35,47 @@ export const tokenWord = (n) => {
   const v = Math.round(Number(n) || 0);
   return `${v.toLocaleString('en-US')} token${v === 1 ? '' : 's'}`;
 };
+
+// Errors from the AI service behind runs and help, before a person sees
+// them: no provider, product or model names, and no links to its pages.
+// Only for text that came from that service: the user's own code, repo
+// names and Pilot's messages can mention these names for their own reasons.
+const AI_NAMES = [
+  // "For details, see <link>", "See <link> for more information": the whole phrase goes.
+  [/(?:\bfor (?:more )?(?:details|information|info),?\s+)?(?:\b(?:see|visit|read|go to|check)\s+)?https?:\/\/[\w.-]*anthropic\.com(?:\/[^\s)]*[^\s).,;:!?])?(?:\s+for (?:more )?(?:details|information|info))?/gi, ''],
+  [/\b[\w.-]*anthropic\.com(?:\/[^\s)]*[^\s).,;:!?])?/gi, 'the AI service'],
+  [/\bClaude Code\b/gi, 'the AI service'],
+  [/\banthropic-[a-z][\w-]*/gi, 'request'],
+  [/\b(?:(?:us|eu|apac|global)\.)?anthropic\.claude-[\w.:-]+/gi, 'the model'],
+  [/\bclaude-[a-z0-9][\w.-]*/gi, 'the model'],
+  [/\bClaude(?:\s+\d+(?:\.\d+)?)?\s+(?:Fable|Opus|Sonnet|Haiku)(?:\s+\d+(?:\.\d+)?)?/gi, 'the model'],
+  [/\b(?:Fable|Opus|Sonnet|Haiku)\s+\d+(?:\.\d+)?/gi, 'the model'],
+  [/\bAnthropic(['’]s)\b/gi, 'the AI service$1'],
+  [/\bAnthropic(?:\s+(?:API|Console|Platform))?\b/gi, 'the AI service'],
+];
+export function scrubAi(text, name = DEFAULT_ASSISTANT) {
+  let s = String(text ?? '');
+  for (const [re, to] of AI_NAMES) s = s.replace(re, to);
+  return s
+    .replace(/\b(the)\s+the AI service/gi, '$1 AI service')
+    .replace(/\bClaude\b/gi, name)
+    .replace(/\(\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?)])/g, '$1')
+    .replace(/([.!?])[.,;:]+/g, '$1')
+    .trim();
+}
+
+// An error the AI service's client threw (it has a status and headers),
+// as opposed to one from GitHub, the store or Liftoff's own rules.
+export const isAiError = (e) => typeof e?.status === 'number' && e?.headers !== undefined;
+
+// One line a person can act on, for an error from the AI service.
+export function aiProblem(e, name = DEFAULT_ASSISTANT) {
+  const status = Number(e?.status);
+  const raw = String(e?.error?.error?.message || e?.message || e || '');
+  if (status === 401 || status === 403) return `${name} can’t work right now: the server’s AI key was refused.`;
+  if (status === 429 || status === 529 || /overloaded|rate.?limit/i.test(raw)) return `${name} is very busy right now. Try again in a few minutes.`;
+  if (/credit balance|billing|spend limit/i.test(raw)) return `${name} isn’t available right now. Try again later.`;
+  return scrubAi(raw, name) || 'Something went wrong.';
+}

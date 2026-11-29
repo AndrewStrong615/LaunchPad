@@ -83,7 +83,9 @@ test('sign-in, origin checks and the plain API', async (t) => {
 
   r = await me.get('/api/me');
   assert.equal(r.status, 200);
-  assert.equal(r.body.claude.ok, false);
+  assert.equal(r.body.ai.ok, false);
+  assert.match(r.body.ai.why, /no AI key/);
+  assert.doesNotMatch(r.text, /anthropic|claude/i, 'the page never names the AI provider');
   assert.equal(r.body.github.oauth, false);
 
   // Shared assets are served.
@@ -287,7 +289,7 @@ test('a cloud run: Claude calls Liftoff tools, asks for approval and a choice, a
   await me.post('/api/accounts/cloudflare', { values: { CLOUDFLARE_API_TOKEN: 'cf_secret_token', CLOUDFLARE_ACCOUNT_ID: 'acct123' } });
 
   r = await me.get('/api/me');
-  assert.equal(r.body.claude.ok, true);
+  assert.equal(r.body.ai.ok, true);
   // People see Pilot, two modes and tokens: no model ids, no dollars.
   assert.equal(r.body.assistant.name, 'Pilot');
   assert.equal(r.body.tiers.default, 'cruise');

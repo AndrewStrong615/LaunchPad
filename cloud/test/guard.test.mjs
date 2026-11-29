@@ -137,8 +137,8 @@ test('the daily limit: a run counts its whole budget, the next one gets what is 
   assert.equal(r.status, 429);
   assert.match(r.body.error, /reached today's limit/);
   const me = (await s.me.get('/api/me')).body;
-  assert.equal(me.claude.ok, false);
-  assert.match(me.claude.why, /midnight UTC/);
+  assert.equal(me.ai.ok, false);
+  assert.match(me.ai.why, /midnight UTC/);
 
   // Admins heard at 80% and at the limit.
   await until(() => s.sent.filter((x) => x.url.includes('hooks.slack.com')).length >= 2);
@@ -261,7 +261,7 @@ test('pause: no new runs, check-ups or help; stop every run; only admins hold th
   assert.match(r.body.error, /Pilot is paused/);
   await assert.rejects(s.t.ctx.runs.start(s.uid, b, { steps: [], fix: [], tier: 'cruise', budgetUsd: 3, checkup: { from: 'a', to: 'b', changed: true } }), /paused/);
   const me = (await s.me.get('/api/me')).body;
-  assert.equal(me.claude.ok, false);
+  assert.equal(me.ai.ok, false);
   assert.equal(me.help.on, false);
   r = await s.me.post('/api/help', { messages: [{ role: 'user', text: 'Hi' }] });
   assert.equal(r.status, 503);
@@ -289,8 +289,8 @@ test('an admin can pause the AI for one person, but not for an admin', async (t)
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.guard.blocked.map((x) => x.login), ['mallory']);
   r = await other.get('/api/me');
-  assert.equal(r.body.claude.ok, false);
-  assert.match(r.body.claude.why, /Pilot is off for this account\. Write to help@liftoff\.test/);
+  assert.equal(r.body.ai.ok, false);
+  assert.match(r.body.ai.why, /Pilot is off for this account\. Write to help@liftoff\.test/);
   assert.equal(r.body.help.on, false);
   r = await other.post('/api/help', { messages: [{ role: 'user', text: 'Hi' }] });
   assert.equal(r.status, 403);
@@ -301,7 +301,7 @@ test('an admin can pause the AI for one person, but not for an admin', async (t)
   assert.equal(r.status, 400);
   r = await s.me.post(`/api/records/guard/people/${other.uid}`, { paused: false });
   assert.deepEqual(r.body.guard.blocked, []);
-  assert.equal((await other.get('/api/me')).body.claude.ok, true);
+  assert.equal((await other.get('/api/me')).body.ai.ok, true);
 });
 
 test('in production, runs and check-ups wait for live payments, except for admins and free logins', async (t) => {
@@ -314,7 +314,7 @@ test('in production, runs and check-ups wait for live payments, except for admin
 
   // Payments off: everything would be free, so only the team runs.
   assert.throws(() => ctx.guard.admit(other.uid, {}), (e) => e.status === 402 && /open once payments are live/.test(e.message));
-  assert.match((await other.get('/api/me')).body.claude.why, /open once payments are live/);
+  assert.match((await other.get('/api/me')).body.ai.why, /open once payments are live/);
   assert.equal(ctx.guard.admit(s.uid, {}).free, true, 'an admin can run');
   assert.equal(ctx.guard.admit(tester.uid, {}).free, true, 'a free login can run, with the per-person limit');
   // A check-up on a stranger's app is a run too.
@@ -348,7 +348,7 @@ test('LIFTOFF_AI=0 turns runs and help off', async (t) => {
   assert.equal(r.status, 503);
   assert.match(r.body.error, /turned off on this server/);
   const me = (await s.me.get('/api/me')).body;
-  assert.equal(me.claude.ok, false);
+  assert.equal(me.ai.ok, false);
   assert.equal(me.help.on, false);
   assert.equal((await s.me.get('/api/records')).body.guard.off, true);
 });
@@ -417,5 +417,5 @@ test('Pilot stays on the launch: its instructions say so, and the agent is updat
   assert.match(p, /## Stay on this launch/);
   assert.match(p, /say in one line that you can only help launch this app/);
   assert.match(p, /No mining/);
-  assert.equal(PROMPT_VERSION, '7');
+  assert.equal(PROMPT_VERSION, '8');
 });

@@ -7,7 +7,7 @@
 //   STRIPE_SECRET_KEY=sk_test_... \
 //   npx playwright test -c playwright.liftoff.config.ts
 //
-// The app needs these data-testid attributes (Claude adds them in the
+// The app needs these data-testid attributes (Liftoff adds them in the
 // money-path-test skill): signup-email, signup-password, signup-submit,
 // upgrade-button, pro-active (shown only to Pro users).
 import { test, expect, type Page } from '@playwright/test';

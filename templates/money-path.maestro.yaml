@@ -5,7 +5,7 @@
 #
 # The app needs these testIDs: signup-email, signup-password, signup-submit,
 # upgrade-button, pro-active, restore-purchases.
-appId: com.example.app # Claude replaces this with the real bundle id
+appId: com.example.app # Liftoff replaces this with the real bundle id
 ---
 - launchApp:
     clearState: true

@@ -16,11 +16,11 @@ export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 export const SKILLS = fs.readdirSync(path.join(ROOT, 'skills')).filter((d) => fs.existsSync(path.join(ROOT, 'skills', d, 'SKILL.md'))).sort();
 // Models a run can use. People pick a mode, never a model: Cruise is the
 // default, strong at setup and coding work for about half the cost; Boost is
-// there for steps that get stuck. The model ids and names stay on the server
-// (the admin-only run records show both). See lib/brand.mjs.
+// there for steps that get stuck. The model ids stay on the server: even the
+// admin-only run records show modes and engines, not models. See lib/brand.mjs.
 export const MODELS = [
-  { id: 'claude-sonnet-5-5', tier: 'cruise', label: 'Cruise', name: 'Claude Sonnet 5.5', hint: 'Quick and light on tokens. Right for most steps.' },
-  { id: 'claude-opus-5-5', tier: 'boost', label: 'Boost', name: 'Claude Opus 5.5', hint: 'Thinks harder, for steps that got stuck or need more care. Uses about twice the tokens.' },
+  { id: 'claude-sonnet-5-5', tier: 'cruise', label: 'Cruise', hint: 'Quick and light on tokens. Right for most steps.' },
+  { id: 'claude-opus-5-5', tier: 'boost', label: 'Boost', hint: 'Thinks harder, for steps that got stuck or need more care. Uses about twice the tokens.' },
 ];
 export const DEFAULT_MODEL = MODELS[0].id;
 export const STRONGEST_TIER = 'boost';
@@ -38,16 +38,16 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // of Cruise's per token while a request's prompt stays under 100,000 tokens,
 // and a fifth past that. Only the admin run records name the engine.
 export const ENGINES = [
-  { id: 'lite', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', label: 'Lite' },
-  ...MODELS.map((m) => ({ id: m.tier, model: m.id, name: m.name, label: m.label })),
+  { id: 'lite', model: 'claude-haiku-5-5', label: 'Lite' },
+  ...MODELS.map((m) => ({ id: m.tier, model: m.id, label: m.label })),
 ];
 export const engineOf = (model) => ENGINES.find((e) => e.model === model)?.id || null;
 // The engine's model and effort on this server (config.engines, lib/config.mjs).
 export function engineSpec(id, engines = {}) {
   const e = ENGINES.find((x) => x.id === id) || ENGINES.find((x) => x.id === 'cruise');
-  return { id: e.id, model: e.model, name: e.name, label: e.label, effort: engines[e.id]?.effort || EFFORT };
+  return { id: e.id, model: e.model, label: e.label, effort: engines[e.id]?.effort || EFFORT };
 }
-export const PROMPT_VERSION = '7';
+export const PROMPT_VERSION = '8';
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -202,10 +202,11 @@ liftoff_plan's playbook (when it has one) holds what Liftoff learned from earlie
 ## Code changes
 - GitHub apps: create the branch named in the first message and work there. Commit in small logical commits with clear messages, push the branch, and call open_pull_request once at the end.
 - Uploaded apps: unpack the zip into the folder named in the first message, then \`git init\` and commit the original as "Original upload" before you change anything. At the end, write the diff of your changes to /mnt/session/outputs/liftoff-changes.patch and a zip of the updated app (without node_modules, build output or .git) to /mnt/session/outputs/app-with-liftoff.zip.
+- Before your first commit, set the repo's git author with git config to the name "${name} (Liftoff)" and the email liftoff@liftoff.invalid. Add no other author or AI credit lines to commits or pull requests.
 - Never commit secrets.
 
 ## Talking to the user
-- The user knows you as ${name}. You run on Claude, an AI model made by Anthropic: if the user asks which AI or model you are, say so plainly.
+- The user knows you as ${name}, Liftoff's launch assistant. If they ask which AI or model you are, or who made you, say Liftoff doesn't share which AI model is behind ${name}. Never name a model or an AI company as yours, and never claim to be a different one.
 - After each finished step, send one short line, like "✓ Payments + paywall: Stripe in test mode, webhook verified".
 - Ask one question at a time, with 2 to 4 short options when you can.
 - End with a short summary: what's live (URLs, builds), what liftoff_verify proved and what failed, what's left for the user (open tasks, release blockers first, with lead times), and the single next action from liftoff_plan.`;

@@ -150,7 +150,7 @@ function terms(f) {
 
     h2('assistant', `5. ${f.ai}, the AI assistant`),
     ul([
-      `${f.ai} runs on Claude, an AI model made by Anthropic. It works in a private sandbox with a copy of your code.`,
+      `${f.ai} works in a private sandbox with a copy of your code.`,
       `AI makes mistakes. Read what ${f.ai} changes before you merge or ship it: it hands code back as a pull request or a patch so you can.`,
       'You approve the risky steps. When you allow one, it’s your decision and your responsibility.',
       `Don’t use ${f.ai} to build anything illegal or harmful, or to get around these terms.`,
@@ -286,7 +286,7 @@ function privacy(f) {
       item('When you sign in with GitHub', `Your GitHub username, name, profile picture and account id, and an access token with the <code>repo</code> and <code>read:user</code> permissions. Liftoff uses the token to list and import your repositories (private ones too), push the branches ${f.ai} makes, open pull requests, add GitHub Actions secrets when you approve it, and post Liftoff’s check on pull requests if you turn that on. We don’t ask GitHub for your email address.`),
       f.signin.any ? item(`When you sign in with ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple', f.signin.email && 'email'])}`, `Your email address${f.signin.google || f.signin.apple ? `, the account id ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple'])} gives Liftoff, and your name${f.signin.google ? ' and profile picture' : ''} if ${f.signin.google && f.signin.apple ? 'they share' : 'it shares'} ${f.signin.google ? 'them' : 'it'}` : ''}.${f.signin.email ? ' To sign in by email, we send a one-time code to your address through Resend.' : ''} If you connect GitHub later, the GitHub details above are added.`) : null,
       item('Your apps', 'The code you import from GitHub or a zip, what the scan and checks find, the Flight Board’s steps, tasks, notes and settings, and your app’s live address.'),
-      item('Keys for the services you connect', `Encrypted on our server (AES-256-GCM) and never sent back to your browser. For the services Liftoff lists, a copy goes into a vault of your own at Anthropic so runs can use them: the sandbox only sees a placeholder, and the real key is added on the way to that service. Keys for services you add yourself stay on our server.`),
+      item('Keys for the services you connect', `Encrypted on our server (AES-256-GCM) and never sent back to your browser. For the services Liftoff lists, a copy goes into a vault of your own at our AI provider so runs can use them: the sandbox only sees a placeholder, and the real key is added on the way to that service. Keys for services you add yourself stay on our server.`),
       item(`Runs with ${f.ai}`, `What you write to ${f.ai} and what it does: its messages, questions, the steps you approve, the changes it makes and the files it hands back.`),
       item('Run records', `For every run we keep a record without you in it: the stack, how each step went, which checks passed, the cost, the errors, short notes ${f.ai} writes about what went wrong and what fixed it, and when the app was first certified. It has no name, app name, repository, code, keys or chat, and links, emails, addresses and key-like text are taken out of its error messages and notes. The app appears only as a code that can’t be traced back once your account is gone. We use these records to make Liftoff better: ${f.ai} gets the notes from your app’s earlier runs, and a note we have read and approved can help runs on other apps built the same way, without anything that points to you or your app.`),
       item('The purchase test', 'Liftoff’s test browser signs up on your app’s test deploy with a made-up address (liftoff+…@example.com), pays with Stripe’s test card, and takes a screenshot of each step. We keep the last 5 tests.'),
@@ -311,7 +311,7 @@ function privacy(f) {
     p('Only what each needs to do its part:'),
     ul([
       item('Render', 'hosts Liftoff’s server and its disk, in the United States.'),
-      item('Anthropic', `runs ${f.ai} on Claude, in sandboxes it hosts, and keeps the vault for your keys. Under Anthropic’s commercial terms, it doesn’t train its models on this data.`),
+      item('Anthropic', `our AI provider. It runs ${f.ai} in sandboxes it hosts and keeps the vault for your keys, and it doesn’t train its models on this data.`),
       item('GitHub', 'for sign-in, and for your repositories when you use them with Liftoff.'),
       f.signin.google ? item('Google', 'for sign-in, if you use it.') : null,
       f.signin.apple ? item('Apple', 'for sign-in, if you use it.') : null,
@@ -337,13 +337,13 @@ function privacy(f) {
     ]),
 
     h2('delete', 'Deleting your data'),
-    p(`Account settings, then Delete account, removes your apps, imported code, run history and keys, deletes your vault at Anthropic, ends your Pro plans, takes your report and badge links down, and takes back Liftoff’s access to your GitHub. What stays: the run records (without you in them), and payment records with your account’s id, the app’s short name and Stripe’s ids and amounts, but no name or email. To remove a single app, use its page.`),
+    p(`Account settings, then Delete account, removes your apps, imported code, run history and keys, deletes your vault at our AI provider, ends your Pro plans, takes your report and badge links down, and takes back Liftoff’s access to your GitHub. What stays: the run records (without you in them), and payment records with your account’s id, the app’s short name and Stripe’s ids and amounts, but no name or email. To remove a single app, use its page.`),
 
     h2('rights', 'Your rights'),
     p(`Depending on where you live (the EU, the UK and California, for example), you can ask to see your data, correct it, delete it, get a copy, or object to how we use it. Email ${f.email} and we’ll answer within a month. You can also complain to your local data protection authority.`),
 
     h2('security', 'Security'),
-    p('Keys are encrypted at rest, everything travels over HTTPS, the sign-in cookie can’t be read by scripts, your code runs only in Anthropic’s sandboxes and never on our server, and Liftoff’s checks only reach public addresses. No system is perfectly secure. If a breach affects your data, we tell you as the law requires.'),
+    p('Keys are encrypted at rest, everything travels over HTTPS, the sign-in cookie can’t be read by scripts, your code runs only in our AI provider’s sandboxes and never on our server, and Liftoff’s checks only reach public addresses. No system is perfectly secure. If a breach affects your data, we tell you as the law requires.'),
 
     h2('children', 'Children'),
     p('Liftoff is for adults, and isn’t meant for anyone under 18.'),

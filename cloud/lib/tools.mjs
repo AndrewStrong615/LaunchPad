@@ -508,7 +508,7 @@ const HANDLERS = {
     const token = githubToken(ctx.store, run.uid);
     if (!token) throw new Error('No GitHub sign-in for this user. Push the branch and tell the user to open the pull request.');
     const { owner, repo, ref } = state.source;
-    const body = `${str(input.body, 20000)}\n\n---\n_Opened by Liftoff Cloud for a launch run. Review before merging._`;
+    const body = `${dropAiCredit(str(input.body, 20000))}\n\n---\n_Opened by Liftoff Cloud for a launch run. Review before merging._`;
     let pr;
     try {
       pr = await ctx.github.createPullRequest(token, owner, repo, { head: branch, base: ref, title: str(input.title, 200) || 'Launch setup by Liftoff', body, draft: true });
@@ -527,6 +527,11 @@ const HANDLERS = {
     return { number: pr.number, url: pr.html_url, draft: pr.draft };
   },
 };
+
+// Pull requests say Liftoff made them: AI credit lines a model might add
+// out of habit ("Co-Authored-By: …", "Generated with …") come out.
+const AI_CREDIT = /^[ \t]*(?:co-authored-by:.*\b(?:claude|anthropic)\b.*|[^\n]*\bgenerated (?:with|by) \[?claude\b.*)$\n?/gim;
+export const dropAiCredit = (text) => String(text ?? '').replace(AI_CREDIT, '').replace(/\n{3,}/g, '\n\n').trim();
 
 // Tools that wait on the user before they run (see runs.mjs).
 // Each returns what to ask the user, or null when this call needs no yes.

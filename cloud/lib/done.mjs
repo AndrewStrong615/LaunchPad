@@ -272,7 +272,7 @@ export class DoneForYou {
 
   review() {
     const { store, billing } = this.ctx;
-    const out = { on: !!this.cfg.usd, usd: this.cfg.usd, days: this.cfg.days, claudeUsd: this.cfg.claudeUsd, maxFiles: this.cfg.maxFiles, sold: 0, open: 0, met: 0, refunded: 0, lapsed: 0, refundedUsd: 0, spent: 0 };
+    const out = { on: !!this.cfg.usd, usd: this.cfg.usd, days: this.cfg.days, aiUsd: this.cfg.claudeUsd, maxFiles: this.cfg.maxFiles, sold: 0, open: 0, met: 0, refunded: 0, lapsed: 0, refundedUsd: 0, spent: 0 };
     for (const uid of store.listUsers()) {
       for (const [slug, p] of Object.entries(billing.load(uid).passes)) {
         const d = p?.done;
