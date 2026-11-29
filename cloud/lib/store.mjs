@@ -193,19 +193,20 @@ export class Store {
     return state;
   }
 
-  saveApp(uid, state) {
-    state.updatedAt = new Date().toISOString();
+  // touch: false keeps updatedAt, for a change the person didn't make.
+  saveApp(uid, state, { touch = true } = {}) {
+    if (touch || !state.updatedAt) state.updatedAt = new Date().toISOString();
     const { root, ...rest } = state;
     writeJson(path.join(this.appDir(uid, state.slug), 'state.json'), rest);
     return state;
   }
 
   // Load, change synchronously, save. Returns the saved state.
-  updateApp(uid, slug, fn) {
+  updateApp(uid, slug, fn, opts) {
     const state = this.loadApp(uid, slug);
     if (!state) return null;
     fn(state);
-    return this.saveApp(uid, state);
+    return this.saveApp(uid, state, opts);
   }
 
   deleteApp(uid, slug) {

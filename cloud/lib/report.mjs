@@ -17,6 +17,7 @@ import { checklistFor, usesOf } from '../../lib/catalog.mjs';
 import { FEATURES, describe, featuresOf, knownFeatures, profileView } from '../../lib/profile.mjs';
 import { canProve, sellsWithStripe } from '../../lib/verify.mjs';
 import { STEPS } from '../../proof/protocol.mjs';
+import { LOGO_EXT, imageType, logoFile } from '../../lib/identity.mjs';
 import { stripeConnected as hasStripe, usesFor } from './accounts.mjs';
 import { DEFAULT_ASSISTANT } from './brand.mjs';
 import { HttpError } from './http.mjs';
@@ -28,6 +29,8 @@ const DAY = 86_400_000;
 const KEEP_REPORTS = 20;
 const REPORT_ID = /^rp_[A-Za-z0-9_-]{20}$/;
 const SHOT = /^\d{2}-[a-z-]{1,20}\.jpg$/;
+// The app's own logo, copied in when the report was made (lib/identity.mjs).
+export const REPORT_LOGO = /^logo\.(png|jpg|gif|webp|ico|svg)$/;
 const LABEL = Object.fromEntries(STEPS);
 
 // What must be proven for a certificate: the site is up on HTTPS with its
@@ -158,10 +161,18 @@ export async function createReport(ctx, uid, slug) {
     };
   }
 
+  // The app's own logo, kept with the report so the page still shows it after the code changes.
+  let logo = null;
+  const own = logoFile(state.root, state.logo);
+  if (own) {
+    logo = `logo.${LOGO_EXT[own.type]}`;
+    fs.writeFileSync(path.join(dir, logo), own.body, { mode: 0o600 });
+  }
+
   const report = {
     id,
     createdAt: new Date(now).toISOString(),
-    app: { name: state.name, framework: state.framework, platforms: state.platforms, liveUrl: state.liveUrl || null, profile: profileFacts(state) },
+    app: { name: state.name, logo, framework: state.framework, platforms: state.platforms, liveUrl: state.liveUrl || null, profile: profileFacts(state) },
     certified: a.certified,
     missing: a.missing,
     score: a.score,
@@ -207,6 +218,17 @@ export function reportShot(ctx, uid, slug, id, file) {
   if (!REPORT_ID.test(id || '') || !SHOT.test(file || '')) return null;
   try {
     return fs.readFileSync(path.join(reportsDir(ctx, uid, slug), id, file));
+  } catch {
+    return null;
+  }
+}
+
+export function reportLogo(ctx, uid, slug, id, file) {
+  if (!REPORT_ID.test(id || '') || !REPORT_LOGO.test(file || '')) return null;
+  try {
+    const body = fs.readFileSync(path.join(reportsDir(ctx, uid, slug), id, file));
+    const type = imageType(body);
+    return type ? { body, type } : null;
   } catch {
     return null;
   }
@@ -387,7 +409,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
 <meta name="robots" content="noindex"><title>${esc(r.app.name)}: launch report · Liftoff</title>
 ${embed ? '<base target="_blank"><script src="/theme.js"></script>' : ''}<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head><body><main>
 ${embed ? '' : `<header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>Launch report</span></header>`}
-<h1>${esc(r.app.name)}</h1><p class="meta">${[esc(r.app.framework), esc((r.app.platforms || []).join(', ')), live].filter(Boolean).join(' · ')}</p>
+<h1>${REPORT_LOGO.test(r.app.logo || '') ? `<img class="app-logo" src="${esc(`/r/${r.id}/${r.app.logo}`)}" alt="">` : ''}${esc(r.app.name)}</h1><p class="meta">${[esc(r.app.framework), esc((r.app.platforms || []).join(', ')), live].filter(Boolean).join(' · ')}</p>
 ${verdict}
 ${since}
 ${tailored}
