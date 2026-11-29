@@ -19,6 +19,7 @@
 
   Object.assign(Board.ICONS, {
     terminal: '<path d="m5 7 5 5-5 5M12 19h7"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
     github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
     refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
@@ -312,7 +313,9 @@
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, icon('github'), 'Import'),
       C.me && !signedIn ? h('span', { class: 'small' }, C.me.github.problem
         ? 'Public repos still import. Sign in to GitHub again (at the top of the page) to pick from your repositories and import private ones.'
-        : 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null));
+        : canConnectGitHub() ? 'Public repos work as is. Connect GitHub to pick yours and import private ones.'
+          : 'Public repos work as is. For private ones, sign in with GitHub or connect a GitHub token on Accounts.') : null,
+      C.me && !signedIn && !C.me.github.problem && canConnectGitHub() ? connectGitHubBtn('#!add', 'btn quiet') : null));
 
     const upload = (f) => {
       if (!f) return;
@@ -417,7 +420,9 @@
   const firstName = () => {
     const u = C.me?.user;
     if (!u || u.via === 'local') return null;
-    return (u.name || u.login || '').trim().split(/\s+/)[0] || null;
+    // An email address is no name to greet someone by.
+    const name = u.name || (String(u.login || '').includes('@') ? '' : u.login) || '';
+    return name.trim().split(/\s+/)[0] || null;
   };
   const pctOf = (a) => {
     const total = a.stepsTotal + a.checksTotal;
@@ -505,7 +510,9 @@
     if (!canListRepos() || C.reposFailed) {
       return h('section', { class: 'card ob-panel', key: 'link' }, h('div', { class: 'card-pad' },
         obLinkForm(),
-        h('p', { class: 'small' }, C.reposFailed ? 'Couldn’t list your repositories just now. Paste a link instead.' : 'Public repositories import as they are. For a private one, sign in with GitHub or add a GitHub token under Accounts first.')));
+        canConnectGitHub() && !C.reposFailed
+          ? h('div', { class: 'ob-connect' }, h('p', { class: 'small' }, 'Public repositories import as they are. Connect GitHub to pick yours, import private ones and get pull requests.'), connectGitHubBtn('#!welcome'))
+          : h('p', { class: 'small' }, C.reposFailed ? 'Couldn’t list your repositories just now. Paste a link instead.' : 'Public repositories import as they are. For a private one, sign in with GitHub or add a GitHub token under Accounts first.')));
     }
     if (!C.repos) {
       return h('section', { class: 'card ob-panel', key: 'loading', 'aria-busy': 'true' },
@@ -866,6 +873,11 @@
   // in again gives Liftoff a new one and comes back to this same view.
   const signInAgainHref = () => `/auth/github${location.hash ? `?next=${encodeURIComponent(location.hash)}` : ''}`;
   const canSignInAgain = () => !!(C.me?.github.oauth && C.me.github.signedIn);
+  // Signed in with Google, Apple or email (lib/signin.mjs): GitHub can join
+  // the account, and comes back to this same view.
+  const canConnectGitHub = () => !!(C.me?.github.oauth && !C.me.github.signedIn && C.me.user.via !== 'local');
+  const connectGitHubHref = (back) => `/auth/github?next=${encodeURIComponent(back || location.hash || '#!settings')}`;
+  const connectGitHubBtn = (back, cls = 'btn') => h('a', { class: cls, href: connectGitHubHref(back) }, icon('github'), 'Connect GitHub');
   function githubNotice() {
     const p = C.me?.github.problem;
     if (!p) return null;
@@ -979,19 +991,29 @@
         h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Welcome')) : null);
   }
 
+  // How someone signs in (lib/signin.mjs), as the profile card names it.
+  const WAY = { github: 'GitHub', google: 'Google', apple: 'Apple', email: 'Email code' };
   function profileCard(me) {
     const u = me.user;
     const github = u.via === 'github';
+    const local = u.via === 'local';
+    const ways = (u.methods || []).filter((m) => m !== 'email' || me.signin?.email || u.via === 'email');
+    const about = local ? 'This is the local developer account, for running Liftoff Cloud on your own machine.'
+      : github ? (u.methods || []).length > 1 ? 'You can sign in with any of these. Your GitHub username is your Liftoff name.' : 'Your name and picture come from GitHub and update each time you sign in.'
+        : u.via === 'google' ? 'Your name and picture come from Google and update each time you sign in.'
+          : u.via === 'apple' ? 'You sign in with your Apple Account.'
+            : 'You sign in with a code sent to your email.';
     return h('section', { class: 'card narrow profile' },
       meAvatar(u, 'lg'),
       h('div', { class: 'grow' },
         h('h2', {}, u.name || u.login),
         h('div', { class: 'meta' },
-          h('span', {}, `@${u.login}`),
-          h('span', { class: 'pill sm' }, github ? [icon('github'), 'GitHub sign-in'] : [icon('terminal'), 'Signed in on this machine']),
+          github ? h('span', {}, `@${u.login}`) : u.email && u.name ? h('span', {}, u.email) : null,
+          local ? h('span', { class: 'pill sm' }, icon('terminal'), 'Signed in on this machine')
+            : ways.map((m) => h('span', { class: 'pill sm', key: m }, m === 'github' ? icon('github') : null, `${WAY[m]} sign-in`)),
           u.createdAt ? h('span', {}, `Joined ${longDate(u.createdAt)}`) : null,
           h('span', {}, Board.plural(state.apps.length, 'app'))),
-        h('p', { class: 'small' }, github ? 'Your name and picture come from GitHub and update each time you sign in.' : 'This is the local developer account, for running Liftoff Cloud on your own machine.')),
+        h('p', { class: 'small' }, about)),
       github ? h('a', { class: 'btn quiet', href: `https://github.com/${encodeURIComponent(u.login)}`, target: '_blank', rel: 'noopener' }, 'GitHub profile', icon('external')) : null);
   }
 
@@ -1036,9 +1058,12 @@
           h('span', { class: 'tile' }, icon('github')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'GitHub'),
             h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.' : 'Liftoff can read your public repos.'}`
-              : gh.token ? 'Using the GitHub token you added under Accounts.' : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.')),
+              : gh.token ? 'Using the GitHub token you added under Accounts.'
+                : canConnectGitHub() ? 'Not connected. Connect it to import your repos and get pull requests. It joins this account, so you can sign in with either.'
+                  : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.')),
           gh.signedIn ? h('a', { class: 'btn quiet', href: 'https://github.com/settings/applications', target: '_blank', rel: 'noopener', title: 'See or take back the access you gave Liftoff Cloud' }, 'Manage on GitHub', icon('external'))
-            : h('span', { class: 'pill sm' + (gh.token ? ' good' : '') }, gh.token ? 'Token' : 'Not connected')),
+            : canConnectGitHub() ? connectGitHubBtn('#!settings')
+              : h('span', { class: 'pill sm' + (gh.token ? ' good' : '') }, gh.token ? 'Token' : 'Not connected')),
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('key')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Service keys'),
@@ -1248,7 +1273,7 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
@@ -1265,6 +1290,29 @@
           h('ul', { class: 'legal-missing' }, missing.map((m) => h('li', { key: m.env }, h('b', { class: 'mono' }, m.env), h('span', { class: 'small' }, `${m.label}: ${m.hint}`)))),
         ] : h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, 'Every detail is filled in.')),
         h('div', { class: 'row legal-open' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))));
+  }
+
+  // Ways to sign in besides GitHub (admins only, lib/signin.mjs): which are
+  // on, and for the rest, where to register and the addresses to give.
+  function signinSetupCard(list) {
+    const on = list.filter((x) => x.on).length;
+    const copyRow = (label, value, what) => h('div', { class: 'small copy-row' }, `${label} `, h('code', { class: 'mono' }, value), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${what}`, onclick: () => Board.copy(value) }, icon('copy')));
+    return h('section', { class: 'card narrow connect-setup' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Sign-in methods'), h('span', { class: 'count' }, `${on}/${list.length}`), h('span', { class: 'end pill sm' }, 'Admin')),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small' }, 'GitHub stays the main way in and is marked as recommended. These show on the sign-in page once their settings are in Render, under Environment.'),
+        h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
+          h('span', { class: 'tile' }, icon(x.id === 'email' ? 'mail' : x.id === 'apple' ? 'phone' : 'globe')),
+          h('div', { class: 'grow' },
+            h('div', { class: 'name' }, x.label, x.on ? h('span', { class: 'pill sm good' }, 'On') : h('span', { class: 'pill sm' }, 'Not set up')),
+            x.on ? (x.id === 'email' ? h('div', { class: 'small' }, `${Board.plural(x.today || 0, 'code')} sent today.`) : null) : [
+              h('div', { class: 'small' }, `Create ${x.kind}: `, h('a', { href: x.register, target: '_blank', rel: 'noopener' }, 'open', ' ', icon('external'))),
+              x.origin ? copyRow('Origin', x.origin, `${x.label}'s origin`) : null,
+              x.domain ? copyRow('Domain', x.domain, `${x.label}'s domain`) : null,
+              x.callback ? copyRow(x.id === 'apple' ? 'Return URL' : 'Callback', x.callback, `${x.label}'s callback address`) : null,
+              h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])),
+              h('div', { class: 'small' }, x.cost),
+            ]))))));
   }
 
   // One-click connect (admins only): which services have it, and for the
@@ -3218,6 +3266,19 @@
       }), 0);
     }
   } catch {}
+
+  // Back from connecting GitHub to an account made with Google, Apple or email.
+  {
+    const q = new URLSearchParams(location.search);
+    const said = {
+      connected: 'GitHub connected. Your repos are ready to import.',
+      taken: 'That GitHub account has its own Liftoff account. Sign out, then sign in with GitHub to use it.',
+    }[q.get('github')];
+    if (said) {
+      history.replaceState(history.state, '', location.pathname + location.hash);
+      setTimeout(() => toast(said, q.get('github') === 'taken' ? { bad: true } : undefined), 600);
+    }
+  }
 
   // Back from connecting a service in one click (lib/connect.mjs).
   {

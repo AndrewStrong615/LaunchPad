@@ -30,6 +30,7 @@ import { isRunId, isSlug } from './store.mjs';
 import { fixList } from './digest.mjs';
 import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
 import { PROVIDERS } from './connect.mjs';
+import { cleanEmail, maskEmail } from './signin.mjs';
 import { renderResults } from './outcomes.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportLogo, reportShot, reportView } from './report.mjs';
 
@@ -52,6 +53,13 @@ const BADGE_PATH = /^\/b\/(bd_[A-Za-z0-9_-]{20})(\.svg)?$/;
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|fetch|curl|wget|python|node|go-http/i;
 const SID_COOKIE = 'lc_sid';
 const STATE_COOKIE = 'lc_oauth';
+// Signing in with Google or Apple (lib/signin.mjs): state, nonce and PKCE
+// verifier until the provider sends the person back. And which emailed code
+// this browser asked for.
+const SIGNIN_COOKIE = 'lc_signin';
+const EMAIL_COOKIE = 'lc_email';
+const SIGNIN_PATH = /^\/auth\/(google|apple)(\/callback|\/finish)?$/;
+const PROVIDER_LABEL = { github: 'GitHub', google: 'Google', apple: 'Apple', email: 'Email' };
 // One-click account connect (lib/connect.mjs): where the person was, and the
 // state and PKCE verifier, until the service sends them back.
 const CONNECT_COOKIE = 'lc_connect';
@@ -73,6 +81,13 @@ function prefsOf(user) {
   };
 }
 const publicPrefs = (prefs) => ({ theme: prefs.theme, tier: tierOf(prefs.model), onboarded: prefs.onboarded });
+
+// How an account signs in: GitHub once it's connected, otherwise the way it
+// was made (lib/signin.mjs), or the local developer account.
+export const viaOf = (user) => (user.githubId ? 'github' : user.googleSub ? 'google' : user.appleSub ? 'apple' : user.email ? 'email' : 'local');
+// Every way into this account. An account with an address can also get an emailed code.
+export const methodsOf = (user) => [user.githubId && 'github', user.googleSub && 'google', user.appleSub && 'apple', user.email && 'email'].filter(Boolean);
+const timingSame = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 // What "Found in your code" lists: the scan's findings, and the security
 // checks Verify ran on the code (an ownership hole, a package with a known
@@ -141,11 +156,14 @@ export function createApp(ctx) {
   // the safer-key advice in the assistant's name.
   const accountsOf = (uid) => {
     const last = ctx.keylog.last(uid);
+    // GitHub, for someone who signed in with Google, Apple or email: one click joins it to their account.
+    const user = store.getUser(uid);
+    const joinGitHub = github.oauthEnabled && user && !user.githubId && methodsOf(user).length > 0 ? { start: '/auth/github' } : null;
     return listUserAccounts(store, uid).map((a) => ({
       ...a,
       safer: a.safer?.replaceAll('{assistant}', config.assistant) ?? null,
       // One click instead of a key, where Liftoff has an OAuth app with the service (lib/connect.mjs).
-      connect: a.custom ? null : ctx.connect.view(a.id),
+      connect: a.custom ? null : a.id === 'github' ? joinGitHub : ctx.connect.view(a.id),
       ...(last[a.id] ? { lastUse: last[a.id] } : {}),
     }));
   };
@@ -238,6 +256,129 @@ export function createApp(ctx) {
     });
   }
 
+  // ---------- Google, Apple and email (lib/signin.mjs) ----------
+
+  // The account Google, Apple or an emailed code says this is: the one that
+  // way in already belongs to, else the account with the same checked email
+  // address (the same person, another way in), else a new one. Null when a
+  // new account would go over the network's sign-ups for today (lib/guard.mjs).
+  function accountFor(req, kind, profile) {
+    const field = { google: 'googleSub', apple: 'appleSub', email: 'email' }[kind];
+    const value = kind === 'email' ? profile.email : profile.sub;
+    const email = profile.emailVerified ? profile.email : null;
+    let user = store.findUserBy(kind, value) || (kind !== 'email' && email ? store.findUserBy('email', email) : null);
+    if (!user) {
+      if (knownClient(req, config.production) && !ctx.guard.signup(clientOf(req))) return null;
+      // An address can't be a GitHub username, so it never matches the admin or free lists by accident.
+      const login = email || `${kind}:${crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 10)}`;
+      return store.createUser({ login, name: profile.name || null, avatar: profile.avatar || null, githubId: null, email, [field]: value, via: kind });
+    }
+    const next = { ...user, [field]: value };
+    if (!user.email && email) next.email = email;
+    // Google's name and picture update on each sign-in, unless GitHub gives them.
+    if (!user.githubId) {
+      if (profile.name) next.name = profile.name;
+      if (profile.avatar) next.avatar = profile.avatar;
+    }
+    return store.saveUser(next);
+  }
+
+  // Signed in: a new session in place of whatever this browser had. `clear`
+  // takes the sign-in's own cookie away. Email sign-in answers in JSON.
+  function signInAs(req, res, kind, profile, { next = '', clear = null, json = false } = {}) {
+    const user = accountFor(req, kind, profile);
+    if (!user) {
+      if (json) throw new HttpError(429, 'Too many new accounts from this network today. Try again tomorrow.');
+      return redirect(res, '/login?error=signups', clear ? { 'set-cookie': clear } : {});
+    }
+    const before = signedIn(req);
+    if (before) store.deleteSession(before.sid);
+    const sid = store.createSession(user.id);
+    const cookies = [cookie(SID_COOKIE, sid, { maxAge: 30 * 86400, secure }), clear].filter(Boolean);
+    const to = NEXT.test(next || '') ? `/${next}` : '/';
+    if (json) return send(res, 200, { next: to }, undefined, { 'set-cookie': cookies });
+    return redirect(res, to, { 'set-cookie': cookies });
+  }
+
+  // What this browser kept when it left for Google or Apple.
+  function savedSignin(req, id) {
+    const raw = unsign(store.keys, parseCookies(req)[SIGNIN_COOKIE] || '');
+    try {
+      const v = raw ? JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) : null;
+      return v && v.p === id && typeof v.s === 'string' && typeof v.n === 'string' ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function signinRoute(req, res, url, m) {
+    const id = m[1];
+    if (!ctx.signin.on(id)) throw new HttpError(404, `${PROVIDER_LABEL[id]} sign-in is not set up on this server.`);
+    limit(`auth:${clientOf(req)}`, 30, 60000);
+    const clear = cookie(SIGNIN_COOKIE, '', { maxAge: 0, secure, path: '/auth' });
+    if (!m[2] && req.method === 'GET') {
+      const { location, state, nonce, verifier } = ctx.signin.start(id);
+      const next = NEXT.test(url.searchParams.get('next') || '') ? url.searchParams.get('next') : '';
+      const value = Buffer.from(JSON.stringify({ p: id, s: state, n: nonce, v: verifier || null, x: next })).toString('base64url');
+      return redirect(res, location, { 'set-cookie': cookie(SIGNIN_COOKIE, sign(store.keys, value), { maxAge: 600, secure, path: '/auth' }) });
+    }
+    const saved = savedSignin(req, id);
+    const fail = (error) => redirect(res, `/login?error=${error}&with=${id}`, { 'set-cookie': clear });
+    let back = null;
+    if (id === 'google' && m[2] === '/callback' && req.method === 'GET') {
+      back = { state: url.searchParams.get('state') || '', error: url.searchParams.get('error'), code: url.searchParams.get('code') };
+    } else if (id === 'apple' && m[2] === '/finish' && req.method === 'GET') {
+      // Apple's answer, posted to /auth/apple/callback a moment ago (lib/signin.mjs appleHandoff).
+      back = ctx.signin.takeHandoff(url.searchParams.get('k'));
+      if (!back) return fail('state');
+    } else throw new HttpError(404, 'Not found');
+    // The answer must be for the sign-in this browser started.
+    if (!saved || !timingSame(back.state, saved.s)) return fail('state');
+    if (back.error || !(back.code || back.idToken)) return fail('denied');
+    let profile;
+    try {
+      profile = id === 'google' ? await ctx.signin.googleProfile(back.code, saved.v, saved.n) : await ctx.signin.appleProfile(back.idToken, saved.n, back.user);
+    } catch (e) {
+      console.error(`[liftoff-cloud] ${id} sign-in:`, e?.message || e);
+      return fail('failed');
+    }
+    // Liftoff finds people by a checked address; Google always has one.
+    if (id === 'google' && !(profile.email && profile.emailVerified)) return fail('unverified');
+    return signInAs(req, res, id, profile, { next: saved.x, clear });
+  }
+
+  async function emailRoute(req, res, url) {
+    if (!ctx.signin.email) throw new HttpError(404, 'Email sign-in is not set up on this server.');
+    const ip = clientOf(req);
+    const clear = cookie(EMAIL_COOKIE, '', { maxAge: 0, secure, path: '/auth/email' });
+    if (url.pathname === '/auth/email' && req.method === 'POST') {
+      limit(`email:${ip}`, 10, 3600000);
+      const email = cleanEmail((await readJson(req)).email);
+      if (!email) throw new HttpError(400, 'Enter an email address, like you@example.com.');
+      // A new account would be turned away anyway: say so before sending anything.
+      if (!store.findUserBy('email', email) && knownClient(req, config.production) && !ctx.guard.signupOpen(ip)) {
+        throw new HttpError(429, 'Too many new accounts from this network today. Try again tomorrow.');
+      }
+      const id = await ctx.signin.sendCode(email);
+      return send(res, 200, { sent: true, to: maskEmail(email) }, undefined, { 'set-cookie': cookie(EMAIL_COOKIE, sign(store.keys, id), { maxAge: 900, secure, path: '/auth/email' }) });
+    }
+    if (url.pathname === '/auth/email/code' && req.method === 'POST') {
+      limit(`email-code:${ip}`, 30, 600000);
+      const typed = (await readJson(req)).code;
+      const id = unsign(store.keys, parseCookies(req)[EMAIL_COOKIE] || '');
+      if (!id) throw new HttpError(400, 'That code expired. Ask for a new one.');
+      return signInAs(req, res, 'email', { email: ctx.signin.useCode(id, typed), emailVerified: true }, { clear, json: true });
+    }
+    // The link in the email opens the sign-in page, which posts its token here
+    // when the person presses Sign in, so a mail scanner opening it uses nothing up.
+    if (url.pathname === '/auth/email/link' && req.method === 'POST') {
+      limit(`email-code:${ip}`, 30, 600000);
+      const token = (await readJson(req)).token;
+      return signInAs(req, res, 'email', { email: ctx.signin.useLink(token), emailVerified: true }, { clear, json: true });
+    }
+    throw new HttpError(404, 'Not found');
+  }
+
   function page(res, file) {
     send(res, 200, fs.readFileSync(path.join(PUBLIC, file), 'utf8'), 'text/html; charset=utf-8');
   }
@@ -281,6 +422,23 @@ export function createApp(ctx) {
       const { token, scope } = await github.exchangeCode(url.searchParams.get('code') || '');
       const gh = await github.getUser(token);
       let user = store.findUserByGithubId(gh.id);
+      const before = signedIn(req);
+      // Connecting GitHub to an account made with Google, Apple or email
+      // (lib/signin.mjs): it joins that account instead of signing in to another.
+      const joining = before && !before.user.githubId && methodsOf(before.user).length > 0;
+      if (joining) {
+        const back = NEXT.test(next) ? next : '#!settings';
+        const clearState = cookie(STATE_COOKIE, '', { maxAge: 0, secure });
+        if (user && user.id !== before.user.id) return redirect(res, `/?github=taken${back}`, { 'set-cookie': clearState });
+        // The GitHub username becomes the account's, as for anyone who signs in with GitHub.
+        user = store.saveUser({ ...before.user, githubId: gh.id, login: gh.login, name: before.user.name || gh.name || gh.login, avatar: before.user.avatar || gh.avatar_url || null });
+        const secrets = store.getSecrets(user.id);
+        secrets.github = store.encrypt(token);
+        secrets.githubScope = scope;
+        delete secrets.githubRefused;
+        store.saveSecrets(user.id, secrets);
+        return redirect(res, `/?github=connected${back}`, { 'set-cookie': clearState });
+      }
       // New accounts from one network each day are capped, so nobody farms
       // free accounts from one machine (lib/guard.mjs). Signing in again is
       // never capped, and nobody is when callers can't be told apart.
@@ -294,10 +452,12 @@ export function createApp(ctx) {
       delete secrets.githubRefused;
       store.saveSecrets(user.id, secrets);
       // Signing in again from inside the app replaces this browser's session.
-      const before = signedIn(req);
       if (before?.user.id === user.id) store.deleteSession(before.sid);
       return startSession(res, user.id, NEXT.test(next) ? `/${next}` : '/');
     }
+    const oidc = SIGNIN_PATH.exec(url.pathname);
+    if (oidc) return signinRoute(req, res, url, oidc);
+    if (url.pathname === '/auth/email' || url.pathname.startsWith('/auth/email/')) return emailRoute(req, res, url);
     if (url.pathname === '/auth/dev' && req.method === 'POST') {
       if (!config.devLogin) throw new HttpError(404, 'Not found');
       return startSession(res, devUser().id);
@@ -419,12 +579,14 @@ export function createApp(ctx) {
       const ready = ctx.guard.readyFor(uid, runs.readiness());
       const secrets = store.getSecrets(uid);
       return ok({
-        user: { login: user.login, name: user.name, avatar: user.avatar, createdAt: user.createdAt || null, via: user.githubId ? 'github' : 'local' },
+        user: { login: user.login, name: user.name, avatar: user.avatar, createdAt: user.createdAt || null, via: viaOf(user), email: user.email || null, methods: methodsOf(user) },
         prefs: publicPrefs(prefsOf(user)),
         assistant: { name: config.assistant },
         // problem: GitHub turned down every token Liftoff has ('signin' or 'token', lib/github-auth.mjs).
         github: { signedIn: !!secrets.github, token: !!githubToken(store, uid), oauth: github.oauthEnabled, scope: secrets.github ? secrets.githubScope || '' : null, problem: githubProblem(store, uid) },
         claude: ready,
+        // The ways in besides GitHub this server has (lib/signin.mjs).
+        signin: ctx.signin.options(),
         tiers: meTiers(uid),
         limits: { uploadMb: Math.round(config.maxUploadBytes / 1048576), runBudgetTokens: tokens(config.runBudgetUsd), topUpTokens: tokens(10), maxRuns: config.maxRunsPerUser },
         settings: CONFIG_KEYS,
@@ -433,6 +595,8 @@ export function createApp(ctx) {
         legal: ctx.records.isAdmin(user) ? { missing: legalMissing(config), payments: ctx.billing.enabled } : null,
         // Admins see which services have one-click connect, and what to register for the rest.
         connectSetup: ctx.records.isAdmin(user) ? ctx.connect.setup() : null,
+        // Admins see which ways in besides GitHub are on, and what to register for the rest (lib/signin.mjs).
+        signinSetup: ctx.records.isAdmin(user) ? ctx.signin.setup() : null,
         // Admins can start a run on a chosen engine, to compare them (lib/engine.mjs).
         engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, name: x.name, effort: x.effort }; }) } : null,
         alerts: ctx.alerts.view(uid),
@@ -965,6 +1129,16 @@ export function createApp(ctx) {
         const raw = await readRaw(req, 512 * 1024);
         return send(res, 200, await ctx.billing.webhook(raw.toString('utf8'), req.headers['stripe-signature']));
       }
+      // Apple posts its sign-in answer from appleid.apple.com, so it can't
+      // pass the origin check. It's only kept for the browser to collect
+      // (lib/signin.mjs appleHandoff); nothing is signed in from here.
+      if (url.pathname === '/auth/apple/callback' && req.method === 'POST') {
+        if (!ctx.signin.apple) throw new HttpError(404, 'Not found');
+        limit(`auth:${clientOf(req)}`, 30, 60000);
+        const form = new URLSearchParams((await readRaw(req, 16 * 1024)).toString('utf8'));
+        res.writeHead(303, { location: `/auth/apple/finish?k=${ctx.signin.appleHandoff(form)}`, 'cache-control': 'no-store' });
+        return res.end();
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         // Writes only from this site's own pages.
         if (req.headers.origin !== origin) throw new HttpError(403, 'Bad origin');
@@ -991,10 +1165,11 @@ export function createApp(ctx) {
           return send(res, 200, renderResults(ctx.outcomes.published()), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
         }
         if (url.pathname === '/login') {
-          if (signedIn(req)) return redirect(res, '/');
+          // The link in a sign-in email opens this page even for someone signed in.
+          if (signedIn(req) && !url.searchParams.has('signin')) return redirect(res, '/');
           return page(res, 'login.html');
         }
-        if (url.pathname === '/login/options') return send(res, 200, { github: github.oauthEnabled, dev: config.devLogin, assistant: config.assistant });
+        if (url.pathname === '/login/options') return send(res, 200, { github: github.oauthEnabled, ...ctx.signin.options(), dev: config.devLogin, assistant: config.assistant });
         if (url.pathname === '/billing/done') {
           // Back from Stripe Checkout: the pass or Pro is granted from Stripe's own record of it.
           const me = signedIn(req);

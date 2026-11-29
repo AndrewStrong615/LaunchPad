@@ -9,6 +9,7 @@
 //   users/<uid>/apps/<slug>/watch.json  uptime samples, daily checks, incidents (lib/watch.mjs)
 //   sessions/<sid>.json                sign-in sessions (each names its user)
 //   github/<id>.json                   GitHub user id -> uid
+//   identities/<kind>/<hash>.json      Google or Apple account, or an email address -> uid (lib/signin.mjs)
 //   public/<id>.json                   a shared report or badge link -> { uid, slug }
 //   records/runs/<id>.json             anonymous run records (lib/records.mjs), kept after deletes
 //
@@ -26,6 +27,8 @@ export const PUBLIC_ID = /^(rp|bd)_[A-Za-z0-9_-]{20}$/;
 const RUN = /^r_[a-z0-9]{6,32}$/;
 const SID = /^[A-Za-z0-9_-]{40,64}$/;
 const SESSION_DAYS = 30;
+// Ways in besides GitHub, and the user field each one is kept in.
+const IDENTITIES = new Map([['google', 'googleSub'], ['apple', 'appleSub'], ['email', 'email']]);
 
 export function readJson(file, fallback = null) {
   try {
@@ -73,10 +76,38 @@ export class Store {
   }
 
   saveUser(user) {
+    const before = this.getUser(user.id);
     user.updatedAt = new Date().toISOString();
     writeJson(path.join(this.userDir(user.id), 'user.json'), user);
     if (user.githubId) writeJson(path.join(this.dir, 'github', `${Number(user.githubId)}.json`), { uid: user.id });
+    // How Google, Apple and email sign-ins find this account. A value that
+    // changed (a new email address) stops pointing here.
+    for (const [kind, field] of IDENTITIES) {
+      const was = before?.[field];
+      if (was && was !== user[field]) this.unlinkIdentity(kind, was, user.id);
+      if (user[field]) writeJson(this.identityFile(kind, user[field]), { uid: user.id });
+    }
     return user;
+  }
+
+  identityFile(kind, value) {
+    const key = crypto.createHash('sha256').update(`${kind}:${kind === 'email' ? String(value).toLowerCase() : String(value)}`).digest('hex');
+    return path.join(this.dir, 'identities', kind, `${key}.json`);
+  }
+
+  unlinkIdentity(kind, value, uid) {
+    const file = this.identityFile(kind, value);
+    if (readJson(file)?.uid === uid) fs.rmSync(file, { force: true });
+  }
+
+  // The account a Google or Apple sign-in, or an email address, belongs to.
+  findUserBy(kind, value) {
+    if (!IDENTITIES.has(kind) || !value) return null;
+    const ref = readJson(this.identityFile(kind, value));
+    const user = ref ? this.getUser(ref.uid) : null;
+    // A leftover pointer (the account moved on to another address) counts for nothing.
+    const field = IDENTITIES.get(kind);
+    return user && String(user[field]).toLowerCase() === String(value).toLowerCase() ? user : null;
   }
 
   // Every user id on the server (the watcher walks them for apps to check).
@@ -162,6 +193,7 @@ export class Store {
       const ref = path.join(this.dir, 'github', `${Number(user.githubId)}.json`);
       if (readJson(ref)?.uid === uid) fs.rmSync(ref, { force: true });
     }
+    for (const [kind, field] of IDENTITIES) if (user?.[field]) this.unlinkIdentity(kind, user[field], uid);
     this.endSessions(uid);
   }
 

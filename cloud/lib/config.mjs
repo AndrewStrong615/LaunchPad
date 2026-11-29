@@ -8,6 +8,7 @@ import { connectConfig } from './connect.mjs';
 import { helpConfig } from './help.mjs';
 import { liteSteps } from './engine.mjs';
 import { guardConfig } from './guard.mjs';
+import { signinConfig } from './signin.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -68,6 +69,10 @@ export function loadConfig(env = process.env) {
       api: env.GITHUB_API_URL || 'https://api.github.com',
       web: env.GITHUB_WEB_URL || 'https://github.com',
     },
+    // Signing in with Google, Apple or an emailed code (lib/signin.mjs), each
+    // off until its LIFTOFF_SIGNIN_* settings are set. GitHub stays the
+    // recommended way in.
+    signin: signinConfig(env, production),
     // A one-click local sign-in for running Liftoff Cloud on your own machine.
     devLogin: env.LIFTOFF_DEV_LOGIN === '1' && !production,
     anthropic: {

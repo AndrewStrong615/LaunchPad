@@ -26,6 +26,7 @@ import { Connect } from './lib/connect.mjs';
 import { Alerts } from './lib/alerts.mjs';
 import { Help } from './lib/help.mjs';
 import { Guard } from './lib/guard.mjs';
+import { SignIn } from './lib/signin.mjs';
 import { createApp } from './lib/app.mjs';
 import { provision } from './lib/provision.mjs';
 import { modelFor } from './lib/agent.mjs';
@@ -67,6 +68,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.alerts = new Alerts(ctx);
   ctx.help = new Help(ctx, { now: watch?.now });
   ctx.guard = new Guard(ctx, { now: watch?.now });
+  ctx.signin = new SignIn(ctx, fetch || globalThis.fetch, { now: watch?.now });
   ctx.watch.on((uid, slug, ev) => ctx.alerts.incident(uid, slug, ev));
   return ctx;
 }
@@ -115,7 +117,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const { ctx, stop, resumed } = await startCloud(config);
   const ready = ctx.runs.readiness();
   console.log(`Liftoff Cloud on ${config.publicUrl} (listening on ${config.host}:${config.port})`);
-  console.log(`  sign-in: ${ctx.github.oauthEnabled ? 'GitHub' : 'GitHub not set up'}${config.devLogin ? ' + local dev login' : ''}`);
+  const others = ['google', 'apple', 'email'].filter((id) => ctx.signin.on(id));
+  console.log(`  sign-in: ${ctx.github.oauthEnabled ? 'GitHub' : 'GitHub not set up'}${others.length ? ` + ${others.join(', ')}` : ''}${config.devLogin ? ' + local dev login' : ''}`);
   console.log(`  purchase test: ${ctx.proof.enabled ? `test browser at ${config.proof.url}` : config.proof.problem || 'off (set LIFTOFF_PROOF_URL and LIFTOFF_PROOF_SECRET)'}`);
   const pay = config.billing;
   console.log(`  Launch Pass: ${ctx.billing.enabled ? `$${pay.passUsd} with $${pay.claudeUsd} of Claude time, shown as ${tokenWord(toTokens(pay.claudeUsd, config.tokensPerUsd))} (Stripe ${/^(sk|rk)_live_/.test(pay.secretKey) ? 'live' : 'test'} mode${pay.webhookSecret ? '' : ', no webhook secret'})` : 'off, everything is free (set LIFTOFF_STRIPE_SECRET_KEY)'}`);

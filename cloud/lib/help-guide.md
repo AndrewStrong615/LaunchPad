@@ -19,6 +19,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 ## Adding an app
 
 - **From GitHub**: search your repositories or paste a link. Private repositories need you signed in with GitHub, with access to that repository.
+- **Signed in with Google, Apple or email?** Public repos import by link, and zips work. *Connect GitHub* (on the Add page, Accounts or Account settings) adds GitHub to the same account, to pick your repos, import private ones and get pull requests. After that you can sign in either way. GitHub is the recommended way to use Liftoff.
 - **Upload a zip** of the code (up to {uploadMb} MB). Leave out node_modules and build folders.
 - Liftoff reads the code (it never runs it): the framework, platforms (web, iOS, Android), sign-in, payments and services it uses, plus an App Store pre-scan and a search for leaked secret keys. This is free.
 - **Rescan** (top of the app page) fetches the code again and runs Verify, for example after you push a fix.
@@ -115,7 +116,9 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **Verify skips site checks**: there's no live address. Add it under *Already live?* on the Live tab.
 - **"I ticked everything and Verify did nothing"**: shield checks can't be ticked by hand, and Verify can only prove what it can reach. The *Last Verify* line has a button for each thing the waiting checks need.
 - **"My ticks don't change readiness" / "Verify kept my ticks"**: that's on purpose. Ticks on *Your own checklist* are notes for the owner; readiness only counts what Liftoff proved, and Verify never changes the owner's own ticks.
-- **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts.
+- **A private repository doesn't show up**: sign in with GitHub again and allow access to that repository, or add a GitHub token on Accounts. Signed in another way: press *Connect GitHub* first.
+- **No sign-in code arrived**: check spam, wait a minute, then ask again (a new code replaces the last one). Codes work for 15 minutes, in the browser that asked; the link in the email works on any device. Or sign in another way.
+- **"That GitHub account has its own Liftoff account"**: sign out, then sign in with GitHub to use that account.
 - **A run is paused at budget**: it reached its token cap. Add tokens and continue, or stop it.
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.
 - **Runs or reports are locked**: the app needs a Launch Pass (Plan tab).

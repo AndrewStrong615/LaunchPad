@@ -393,6 +393,15 @@ export class Guard {
     return true;
   }
 
+  // Whether a new account from this address would still be let in, without
+  // counting one (email sign-in asks before it sends a code).
+  signupOpen(ip) {
+    const max = this.cfg.signupsPerNetwork;
+    if (!max) return true;
+    if (this.signups.day !== this.dayOf(this.now())) return true;
+    return (this.signups.by.get(networkOf(ip)) || 0) < max;
+  }
+
   // ---------- what admins do ----------
 
   setPaused(on, by) {
