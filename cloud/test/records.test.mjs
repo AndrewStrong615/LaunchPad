@@ -88,7 +88,9 @@ test('a run leaves a record of the stack, the steps, the checklist, the cost and
 
   // Nothing in it names the person, the app, its code or its keys.
   const raw = JSON.stringify(rec).toLowerCase();
-  for (const word of ['invoicely', uid, slug, 'you', 'sk_test_supersecret', 'use vercel', 'payments is blocked']) assert.ok(!raw.includes(word.toLowerCase()), `the record leaves out "${word}"`);
+  // The dev sign-in is "you": as a value, not the word in a check's detail
+  // ("nothing alerts you…").
+  for (const word of ['invoicely', uid, slug, '"you"', 'sk_test_supersecret', 'use vercel', 'payments is blocked']) assert.ok(!raw.includes(word.toLowerCase()), `the record leaves out "${word}"`);
 
   // Not on the person's own run list, and no route reads it without admin rights.
   let r = await me.get('/api/me');

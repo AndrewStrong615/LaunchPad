@@ -304,6 +304,7 @@ test('code that sells subscriptions without recurring prices in Stripe fails, an
     'app/api/pay/route.ts': "export const x = (s) => s.paymentIntents.create({ amount: 500, currency: 'usd' });",
   });
   const s2 = state.initProject(pi);
+  s2.liveUrl = 'https://bakery.example';
   [r] = await runVerify(s2, { env: { STRIPE_SECRET_KEY: 'sk_test_x' }, files: walk(pi), only: ['pay-webhook'], fetch: fakeFetch({ 'GET https://api.stripe.com/v1/webhook_endpoints': WEBHOOK(['checkout.session.completed']) }) });
   assert.equal(r.detail, 'webhook is missing payment_intent.succeeded');
 });

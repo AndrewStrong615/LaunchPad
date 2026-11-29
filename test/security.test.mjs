@@ -144,7 +144,7 @@ test('a route that opens a record by its id must check it’s the person’s own
     '}',
   ].join('\n'))), ['sec-owner']);
   assert.equal(owned['sec-owner'].ok, true, owned['sec-owner'].detail);
-  assert.match(owned['sec-owner'].detail, /check it's the person's own/);
+  assert.match(owned['sec-owner'].detail, /^1 route that opens a record by id also checks it's the person's own/, 'one route, said as one');
 
   const compared = await run(appState(route("export async function DELETE(req, { params }) {\n  const { data: { user } } = await supabase.auth.getUser();\n  const { data } = await admin.from('notes').select().eq('id', params.id).single();\n  if (data.user_id !== user.id) return new Response('no', { status: 403 });\n}\n")), ['sec-owner']);
   assert.equal(compared['sec-owner'].ok, true, compared['sec-owner'].detail);
@@ -181,7 +181,7 @@ test('sign-in, AI and email routes need a rate limit; a sign-in service limits i
     'app/api/register/route.ts': "import bcrypt from 'bcryptjs';\nexport async function POST(req) { const hash = await bcrypt.hash(pw, 10); }\n",
   }), ['sec-rate']);
   assert.equal(bare['sec-rate'].ok, false);
-  assert.match(bare['sec-rate'].detail, /no rate limit on the sign-in and AI routes: app\/api\/register\/route\.ts, app\/api\/ask\/route\.ts/);
+  assert.match(bare['sec-rate'].detail, /no rate limit on the sign-up and AI routes: app\/api\/register\/route\.ts, app\/api\/ask\/route\.ts/, 'a sign-up route is called one');
   // The proof: where Liftoff looked, and the line in each route that does the costly thing.
   const proof = bare['sec-rate'].proof;
   assert.match(proof[0].text, /Looked for a rate limit in middleware.*\(2 routes to check\)/);

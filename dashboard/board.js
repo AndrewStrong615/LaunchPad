@@ -492,7 +492,12 @@ function pulseCard(app) {
   const p = app.pulse;
   const refreshBtn = h('button', { class: 'btn quiet', onclick: (e) => { e.currentTarget.disabled = true; mutate(`/api/apps/${app.slug}/pulse`, 'POST'); } }, icon('activity'), 'Refresh');
   const head = h('div', { class: 'card-head' }, h('h2', {}, 'Pulse'), p ? h('span', { class: 'sub' }, ago(p.at)) : null, h('span', { class: 'end' }, refreshBtn));
-  if (!p) return h('section', { class: 'card' }, head, h('div', { class: 'card-body' }, h('div', { class: 'empty-row' }, 'No numbers yet. Refresh once Stripe or RevenueCat, PostHog and Sentry are connected.')));
+  if (!p) {
+    // Already connected: Refresh reads them now.
+    const on = (app.accounts || []).filter((a) => a.connected && ['stripe', 'revenuecat', 'posthog', 'sentry'].includes(a.id)).map((a) => a.label);
+    const say = on.length ? `No numbers yet. Press Refresh to read them from ${on.length > 1 ? `${on.slice(0, -1).join(', ')} and ${on.at(-1)}` : on[0]}.` : 'No numbers yet. Refresh once Stripe or RevenueCat, PostHog and Sentry are connected.';
+    return h('section', { class: 'card' }, head, h('div', { class: 'card-body' }, h('div', { class: 'empty-row' }, say)));
+  }
   const tiles = [];
   const rev = p.revenuecat?.mrr ?? p.stripe?.mrr;
   const cur = p.revenuecat?.currency || p.stripe?.currency || 'usd';
@@ -764,17 +769,27 @@ function waitsOn(detail = '') {
 
 const listOf = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
+// The checks Liftoff proves, counted the one way every number on the Checks
+// tab says them: passed (what counts toward readiness, the header's x/y),
+// didn't pass, and waiting. A check proven by an earlier Verify, or found in
+// the code, counts as passed even when the last Verify left it as it was.
+function checkCounts(app) {
+  const list = splitChecks(app) ? app.checklist.filter((c) => c.proves) : app.checklist;
+  const passed = list.filter(counted);
+  const failed = list.filter((c) => !counted(c) && c.verify?.ok === false);
+  const waiting = list.filter((c) => !counted(c) && c.verify?.ok !== false);
+  return { total: list.length, passed: passed.length, failed: failed.length, waiting };
+}
+
 // The last Verify in one strip: what passed, what didn't, what waits, and a
 // button for each place that unblocks the waiting ones.
 function lastVerify(app) {
   if (!app.lastVerifiedAt) return null;
-  const ran = app.checklist.filter((c) => c.verify?.at === app.lastVerifiedAt && c.proves !== false);
-  if (!ran.length) return null;
-  const passed = ran.filter((c) => c.verify.ok === true).length;
-  const failed = ran.filter((c) => c.verify.ok === false).length;
-  const waiting = ran.filter((c) => c.verify.ok !== true && c.verify.ok !== false);
+  const { total, passed, failed, waiting } = checkCounts(app);
+  if (!total) return null;
   const by = { live: [], account: [], setting: [] };
   for (const c of waiting) {
+    if (!c.verify) continue;
     const w = waitsOn(c.verify.detail);
     if (w.to) by[w.to].push(w.name || '');
   }
@@ -787,7 +802,7 @@ function lastVerify(app) {
   return h('div', { class: 'verify-sum', key: 'verify-sum', role: 'status' },
     h('div', { class: 'vs-counts' },
       h('span', { class: 'vs-when' }, `Last Verify ${ago(app.lastVerifiedAt)}`),
-      h('span', { class: 'ok' }, icon('checkCircle'), `${passed} passed`),
+      h('span', { class: 'ok' }, icon('checkCircle'), `${passed} of ${total} passed`),
       failed ? h('span', { class: 'no' }, icon('x'), `${failed} didn’t pass`) : null,
       waiting.length ? h('span', { class: 'wait' }, icon('circle'), `${waiting.length} waiting`) : null),
     fixes.length ? h('div', { class: 'vs-fixes' }, fixes.map((f) => {
@@ -892,11 +907,10 @@ async function verifyNow(app) {
     delete state.verifying[slug];
     await refresh(true);
     const now = state.apps.find((a) => a.slug === slug);
-    const ran = (now?.checklist || []).filter((c) => c.verify?.at === now.lastVerifiedAt && c.proves !== false);
-    const n = (ok) => ran.filter((c) => (ok === null ? c.verify.ok !== true && c.verify.ok !== false : c.verify.ok === ok)).length;
-    toast(ran.length
-      ? `Verify: ${n(true)} passed, ${n(false)} didn’t pass, ${n(null)} waiting.`
-      : 'Nothing Verify can check yet.', { bad: n(false) > 0 });
+    const c = now ? checkCounts(now) : { total: 0 };
+    toast(c.total
+      ? `Verify: ${c.passed} of ${c.total} passed, ${c.failed} didn’t pass, ${c.waiting.length} waiting.`
+      : 'Nothing Verify can check yet.', { bad: c.failed > 0 });
   } catch (err) {
     delete state.verifying[slug];
     toast(err.message, { bad: true });
@@ -1005,7 +1019,7 @@ function twoCols(main, side, cls = '') {
 // Each tab: id (in the address, #<app>/<id>), label, and a count, a tone
 // ('bad', 'warn', 'good') or a status dot beside the label.
 function appTabs(app) {
-  const failing = app.checklist.filter((c) => c.verify?.ok === false).length;
+  const failing = checkCounts(app).failed;
   const tabs = [
     // A red dot: something on that tab needs fixing.
     { id: 'launch', label: 'Launch', count: `${app.stepsDone}/${app.stepsTotal}`, dot: app.blockingTasks ? 'down' : '', hint: app.blockingTasks ? `${plural(app.blockingTasks, 'thing')} blocking release` : '' },

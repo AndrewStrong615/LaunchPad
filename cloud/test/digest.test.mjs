@@ -93,7 +93,9 @@ test('the digest says each watched app’s week, with a Fix it link where someth
     assert.match(text, /\n\nInvoicely · invoicely\.app\n/);
     assert.match(text, /• Up \d+(\.\d)?% since \d{1,2} \w{3}, 1 outage \(20 minutes in all\)/, 'watching began this week');
     assert.match(text, /• Still broken: Privacy policy and terms pages \(since \d{1,2} \w{3}\)/);
-    assert.match(text, /• Checks: \d+ passing, \d+ failing/);
+    // As the Checks tab counts them now, not as the daily run left them.
+    const counts = (await me.get(`/api/apps/${slug}`)).body;
+    assert.match(text, new RegExp(`• Checks: ${counts.checksDone} of ${counts.checksTotal} done, \\d+ failing`));
     assert.match(text, /• Pull requests: 2 checked, 1 with problems/);
     assert.match(text, /• MRR \$1,240 \(\+\$80\), 34 sign-ups, 99\.6% crash-free/);
     assert.ok(text.includes(`• Fix it: ${t.base}/?fix=1#${slug}`), text);
@@ -215,7 +217,7 @@ test('the digest slot, and a message that fits Discord', () => {
   assert.equal(slotAt(at(2026, 10, 30, 15), 1, 15), at(2026, 10, 30, 15));
   assert.equal(slotAt(at(2026, 10, 29, 23), 0, 0), at(2026, 10, 29, 0), 'Sundays at midnight');
 
-  const week = (i, broken) => ({ slug: `app-${i}`, name: `App ${String(i).padStart(2, '0')}`, host: `app${i}.example`, uptime: 100, outages: 0, downMs: 0, downNow: false, broken: broken ? [{ title: 'Privacy policy and terms pages: stopped passing', since: '2026-11-25T10:00:00Z' }] : [], fixed: [], checks: { passed: 8, failed: broken ? 1 : 0 }, prs: null, pulse: null, badge: null, fixable: broken });
+  const week = (i, broken) => ({ slug: `app-${i}`, name: `App ${String(i).padStart(2, '0')}`, host: `app${i}.example`, uptime: 100, outages: 0, downMs: 0, downNow: false, broken: broken ? [{ title: 'Privacy policy and terms pages: stopped passing', since: '2026-11-25T10:00:00Z' }] : [], fixed: [], checks: { done: 8, total: 12, failed: broken ? 1 : 0 }, prs: null, pulse: null, badge: null, fixable: broken });
   const text = digestText(Array.from({ length: 30 }, (_, i) => week(i, i === 29)), { publicUrl: 'https://liftoff.example', t: at(2026, 10, 30, 15) });
   assert.ok(text.length <= 1900, `${text.length} characters`);
   assert.match(text, /\n\nApp 29 · app29\.example\n/, 'a broken app comes first');

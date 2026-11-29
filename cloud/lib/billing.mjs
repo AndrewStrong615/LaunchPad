@@ -16,7 +16,9 @@
 // price, for people still finding out whether anyone wants their app. Pro adds
 // the assistant's weekly check-up (lib/checkups.mjs). Every Launch Pass comes
 // with 30 days of watching, and a plan started during those days charges
-// nothing until they end. Each is a Stripe subscription on the same account,
+// nothing until they end. A pass bought for an app already paying for Watch
+// or Pro covers that plan's next payment instead, as a credit on the
+// person's Stripe customer (passOnPlan). Each is a Stripe subscription on the same account,
 // one per app, which the person switches, cancels or manages from the app's
 // page. Underneath both are the same kind of subscription ('pro' in Stripe's
 // metadata), with metadata.plan saying which: 'watch', or 'pro' when it's
@@ -38,7 +40,8 @@
 // Money back works the same way: on a refund or a dispute, the charge is read
 // again from Stripe. A Launch Pass whose payment is fully refunded, or
 // disputed, is taken back: its paid parts lock, its watching days end, a Pro
-// plan that hasn't charged yet ends, and its certificate is withdrawn
+// plan that hasn't charged yet ends, a plan payment it covered and Stripe
+// hasn't used yet is charged as usual, and its certificate is withdrawn
 // (report.mjs badgeNow). A dispute that closes with the payment standing gives
 // it back. A refund of the Pro month someone is in, or a dispute of any Pro
 // payment, ends Pro at once. Partial refunds change nothing. The refund policy
@@ -102,11 +105,13 @@ const DONE_WHY = {
 // What the pass adds for one app. The purchase test runs on web apps that
 // take payments through Stripe, and only web apps can be certified so far,
 // so an app the pass can't fully serve yet isn't sold those parts.
-export const passIncludes = (name, { web = true, purchaseTest = true, watch = true } = {}) => [
+// onPlan: the plan the app already pays for ({ word, usd }), whose next
+// payment the pass covers in place of its days of watching.
+export const passIncludes = (name, { web = true, purchaseTest = true, watch = true, onPlan = null } = {}) => [
   `${name} runs the launch steps in the cloud`,
   purchaseTest ? 'Liftoff’s own purchase test, with screenshots' : null,
   web ? 'Launch reports and the “Launch certified” badge' : 'A launch report to share, with every check and a score',
-  watch ? `${PRO_DAYS_WITH_PASS} days of Liftoff watching the live app, with alerts` : null,
+  watch ? (onPlan ? `${onPlan.word}’s next payment covered ($${onPlan.usd}), in place of ${PRO_DAYS_WITH_PASS} days of watching` : `${PRO_DAYS_WITH_PASS} days of Liftoff watching the live app, with alerts`) : null,
 ].filter(Boolean);
 
 // What the pass doesn't do for this app yet, said before anyone pays.
@@ -253,12 +258,15 @@ export class Billing {
     if (this.free(uid)) return { active: true, via: 'free', until: null, plan: null, level: 'pro' };
     const sub = this.subscription(uid, slug);
     if (this.subOn(sub, now)) {
+      // A Launch Pass bought while on the plan covers its next payment.
+      const credit = (this.pass(uid, slug)?.paid || []).find((x) => x.credit?.txn && !x.taken && !x.credit.back)?.credit;
       const plan = {
         status: sub.status,
         renewsAt: sub.cancelAt ? null : sub.periodEnd,
         endsAt: sub.cancelAt,
         chargesFrom: sub.status === 'trialing' ? sub.trialEnd : null,
         pastDue: sub.status === 'past_due',
+        ...(credit && now < Date.parse(credit.until || '') ? { covered: { at: credit.until, usd: credit.usd } } : {}),
       };
       return { active: true, via: 'pro', until: sub.cancelAt || null, plan, level: planOf(sub.plan) };
     }
@@ -363,7 +371,17 @@ export class Billing {
       orders,
       watch: !!this.ctx.config.watch?.on,
       github: state.source?.type === 'github',
+      onPlan: this.coverable(uid, state.slug),
     };
+  }
+
+  // The plan whose next payment a Launch Pass bought now would cover:
+  // { word, plan, usd, until } for an app paying for Watch or Pro, renewing, with no
+  // pass holding (a pass bought again for more tokens adds no new days).
+  // Null otherwise, and the pass comes with its days of watching.
+  coverable(uid, slug) {
+    if (!this.enabled || this.free(uid) || this.pass(uid, slug)) return null;
+    return this.planToCover(uid, slug);
   }
 
   // Whether this app can buy Done for you now: { offer, why }. offer is its
@@ -452,18 +470,19 @@ export class Billing {
 
   // The line on Stripe's Checkout page and receipt: what this app gets.
   description(uid, state) {
-    const { web, purchaseTest, watch } = this.fit(uid, state);
+    const { web, purchaseTest, watch, onPlan } = this.fit(uid, state);
     const parts = [`cloud runs with ${this.ctx.config.assistant} and ${tokenWord(toTokens(this.cfg.claudeUsd, this.rate))}`];
     if (purchaseTest) parts.push('the purchase test');
     parts.push(web ? 'the launch report and badge' : 'a launch report');
-    if (watch) parts.push(`${PRO_DAYS_WITH_PASS} days of watching`);
+    if (watch) parts.push(onPlan ? `${onPlan.word}’s next payment ($${onPlan.usd})` : `${PRO_DAYS_WITH_PASS} days of watching`);
     return `For ${String(state.name).slice(0, 80)}: ${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}.`;
   }
 
   // Done for you's line on Checkout and the receipt.
-  doneDescription(state) {
+  doneDescription(uid, state) {
     const d = this.cfg.done;
-    return `For ${String(state.name).slice(0, 80)}: ${this.ctx.config.assistant} does every launch step for you, with ${tokenWord(toTokens(d.claudeUsd, this.rate))}, the purchase test where it applies, the launch report and badge, and ${PRO_DAYS_WITH_PASS} days of watching. If it isn't Launch certified within ${d.days} days, Liftoff refunds this payment.`;
+    const onPlan = this.coverable(uid, state.slug);
+    return `For ${String(state.name).slice(0, 80)}: ${this.ctx.config.assistant} does every launch step for you, with ${tokenWord(toTokens(d.claudeUsd, this.rate))}, the purchase test where it applies, the launch report and badge, and ${onPlan ? `${onPlan.word}’s next payment ($${onPlan.usd})` : `${PRO_DAYS_WITH_PASS} days of watching`}. If it isn't Launch certified within ${d.days} days, Liftoff refunds this payment.`;
   }
 
   // The line under Checkout's pay button: where Liftoff's terms and refund
@@ -494,7 +513,7 @@ export class Billing {
       'line_items[0][price_data][currency]': 'usd',
       'line_items[0][price_data][unit_amount]': cents(usd),
       'line_items[0][price_data][product_data][name]': done ? 'Liftoff Done for you' : 'Liftoff Launch Pass',
-      'line_items[0][price_data][product_data][description]': done ? this.doneDescription(state) : this.description(uid, state),
+      'line_items[0][price_data][product_data][description]': done ? this.doneDescription(uid, state) : this.description(uid, state),
       'custom_text[submit][message]': this.termsLine(),
       allow_promotion_codes: 'true',
       client_reference_id: uid,
@@ -527,6 +546,7 @@ export class Billing {
       return { slug: s.metadata.slug, paid: !!sub && PRO_ON.has(sub.status), kind: PRO, plan: planOf(sub?.plan || s.metadata.plan) };
     }
     this.grantFrom(s, 'return');
+    await this.passOnPlan(s, 'return');
     return { slug: s.metadata.slug, paid: this.isPaid(s), kind: KIND, plan: s.metadata.plan === 'done' ? 'done' : 'pass' };
   }
 
@@ -562,6 +582,97 @@ export class Billing {
       this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at, msg: done ? 'Done for you bought' : 'Launch Pass bought' }));
     }
     return true;
+  }
+
+  // A Launch Pass bought for an app already paying for Watch or Pro: its
+  // days of watching would go unused, so the plan's next payment is covered
+  // instead, as a credit on the person's Stripe customer that Stripe takes
+  // off their next invoice. Only for the payment that started the pass's
+  // days, and once (pay.credit says how it went; Stripe's idempotency key
+  // makes the webhook and the return from Checkout safe together). If Stripe
+  // can't be reached, the pass stands and the next try (the webhook) adds it.
+  async passOnPlan(s, via) {
+    const { uid, slug } = s.metadata || {};
+    if (s.metadata?.kind !== KIND || !this.isPaid(s) || !this.ctx.store.getUser(uid) || !SLUG.test(slug || '')) return null;
+    const find = () => {
+      const b = this.load(uid);
+      const p = b.passes[slug];
+      return { b, p, pay: p?.paid?.find((x) => x.session === s.id) };
+    };
+    let { b, p, pay } = find();
+    if (!pay || pay.credit !== undefined) return pay?.credit || null;
+    const plan = pay.at === p.at && !pay.taken ? this.planToCover(uid, slug) : null;
+    if (!plan) {
+      pay.credit = false;
+      this.save(uid, b);
+      return null;
+    }
+    const name = String(this.ctx.store.loadApp(uid, slug)?.name || slug).slice(0, 80);
+    let txn;
+    try {
+      txn = await this.stripe('POST', `customers/${b.customer}/balance_transactions`, {
+        amount: `-${cents(plan.usd)}`,
+        currency: 'usd',
+        description: `Launch Pass for ${name}: covers the next ${plan.word} payment`,
+        'metadata[kind]': 'pass_credit',
+        'metadata[uid]': uid,
+        'metadata[slug]': slug,
+        'metadata[session]': s.id,
+      }, { idempotencyKey: `pass-credit-${s.id}` });
+    } catch (e) {
+      this.log({ event: 'pass-credit-failed', via, uid, slug, session: s.id, error: String(e?.message || e).slice(0, 200) });
+      return null;
+    }
+    ({ b, p, pay } = find());
+    if (!pay || pay.credit !== undefined) return pay?.credit || null;
+    pay.credit = { usd: plan.usd, plan: plan.plan, txn: String(txn?.id || ''), customer: b.customer, until: plan.until, at: new Date().toISOString() };
+    this.save(uid, b);
+    this.log({ event: 'pass-credit', via, uid, slug, session: s.id, usd: plan.usd, plan: plan.plan, txn: pay.credit.txn });
+    if (this.ctx.store.loadApp(uid, slug)) {
+      this.ctx.store.updateApp(uid, slug, (st) => st.log.push({ at: pay.credit.at, msg: `The Launch Pass covers ${plan.word}’s next payment ($${plan.usd})` }));
+    }
+    return pay.credit;
+  }
+
+  // The plan a pass payment just made can cover: like coverable(), but with
+  // the pass already granted.
+  planToCover(uid, slug) {
+    const sub = this.subscription(uid, slug);
+    if (!sub || sub.status !== 'active' || !this.subOn(sub) || sub.cancelAt || !(sub.usd > 0)) return null;
+    if (!CUSTOMER.test(String(this.load(uid).customer || ''))) return null;
+    return { word: PLAN_NAME[planOf(sub.plan)], plan: planOf(sub.plan), usd: sub.usd, until: sub.periodEnd };
+  }
+
+  // The pass is gone: a plan payment it covered is charged after all, as far
+  // as Stripe hasn't used the credit yet (what's left on the customer's
+  // balance). Once per payment.
+  async creditsBack(uid, slug, via) {
+    const b = this.load(uid);
+    const p = b.passes[slug];
+    for (const pay of p?.paid || []) {
+      const c = pay.credit;
+      if (!c?.txn || c.back) continue;
+      const cus = await this.stripe('GET', `customers/${c.customer}`, null, { missingOk: true });
+      const left = cus && !cus.deleted ? Math.max(0, -(Number(cus.balance) || 0)) : 0;
+      const back = Math.min(Number(cents(c.usd)), left);
+      if (back > 0) {
+        await this.stripe('POST', `customers/${c.customer}/balance_transactions`, {
+          amount: String(back),
+          currency: 'usd',
+          description: 'Launch Pass refunded: the plan payment it covered is charged as usual',
+          'metadata[kind]': 'pass_credit_back',
+          'metadata[uid]': uid,
+          'metadata[slug]': slug,
+          'metadata[session]': pay.session,
+        }, { idempotencyKey: `pass-credit-back-${pay.session}` });
+      }
+      const fresh = this.load(uid);
+      const x = fresh.passes[slug]?.paid?.find((y) => y.session === pay.session);
+      if (!x?.credit) continue;
+      x.credit.back = { usd: money(back / 100), at: new Date().toISOString() };
+      this.save(uid, fresh);
+      this.log({ event: 'pass-credit-back', via, uid, slug, session: pay.session, usd: money(back / 100) });
+    }
   }
 
   // ---------- Pro ----------
@@ -764,6 +875,8 @@ export class Billing {
           ...(x.plan === 'done' ? { plan: 'done', guarantee: !!p.done?.refund && x.session === p.done.session } : {}),
           receipt: PAYMENT.test(String(x.payment || '')), payment: PAYMENT.test(String(x.payment || '')) ? x.payment : null,
           tokens: toTokens(x.claudeUsd ?? this.cfg.claudeUsd, this.rate),
+          // The plan payment it covered, bought while the app was on Watch or Pro.
+          covered: x.credit?.txn ? { plan: planOf(x.credit.plan), usd: x.credit.usd } : null,
           back: x.taken ? { why: x.taken.why, at: x.taken.at, open: !!x.taken.open } : null,
         });
       }
@@ -851,6 +964,7 @@ export class Billing {
         b.sessions = b.sessions.filter((x) => x !== s.id);
         this.save(uid, b);
         this.grantFrom(s, via);
+        await this.passOnPlan(s, via);
       }
       return { kind: KIND, holds: !!this.pass(uid, slug) };
     }
@@ -906,6 +1020,7 @@ export class Billing {
     }
     const sub = this.subscription(uid, slug);
     if (sub?.status === 'trialing' && this.subOn(sub)) await this.endSubNow(uid, slug, sub.sub, via, 'Pro ended with the Launch Pass, before its first payment.');
+    await this.creditsBack(uid, slug, via);
   }
 
   // A Pro payment refunded or disputed. A refund for the month the app is in,
@@ -991,7 +1106,10 @@ export class Billing {
       const s = ev.data?.object || {};
       if (typeof s.id === 'string' && SESSION.test(s.id)) {
         if (s.metadata?.kind === PRO) await this.proFrom(s, 'webhook');
-        else this.grantFrom(s, 'webhook');
+        else {
+          this.grantFrom(s, 'webhook');
+          await this.passOnPlan(s, 'webhook');
+        }
       }
     }
     if (SUB_EVENTS.has(ev.type)) {

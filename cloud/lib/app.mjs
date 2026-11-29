@@ -74,6 +74,21 @@ function prefsOf(user) {
 }
 const publicPrefs = (prefs) => ({ theme: prefs.theme, tier: tierOf(prefs.model), onboarded: prefs.onboarded });
 
+// What "Found in your code" lists: the scan's findings, and the security
+// checks Verify ran on the code (an ownership hole, a package with a known
+// hole, no rate limit), the most serious first.
+const FOUND_FIRST = ['sec-keys', 'sec-deps', 'sec-owner', 'pay-hook-signed', 'sec-rate', 'ai-server', 'ai-limits'];
+export function scanView(state, s) {
+  if (!state.lastScan) return null;
+  const listed = new Map(s.checklist.map((c) => [c.id, c]));
+  const fromScan = state.lastScan.findings.filter((f) => !f.ok && listed.has(f.id)).map(({ id, ok, detail }) => ({ id, ok, detail }));
+  const seen = new Set(fromScan.map((f) => f.id));
+  const fromVerify = FOUND_FIRST.map((id) => listed.get(id)).filter((c) => c && !seen.has(c.id) && !c.done && c.verify?.ok === false).map((c) => ({ id: c.id, ok: false, detail: c.verify.detail }));
+  const rank = (id) => (FOUND_FIRST.includes(id) ? FOUND_FIRST.indexOf(id) : FOUND_FIRST.length);
+  const failing = [...fromScan, ...fromVerify].map((f, i) => [f, i]).sort(([a, i], [b, j]) => rank(a.id) - rank(b.id) || i - j).map(([f]) => f);
+  return { at: state.lastScan.at, failing };
+}
+
 // A check in the app view: its proof is counted, not sent (the check's own
 // route has it).
 export function lightProof(c) {
@@ -154,7 +169,7 @@ export function createApp(ctx) {
       costs: costReport(s),
       cloud: {
         source: { type: src.type, fullName: src.fullName, url: src.url, ref: src.ref, private: src.private, filename: src.filename, importedAt: src.importedAt, commit: src.commit },
-        scan: state.lastScan ? { at: state.lastScan.at, failing: state.lastScan.findings.filter((f) => !f.ok && s.checklist.some((c) => c.id === f.id)).map(({ id, ok, detail }) => ({ id, ok, detail })) } : null,
+        scan: scanView(state, s),
         run: latest ? { id: latest.id, status: latest.status, pending: latest.pending.length, tokens: tokens(latest.cost), pr: latest.pr || null, createdAt: latest.createdAt } : null,
         runs: all.length,
         proof: ctx.proof.view(uid, state),
@@ -170,6 +185,18 @@ export function createApp(ctx) {
         done: ctx.done.view(uid, state),
       },
     };
+  }
+
+  // Verify runs at import, as it does on Rescan, so the first screen shows
+  // what the free security checks found in the code too. The import stands
+  // if Verify can't finish.
+  async function verifyImported(uid, state) {
+    try {
+      return (await verifyApp(ctx, uid, state.slug)).state;
+    } catch (err) {
+      console.error(`[liftoff-cloud] verify after import of ${state.slug}:`, err?.message || err);
+      return store.loadApp(uid, state.slug) || state;
+    }
   }
 
   function appOf(uid, slug) {
@@ -568,14 +595,14 @@ export function createApp(ctx) {
       if (parts[1] === 'github' && M === 'POST') {
         const body = await readJson(req);
         const state = await importFromGitHub(ctx, uid, { url: String(body.url || ''), ref: body.ref ? String(body.ref) : null });
-        return ok(view(uid, state));
+        return ok(view(uid, await verifyImported(uid, state)));
       }
       if (parts[1] === 'zip' && M === 'POST') {
         const type = String(req.headers['content-type'] || '');
         if (!/^application\/(zip|x-zip-compressed|octet-stream)/.test(type)) throw new HttpError(415, 'Upload a .zip file');
         const buffer = await readRaw(req, config.maxUploadBytes);
         const state = importFromZip(ctx, uid, buffer, url.searchParams.get('name') || 'app.zip');
-        return ok(view(uid, state));
+        return ok(view(uid, await verifyImported(uid, state)));
       }
     }
 
