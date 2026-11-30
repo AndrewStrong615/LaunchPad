@@ -615,7 +615,7 @@ function needsAcross(apps) {
 function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
   if (f.source === 'unsure') return 'Not in the code yet. Kept, since most apps for other people need it';
-  if (f.source === 'maybe') return f.why || 'Not in the code. Turn on if it will';
+  if (f.source === 'maybe') return f.why || 'Not in the code. Pick Yes if it will';
   if (f.on) return f.why || 'Found in the code';
   return f.why || f.hint;
 }
@@ -666,30 +666,42 @@ function changeWords(before, after) {
   return [d(after.stepsTotal - before.stepsTotal, 'launch step', 'launch steps'), d(after.checks - before.checks, 'check', 'checks'), d(after.openTasks - before.openTasks, 'to-do', 'to-dos')].filter(Boolean).join(', ');
 }
 
-async function toggleFeature(app, f, btn) {
+// Says whether a feature applies to the app. Answering Liftoff's guess the
+// same way makes it yours, so a rescan won't change it.
+async function setFeature(app, f, on, btn) {
   const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
   const before = counts(app);
   btn.disabled = true;
   try {
-    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on: !f.on }) });
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on }) });
     await refresh(true);
     const now = state.apps.find((a) => a.slug === app.slug);
     const moved = now ? changeWords(before, counts(now)) : '';
-    toast(`${f.label}: ${f.on ? 'no' : 'yes'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+    toast(`${f.label}: ${on ? 'applies' : 'doesn’t apply'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
   } catch (err) {
     toast(err.message, { bad: true });
   } finally {
     btn.disabled = false;
   }
 }
+const toggleFeature = (app, f, btn) => setFeature(app, f, !f.on, btn);
 
+// "Does this apply to Jarvis?" with a Yes or No for each thing an app can
+// do. Yes puts its steps and checks in the launch; No leaves them out.
 function featureSwitches(app) {
-  return h('div', { class: 'feats' }, app.profile.features.map((f) => h('button', {
-    class: 'feat' + (f.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!f.on), key: f.id,
-    onclick: (e) => toggleFeature(app, f, e.currentTarget),
-  },
-  h('span', { class: 'sw', 'aria-hidden': 'true' }),
-  h('span', { class: 'ft' }, h('b', {}, f.label), h('span', { class: 'small' }, featureNote(f))))));
+  const id = (f) => `feat-${app.slug}-${f.id}`;
+  const answer = (f, on) => h('button', {
+    class: `yn-btn ${on ? 'yes' : 'no'}` + (!!f.on === on ? ' on' : ''), type: 'button', key: on ? 'yes' : 'no',
+    'aria-pressed': String(!!f.on === on), 'aria-label': `${f.label}: ${on ? 'yes, it applies' : 'no, it doesn’t apply'}`,
+    // A tap on your own answer does nothing; on Liftoff's guess it makes it yours.
+    onclick: (e) => (!!f.on === on && f.source === 'you' ? null : setFeature(app, f, on, e.currentTarget)),
+  }, on ? 'Yes' : 'No');
+  return h('div', { class: 'applies' },
+    h('div', { class: 'applies-q' }, h('b', {}, `Does this apply to ${app.name}?`),
+      h('span', { class: 'small' }, 'Yes adds its launch steps and checks. No leaves them out.')),
+    h('div', { class: 'feats' }, app.profile.features.map((f) => h('div', { class: 'feat' + (f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
+      h('span', { class: 'ft' }, h('b', { id: id(f) }, f.label), h('span', { class: 'small' }, featureNote(f))),
+      h('span', { class: 'yn' }, answer(f, true), answer(f, false))))));
 }
 
 // Steps this app's platforms have that don't fit what it does, kept in
@@ -717,8 +729,8 @@ function leftOutSteps(app) {
   const key = `left-out:${app.slug}`;
   return h('details', { class: 'left-out', open: !!state.open[key], ontoggle: (e) => { state.open[key] = e.target.open; } },
     h('summary', { class: 'lo-head' },
-      icon('chevron', 'chev'), h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length)),
-    h('p', { class: 'small lo-note' }, 'Turned off, or not needed by its code. Add any it will need.'),
+      icon('chevron', 'chev'), h('b', {}, `Doesn’t apply to ${app.name}`), h('span', { class: 'count' }, list.length)),
+    h('p', { class: 'small lo-note' }, `Steps for things ${app.name} doesn’t do. Add any it will need.`),
     h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
       icon('minus'),
       h('b', {}, s.label),
@@ -732,8 +744,8 @@ function leftOutChecks(app) {
   const n = list.reduce((t, c) => t + c.count, 0);
   if (!n || !app.profile) return null;
   return h('div', { class: 'lo-checks small' },
-    h('span', {}, `${plural(n, 'check')} left out as not needed: ${list.map((c) => `${c.category} ${c.count}`).join(', ')}.`),
-    h('button', { class: 'linkish', type: 'button', onclick: () => openProfile(app) }, 'Change what this app does'));
+    h('span', {}, `${plural(n, 'check')} ${n === 1 ? 'doesn’t' : 'don’t'} apply: ${list.map((c) => `${c.category} ${c.count}`).join(', ')}.`),
+    h('button', { class: 'linkish', type: 'button', onclick: () => openProfile(app) }, 'Change what applies'));
 }
 
 function confirmProfile(app, btn) {
@@ -753,7 +765,7 @@ function profileCard(app) {
     const on = p.features.filter((f) => f.on);
     return h('section', { class: 'card does slim', key: 'profile' },
       icon('layers'),
-      h('span', { class: 'k' }, 'Tailored to'),
+      h('span', { class: 'k' }, 'What applies'),
       h('div', { class: 'tags' },
         p.audience?.label ? h('span', { class: 'tag who-tag', key: 'who' }, p.audience.label) : null,
         on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
@@ -766,7 +778,7 @@ function profileCard(app) {
     h('div', { class: 'card-body' },
       p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
       h('p', { class: 'small lead' }, asking
-        ? 'The launch steps, what needs you and the checks follow from this. Turn on anything the app will need, and off what it won’t.'
+        ? 'The launch plan follows your answers below. Liftoff guessed them from the code.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
       app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
       audienceChoice(app),

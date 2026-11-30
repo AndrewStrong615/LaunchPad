@@ -23,7 +23,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **Upload a zip** of the code (up to {uploadMb} MB). Leave out node_modules and build folders.
 - Liftoff reads the code (it never runs it): the framework, platforms (web, iOS, Android), sign-in, payments and services it uses, plus an App Store pre-scan and a search for leaked secret keys. This is free.
 - **Rescan** (top of the app page) fetches the code again and runs Verify, for example after you push a fix.
-- **What the app does** (Launch tab): switches for payments, accounts, database, email, AI, uploads and community. Liftoff guesses them from the code, and only plans payments or email when the code shows them (a checkout, a pricing page, a sign-in). Set them right and press *Looks right*: the steps and checks follow, so an app that takes no payments isn't asked for payment steps.
+- **What the app does** (Launch tab): *Does this apply to <app>?* with a Yes or No for payments, accounts, database, email, AI, uploads and community. Liftoff guesses the answers from the code, and only says Yes to payments or email when the code shows them (a checkout, a pricing page, a sign-in). Fix any wrong answer and press *Looks right*: the steps and checks follow, so an app that takes no payments isn't asked for payment steps.
 - **Who is it for?** (same card): *Other people* or *Just me*. Liftoff guesses from the README, the name and the code. *Just me* (a personal AI assistant, a tool for yourself) drops payments, sign-in and email the code doesn't have, plus the landing page, analytics, domain and store listing, and adds a check that only you can open it.
 
 ## Launch steps and Needs you
@@ -31,7 +31,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - Steps run in an order: a step can wait on another (Payments waits on Sign-in and Deploy). Each step is to do, running, done, skipped or blocked.
 - *Do this next* says the most useful next move. *Do it with {assistant}* starts a run for that step.
 - *Needs you* lists tasks only a person can do, like creating an account, paying a store fee or approving DNS. Tick them when done. Tasks that stop a release are marked.
-- Steps and checks that don't fit what the app does are folded away, one tap from being added back.
+- Steps and checks that don't apply to the app are folded away under *Doesn't apply to <app>*, one tap from being added back.
 
 ## Checks, Verify and the scan
 

@@ -67,11 +67,11 @@ Picked per app from the platforms it ships to (web, iOS, Android) and from what 
 
 Code only ever adds to a launch. Most apps launch before they've built payments, sign-in, a database or email, so those four stay in until you say the app won't need them. The extras (AI, uploads, posts) come in when the code shows them or you turn them on. The launch follows it:
 
-- **Steps**: tell Liftoff a site takes no payments, has no sign-in and keeps no data, and it skips Database, Sign-in, Email, Payments, Paywall and the purchase flow test (7 steps for a simple web app instead of 13). Apps with AI, uploads or posts get an extra **Abuse and spend limits** step (`safety`). Steps that aren't part of the launch stay on the Flight Board, folded under **Not part of this launch**, each with an Add button.
+- **Steps**: tell Liftoff a site takes no payments, has no sign-in and keeps no data, and it skips Database, Sign-in, Email, Payments, Paywall and the purchase flow test (7 steps for a simple web app instead of 13). Apps with AI, uploads or posts get an extra **Abuse and spend limits** step (`safety`). Steps that aren't part of the launch stay on the Flight Board, folded under **Doesn't apply to <app>**, each with an Add button.
 - **Needs you**: paperwork only for what applies. Stripe activation, the Paid Apps Agreement and the Play payments profile only for apps that take payments; an AI spend-limit task for apps that use AI models. Open paperwork that stops applying leaves the list.
 - **Readiness checks**: payment, sign-in, email and database checks only where they fit, plus extra checks for AI features, uploads and what people post (App Store guideline 1.2). The readiness score counts only these.
 
-`liftoff profile` shows what Liftoff found and why. Correct it with `liftoff profile payments off` (or `on` for something you want added), and `liftoff profile --confirm` once it's right. On the Flight Board it's the **What this app does** card at the top of each app. Nothing you've done is lost when you turn something off: it comes back if you turn it on again.
+`liftoff profile` shows what Liftoff found and why. Correct it with `liftoff profile payments off` (or `on` for something you want added), and `liftoff profile --confirm` once it's right. On the Flight Board it's the **What this app does** card at the top of each app, which asks **Does this apply?** with a Yes or No for each. Nothing you've done is lost when you turn something off: it comes back if you turn it on again.
 
 | Step | Skill | Provider |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ Keys live in the OS keychain (macOS Keychain, or the Linux Secret Service via `s
 - **Overview**: how many apps are live, what's blocking a release, and a card per app with its launch steps and readiness.
 - **Needs you**: what's waiting on you, grouped by app with the most urgent first. The Overview shows the next two for each app (paperwork by a short name), and **Show more** opens the rest. On an app's page, done tasks fold away. Add your own or tick them off here.
 - **One page per app**: live URL, test builds, recent activity, and the accounts the app uses.
-- **What this app does**: the switches the steps and checks follow (see above).
+- **What this app does**: a Yes or No for each thing an app can do; the steps and checks follow (see above).
 - **Release readiness**: up to 60 checks across payments, hosting, analytics, builds, the landing page, App Store, Google Play, security, AI, uploads and what people post, limited to the ones that fit the app. Some tick themselves from the code, and **Verify** re-checks them against the live services and says why anything failed.
 - **Do this next**: one recommended action, with the number behind it.
 - **Pulse**: MRR, subscribers, sign-ups, paywall conversion, crash-free sessions and uptime, refreshed when you ask.
