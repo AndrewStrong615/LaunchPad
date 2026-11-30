@@ -885,7 +885,7 @@ function checkRow(app, c) {
     const cant = !c.done && c.verify?.ok == null && /\bcan't (check|prove)\b/.test(c.verify?.detail || '') ? c.verify.detail : null;
     return h('label', { class: 'check', key: c.id, title: c.verify?.ok === false ? `Didn’t pass: ${c.verify.detail}` : null },
       h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, brief(c.verify.detail)) : cant ? h('span', { class: 'wait-note' }, cant) : null),
+      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, brief(c.verify.detail)) : cant ? h('span', { class: 'wait-note' }, ...((fix) => (fix ? [cant.replace(/[.\s]*$/, '. '), fix] : [cant]))(hook('cantFix', app, c))) : null),
       by ? h('span', { class: 'by' }, by) : null);
   }
   // A check Liftoff proves: a shield instead of a box. What the last check

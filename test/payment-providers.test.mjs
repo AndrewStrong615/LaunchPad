@@ -367,3 +367,103 @@ test('the hourly delivery watch asks Stripe, Paddle or Polar, whichever the app 
   assert.equal(deliverySeller({ ...s, payments: ['stripe'], integrations: { stripe: true } }, { connected: (id) => id === 'stripe' }), 'stripe');
   assert.equal(deliverySeller({ ...s, platforms: ['ios'] }, { connected: () => true }), null);
 });
+
+// ---------- event copies (Liftoff Cloud): Lemon Squeezy and PayPal ----------
+
+const LEMON_HOOK = `import crypto from 'node:crypto';
+export async function POST(req: Request) {
+  const raw = await req.text();
+  const digest = crypto.createHmac('sha256', process.env.LEMONSQUEEZY_WEBHOOK_SECRET!).update(raw).digest('hex');
+  if (!crypto.timingSafeEqual(Buffer.from(digest), Buffer.from(req.headers.get('x-signature') || ''))) return new Response('bad', { status: 401 });
+  const event = JSON.parse(raw);
+  if (event.meta.event_name === 'order_created') await grant(event.data.attributes.user_email);
+  CHECKIN
+  return new Response('ok');
+}`;
+const CHECKIN = "await fetch(process.env.LIFTOFF_CHECKIN_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event), signal: AbortSignal.timeout(3000) }).catch(() => {});";
+const lemonApp = (checkIn = true, extra = {}) => webApp('inkwell', {
+  'package.json': { name: 'inkwell', dependencies: { next: '15', '@lemonsqueezy/lemonsqueezy.js': '4' } },
+  'app/api/lemon/webhook/route.ts': LEMON_HOOK.replace('CHECKIN', checkIn ? CHECKIN : ''),
+}, { deliveryCopy: { provider: 'lemonsqueezy', at: ago(3 * 24 * 60) }, ...extra });
+const copy = (key, type, min, test = false) => ({ key, type, at: ago(min), test });
+
+test('the webhook’s check-in line is found, and isn’t counted as a call to another service', () => {
+  const dir = makeApp({ 'app/api/lemon/webhook/route.ts': LEMON_HOOK.replace('CHECKIN', CHECKIN) });
+  const m = readMoney(dir, walk(dir));
+  assert.deepEqual(m.checkIn, { file: 'app/api/lemon/webhook/route.ts', line: 8 });
+  assert.equal(m.calls.length, 0);
+  assert.equal(Object.fromEntries(checksFrom(m).map((f) => [f.id, f]))['pay-hook-calls'].ok, true);
+});
+
+test('event copies: an event Liftoff got a copy of that the app never checked in for didn’t reach it', async () => {
+  const env = { LEMONSQUEEZY_API_KEY: 'eyJ.x.y' };
+  // Copies are proven, once on.
+  const s = lemonApp();
+  assert.equal(canProve(s, 'pay-delivery'), true);
+  assert.equal(canProve(s, 'pay-e2e'), true);
+  assert.equal(canProve({ ...s, deliveryCopy: null }, 'pay-delivery'), false);
+  // In Liftoff Cloud with copies off, the check points at them.
+  let r = await by({ ...s, deliveryCopy: null }, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: {} });
+  assert.equal(r['pay-delivery'].detail, "Lemon Squeezy doesn't share webhook deliveries, so Liftoff can't check this on its own");
+
+  const log = (copies, handled) => ({ lemonsqueezy: { at: ago(3 * 24 * 60), mode: 'live', copies, handled: handled.map((key) => ({ key, at: ago(1) })) } });
+  // Every copy checked in for: passes, with how many as proof.
+  r = await by(s, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([copy('a', 'order_created', 120), copy('b', 'order_created', 60)], ['a', 'b']) });
+  assert.equal(r['pay-delivery'].ok, true, r['pay-delivery'].detail);
+  assert.match(r['pay-delivery'].detail, /^every payment event Lemon Squeezy sent since 2026-11-27 reached the app \(2 events\)/);
+  assert.ok(r['pay-delivery'].proof.some((p) => p.kind === 'note' && /got 2 copies/.test(p.text)));
+  // One the app never checked in for, more than 15 minutes old: fails, saying where to resend it.
+  r = await by(s, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([copy('a', 'order_created', 120), copy('b', 'order_created', 60), copy('c', 'order_created', 5)], ['a']) });
+  assert.equal(r['pay-delivery'].ok, false);
+  assert.equal(r['pay-delivery'].detail, "1 payment event Lemon Squeezy sent since 2026-11-30 didn't reach the app: order_created. Resend it from the webhook page in Lemon Squeezy once the webhook is fixed.");
+  // Event types the webhook's code never names aren't counted: it may skip them before checking in.
+  r = await by(s, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([copy('a', 'order_created', 120), copy('u', 'subscription_updated', 60)], ['a']) });
+  assert.equal(r['pay-delivery'].ok, true);
+  // No check-in line, and nothing checked in: it says to add it.
+  const bare = lemonApp(false);
+  r = await by(bare, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([copy('a', 'order_created', 120)], []) });
+  assert.equal(r['pay-delivery'].ok, false);
+  assert.match(r['pay-delivery'].detail, /doesn't tell Liftoff which events it handled: add the check-in line/);
+  r = await by(bare, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([], []) });
+  assert.equal(r['pay-delivery'].ok, null);
+  // The line is there but the address isn't set: nothing checked in.
+  r = await by(s, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([copy('a', 'order_created', 120)], []) });
+  assert.match(r['pay-delivery'].detail, /never checked in \(app\/api\/lemon\/webhook\/route\.ts:8\): set LIFTOFF_CHECKIN_URL/);
+  // Nothing sold yet: passes, while the line is there.
+  r = await by(s, ['pay-delivery'], { env, fetch: fakeFetch({}), copies: log([], []) });
+  assert.equal(r['pay-delivery'].ok, true);
+  assert.match(r['pay-delivery'].detail, /^no payment events from Lemon Squeezy since 2026-11-27 yet/);
+  // The hourly watch asks once copies are on and Lemon Squeezy is connected.
+  assert.equal(deliverySeller(s, { connected: (id) => id === 'lemonsqueezy' }), 'lemonsqueezy');
+  assert.equal(deliverySeller({ ...s, deliveryCopy: null }, { connected: () => true }), null);
+});
+
+test('event copies prove a test purchase reached the app, and for a plan its cancellation too', async () => {
+  const env = { LEMONSQUEEZY_API_KEY: 'eyJ.x.y' };
+  const s = lemonApp();
+  const log = (copies, handled) => ({ lemonsqueezy: { at: ago(3 * 24 * 60), mode: 'test', copies, handled: handled.map((key) => ({ key, at: ago(1) })) } });
+  let r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: log([copy('o', 'order_created', 90, true)], ['o']) });
+  assert.equal(r['pay-e2e'].ok, true);
+  assert.equal(r['pay-e2e'].detail, 'the test purchase on 2026-11-30 reached the app (order_created)');
+  // Live-mode orders don't count.
+  r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: log([copy('o', 'order_created', 90, false)], ['o']) });
+  assert.equal(r['pay-e2e'].ok, false);
+  assert.match(r['pay-e2e'].detail, /^no test purchase through Lemon Squeezy in the last 30 days/);
+  // Bought but never checked in for.
+  r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: log([copy('o', 'order_created', 90, true)], []) });
+  assert.match(r['pay-e2e'].detail, /\(order_created\) didn't reach the app/);
+  // A plan: its cancellation must reach the app too.
+  r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: log([copy('s', 'subscription_created', 90, true)], ['s']) });
+  assert.equal(r['pay-e2e'].ok, null);
+  assert.match(r['pay-e2e'].detail, /wasn't cancelled yet/);
+  r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: log([copy('s', 'subscription_created', 90, true), copy('x', 'subscription_cancelled', 30, true)], ['s', 'x']) });
+  assert.equal(r['pay-e2e'].ok, true);
+  assert.match(r['pay-e2e'].detail, /and its cancellation too$/);
+  // Live webhooks never get test purchases.
+  r = await by(s, ['pay-e2e'], { env, fetch: fakeFetch({}), copies: { lemonsqueezy: { ...log([], []).lemonsqueezy, mode: 'live' } } });
+  assert.equal(r['pay-e2e'].detail, 'checked with a Lemon Squeezy test-mode webhook only; the last result stands');
+  // PayPal: sandbox keys only.
+  const pp = webApp('tipjar', { 'package.json': { name: 'tipjar', dependencies: { next: '15', '@paypal/react-paypal-js': '8' } } }, { deliveryCopy: { provider: 'paypal', at: ago(60) } });
+  r = await by(pp, ['pay-e2e'], { env: {}, fetch: fakeFetch({}), copies: { paypal: { at: ago(60), mode: 'live', copies: [], handled: [] } } });
+  assert.equal(r['pay-e2e'].detail, 'checked with PayPal sandbox keys only; the last result stands');
+});

@@ -215,6 +215,8 @@ export function createApp(ctx) {
         // How apps like this one did, once their stack is published (lib/outcomes.mjs).
         results: ctx.outcomes.forApp(state),
         watch: ctx.watch.view(uid, state),
+        // Copies of Lemon Squeezy's or PayPal's events (lib/copies.mjs).
+        copies: ctx.copies.view(uid, state),
         prs: ctx.prs.view(uid, state),
         // Pro's weekly check-up by the assistant (lib/checkups.mjs).
         checkups: ctx.checkups.view(uid, state),
@@ -833,6 +835,8 @@ export function createApp(ctx) {
         if (runs.list(uid, slug).some((r) => LIVE.has(r.status) || r.status === 'budget')) throw new HttpError(409, 'Stop the run first.');
         if (ctx.proof.running(uid, slug)) throw new HttpError(409, 'Wait for the purchase test to finish.');
         await ctx.billing.appRemoved(uid, slug);
+        // Liftoff's own webhook in Lemon Squeezy or PayPal goes too.
+        if (state.deliveryCopy) await ctx.copies.turnOff(uid, slug).catch(() => {});
         store.deleteApp(uid, slug);
         return ok({ deleted: slug });
       }
@@ -986,6 +990,16 @@ export function createApp(ctx) {
           ctx.checkups.setOn(uid, slug, body.on);
           return ok(view(uid, store.loadApp(uid, slug)));
         }
+        if (rest[1] === 'copies' && rest.length === 2) {
+          // Event copies for Lemon Squeezy and PayPal (lib/copies.mjs): on or off.
+          const body = await readJson(req);
+          if (typeof body.on !== 'boolean') throw new HttpError(400, 'on is true or false.');
+          limit(`watch:${uid}`, 10, 60000);
+          await ctx.copies.setOn(uid, slug, body.on);
+          // Verify the delivery check and the purchase test now, from the new record.
+          const { state: next } = await verifyApp(ctx, uid, slug, ['pay-delivery', 'pay-e2e', 'pay-alerts']);
+          return ok(view(uid, next));
+        }
         if (rest[1] === 'prs' && rest.length === 2) {
           // Checking pull requests on GitHub (lib/prs.mjs): on or off.
           const body = await readJson(req);
@@ -1129,6 +1143,14 @@ export function createApp(ctx) {
         limit('stripe-webhook', 600, 60000);
         const raw = await readRaw(req, 512 * 1024);
         return send(res, 200, await ctx.billing.webhook(raw.toString('utf8'), req.headers['stripe-signature']));
+      }
+      // Event copies from Lemon Squeezy or PayPal, and the app's webhook
+      // checking in (lib/copies.mjs): sent by those servers, not our pages.
+      const hook = /^\/hooks\/(copy|handled)\/(dw_[A-Za-z0-9_-]{20})$/.exec(url.pathname);
+      if (hook && req.method === 'POST') {
+        limit(`hook:${hook[2]}`, 600, 60000);
+        const raw = await readRaw(req, 256 * 1024);
+        return send(res, 200, hook[1] === 'copy' ? await ctx.copies.receiveCopy(hook[2], req.headers, raw) : ctx.copies.checkIn(hook[2], raw));
       }
       // Apple posts its sign-in answer from appleid.apple.com, so it can't
       // pass the origin check. It's only kept for the browser to collect

@@ -316,6 +316,8 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
     watching: watchingFor(ctx, uid, snap),
+    // Lemon Squeezy and PayPal: Liftoff's copies of their events (lib/copies.mjs).
+    copies: ctx.copies ? ctx.copies.logFor(uid, snap) : undefined,
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
   if (!only || only.includes('mon-uptime')) {
     const i = results.findIndex((r) => r.id === 'mon-uptime');
