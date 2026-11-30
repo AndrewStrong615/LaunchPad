@@ -5,14 +5,16 @@ description: Limits for apps that do more than the basics. AI calls stay on the 
 
 # Abuse and spend limits
 
-Only do the parts that fit the app: `liftoff profile` (in the cloud, `liftoff_plan`'s profile) says whether it uses AI models, takes uploads or shows what people post. Keep the libraries the app already has.
+Only do the parts that fit the app: `liftoff profile` (in the cloud, `liftoff_plan`'s profile) says whether it uses AI models, takes uploads or shows what people post, and who it's for. Keep the libraries the app already has.
 
 ## AI models (`ai`)
 
 1. **On the server only.** Every call to the model provider goes through the app's own API route or function, with the key in server env vars. Remove any key or direct provider call from client code (`liftoff verify --only sec-keys` catches leaked keys). Tick `ai-server`.
-2. **Per-person limits.** Rate-limit the AI route per signed-in user (or per IP for apps without sign-in): a short window (e.g. 10 requests a minute) and a daily cap that fits the free and paid plans. Use what the app already has (Upstash Ratelimit, a database counter, the host's rate limiting). Return a clear "you've hit today's limit" message, not a 500. Tick `ai-limits`.
-3. **When the model fails.** Timeouts (30 s or less), one retry on 429/5xx with backoff, and a friendly error state in the UI. Cap `max_tokens` on every call. Tick `ai-errors`.
-4. **Spend cap.** Only the user can set the monthly limit in the provider's console. The "Set a monthly spend limit with your AI provider" task is already on their list: point them to it with the provider's link.
+2. **Per-person limits** (apps for other people). Rate-limit the AI route per signed-in user (or per IP for apps without sign-in): a short window (e.g. 10 requests a minute) and a daily cap that fits the free and paid plans. Use what the app already has (Upstash Ratelimit, a database counter, the host's rate limiting). Return a clear "you've hit today's limit" message, not a 500. Tick `ai-limits`.
+3. **Only you can open it** (apps just for you, `ai-lock`). On the web, anyone who finds the address could spend your AI credits. Lock it with the simplest thing that fits: the host's own protection (Vercel password protection or Cloudflare Access), or a password check in middleware, read from a server env var such as `APP_PASSWORD` (never a `NEXT_PUBLIC_`/`VITE_` one). Don't add sign-up, accounts or email for this. `liftoff verify --only ai-lock` checks the code, and the live site once it has an address.
+4. **When the model fails.** Timeouts (30 s or less), one retry on 429/5xx with backoff, and a friendly error state in the UI. Tick `ai-errors`.
+5. **Cap each reply.** Set `max_tokens` (`maxOutputTokens` in the AI SDK) on every call, so one request, or a loop of them, can't run up a big bill. For a chat, also trim old messages before sending the history. `liftoff verify --only ai-cap` checks it.
+6. **Spend cap.** Only the user can set the monthly limit in the provider's console. The "Set a monthly spend limit with your AI provider" task is already on their list: point them to it with the provider's link.
 
 ## Uploads (`uploads`)
 

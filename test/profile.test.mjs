@@ -30,26 +30,33 @@ function makeApp(name, files) {
 const ids = (xs) => xs.map((x) => x.id);
 const keys = (s) => s.tasks.filter((t) => t.key && !t.done).map((t) => t.key);
 
-test('what the code doesn\'t have yet stays in the launch until the owner says the app won\'t need it', () => {
+test('sign-in and a database not built yet are only suggested; payments and email need a sign in the code', () => {
   const dir = makeApp('portfolio', {
     'package.json': { name: 'portfolio', dependencies: { next: '15', react: '19' } },
     'app/page.tsx': 'export default () => <h1>Hi</h1>',
   });
   const s = state.initProject(dir);
   let sum = state.summarize(s);
-  // Nothing built yet: every original step is there, and the extras aren't.
-  assert.deepEqual(sum.profile.unsure, ['payments', 'accounts', 'database', 'email']);
-  assert.deepEqual(Object.values(sum.features), [true, true, true, true, false, false, false]);
-  assert.deepEqual(ids(sum.steps).sort(), STEPS.filter((x) => (!x.platforms || x.platforms.includes('web')) && x.id !== 'safety').map((x) => x.id).sort());
-  assert.ok(keys(s).includes('stripe-activate'));
-  assert.deepEqual(ids(sum.leftOut), ['safety']);
-  assert.equal(sum.leftOut[0].for, 'uses AI models, takes file uploads or shows what people post');
+  // Nothing built yet: Liftoff adds nothing. Sign-in and a database are
+  // suggested, payments and email left out until something shows them.
+  assert.deepEqual(sum.profile.suggested, ['accounts', 'database']);
+  assert.deepEqual(sum.profile.maybe, ['payments', 'email']);
+  assert.deepEqual(Object.values(sum.features), [false, false, false, false, false, false, false]);
+  const suggest = Object.fromEntries(sum.profile.features.map((f) => [f.id, f.suggest]));
+  assert.deepEqual(suggest, { payments: false, accounts: true, database: true, email: false, ai: false, uploads: false, community: false });
+  assert.equal(sum.profile.audience.value, null, 'nothing says who it is for');
+  for (const id of ['hosting', 'landing', 'analytics']) assert.ok(ids(sum.steps).includes(id), id);
+  for (const id of ['database', 'auth']) assert.ok(!ids(sum.steps).includes(id), `${id} is suggested, not added`);
+  assert.ok(!keys(s).includes('stripe-activate'), 'no Stripe paperwork without a sign of payments');
+  assert.deepEqual(ids(sum.leftOut), ['database', 'auth', 'payments', 'paywall', 'email', 'safety', 'money-test']);
+  assert.equal(sum.leftOut.find((x) => x.id === 'safety').for, 'uses AI models, takes file uploads or shows what people post');
+  assert.equal(profileView(s).features.find((f) => f.id === 'payments').source, 'maybe');
 
   // The owner says it's a simple site: a short launch.
   for (const f of ['payments', 'accounts', 'database', 'email']) state.setFeature(s, f, false);
   sum = state.summarize(s);
   assert.equal(sum.profile.size, 'simple');
-  assert.deepEqual(sum.profile.unsure, []);
+  assert.deepEqual(sum.profile.suggested, []);
   for (const id of ['payments', 'paywall', 'money-test', 'auth', 'database', 'email', 'safety']) {
     assert.ok(!ids(sum.steps).includes(id), `no ${id} step`);
   }
@@ -65,10 +72,47 @@ test('what the code doesn\'t have yet stays in the launch until the owner says t
   assert.deepEqual(sum.profile.overridden, [], 'none of it was in the code');
 });
 
+test('Use suggestions takes Liftoff\'s answer for each one the owner hasn\'t answered, and confirms', () => {
+  const s = state.initProject(makeApp('board', {
+    'package.json': { name: 'board', dependencies: { next: '15', react: '19', stripe: '17' } },
+    'app/page.tsx': 'export default () => <h1>Hi</h1>',
+  }));
+  // The owner already said no AI; the rest are suggestions.
+  state.setFeature(s, 'ai', false);
+  let p = profileView(s);
+  assert.equal(p.features.find((f) => f.id === 'payments').source, 'code');
+  assert.equal(p.features.find((f) => f.id === 'ai').suggest, null, 'an answer has no suggestion');
+  state.acceptSuggestions(s);
+  p = profileView(s);
+  assert.ok(p.confirmedAt);
+  assert.ok(p.features.every((f) => f.source === 'you'), 'every one is now the owner\'s answer');
+  const on = Object.fromEntries(p.features.map((f) => [f.id, f.on]));
+  // Payments from the code; sign-in follows from payments, a database and email from sign-in.
+  assert.deepEqual(on, { payments: true, accounts: true, database: true, email: true, ai: false, uploads: false, community: false });
+  const sum = state.summarize(s);
+  for (const id of ['payments', 'auth', 'database', 'email']) assert.ok(ids(sum.steps).includes(id), id);
+  assert.ok(s.log.some((l) => /^Took Liftoff's suggestions: Takes payments yes, People sign in yes/.test(l.msg)), 'logged');
+});
+
+test('a suggestion of sign-in and a database becomes part of the launch only with the owner\'s yes', () => {
+  const s = state.initProject(makeApp('notes', { 'package.json': { name: 'notes', dependencies: { next: '15', react: '19' } } }));
+  // Starting a run or going on from the welcome only confirms: nothing is added.
+  state.confirmProfile(s);
+  assert.equal(state.summarize(s).features.accounts, false);
+  state.setFeature(s, 'accounts', true);
+  const sum = state.summarize(s);
+  assert.equal(sum.features.accounts, true);
+  assert.ok(ids(sum.steps).includes('auth'));
+  // A yes to what the code already shows is kept as the owner's word too.
+  const t = state.initProject(makeApp('shop2', { 'package.json': { name: 'shop2', dependencies: { next: '15', react: '19', stripe: '17' } } }));
+  state.setFeature(t, 'payments', true);
+  assert.equal(profileView(t).features.find((f) => f.id === 'payments').source, 'you');
+});
+
 test('a yes to something not built yet is kept as the owner\'s word, and counts as known', async () => {
   const { knownFeatures } = await import('../lib/profile.mjs');
   const s = state.initProject(makeApp('todo', { 'package.json': { name: 'todo', dependencies: { next: '15', react: '19' } } }));
-  assert.equal(knownFeatures(s).payments, false, 'kept in, but not known');
+  assert.equal(knownFeatures(s).payments, false, 'not in the code');
   state.setFeature(s, 'payments', true);
   assert.equal(s.profile.set.payments, true);
   assert.equal(knownFeatures(s).payments, true);
@@ -200,7 +244,7 @@ test('older states without a profile still get every step that applied before', 
   assert.equal(featuresOf(old).payments, true);
   // And the catalog with no features passed still lists everything.
   assert.equal(stepsFor(['web']).length, STEPS.filter((s) => !s.platforms || s.platforms.includes('web')).length);
-  assert.equal(checklistFor(['web', 'ios', 'android']).length, CHECKLIST.length);
+  assert.equal(checklistFor(['web', 'ios', 'android']).length, CHECKLIST.filter((c) => c.audience !== 'personal').length, 'all but the checks for an app just for its owner');
 });
 
 test('size: simple, standard and complex', () => {

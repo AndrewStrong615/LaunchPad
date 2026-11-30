@@ -69,7 +69,8 @@ test('init picks steps for the platforms and auto-ticks what exists', () => {
   assert.ok(m.steps.testflight && m.steps['play-testing'] && m.steps['store-checks']);
   assert.ok(!m.steps.hosting, 'mobile-only app has no web hosting step');
   assert.ok(m.checklist['ios-age']);
-  assert.ok(m.steps.payments && m.checklist['ios-delete'], 'not built yet is not the same as not needed: kept until the owner says');
+  assert.ok(!m.checklist['ios-delete'], 'sign-in not built yet is only suggested, not added');
+  assert.ok(!m.steps.payments, 'payments need a sign of them in the code');
   assert.ok(!m.steps.safety, 'no AI, uploads or posts in the code');
 });
 

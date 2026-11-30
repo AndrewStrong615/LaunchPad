@@ -136,9 +136,15 @@ test('the public page says what the checks fit, and what the team turned off tha
   const page = (state, a) => renderReport({ id: 'rp_AAAAAAAAAAAAAAAAAAAA', createdAt: new Date(NOW).toISOString(), app: { name: state.name, framework: 'nextjs', platforms: ['web'], liveUrl: state.liveUrl, profile: profileFacts(state) }, ...a, purchase: null });
   let html = page(plain, a);
   assert.equal(a.certified, true);
-  // Nothing built yet: those checks stay in until the team says otherwise.
-  assert.match(html, /<p class="tailored">Liftoff tailors its checks to what an app does\. Nothing in its code takes payments, signs people in, saves data on a server or sends email yet, so those checks stay in until the team says the app won('|’|&#39;)t need them\.<\/p>/);
+  // Nothing in the code and nothing said: checked as a simple app. Sign-in
+  // and a database are only suggested, so their checks aren't required.
+  assert.match(html, /<p class="tailored">Liftoff tailors its checks to what an app does\. It checked Invoicely as a simple app \(it doesn('|’|&#39;)t take payments, has no sign-in and keeps no data on a server\)\.<\/p>/);
   assert.doesNotMatch(html, /The team says/);
+  assert.equal(profileFacts(plain).unsure, undefined, 'new reports keep nothing in just in case');
+
+  // Reports from before 30 Nov 2026 kept them in, and still say so.
+  html = renderReport({ id: 'rp_AAAAAAAAAAAAAAAAAAAA', createdAt: new Date(NOW).toISOString(), app: { name: 'Invoicely', framework: 'nextjs', platforms: ['web'], liveUrl: null, profile: { size: 'standard', does: ['accounts', 'database'], unsure: ['accounts', 'database'], overridden: [] } }, ...a, purchase: null });
+  assert.match(html, /It checked Invoicely as an app that doesn('|’|&#39;)t take payments\. Nothing in its code signs people in or saves data on a server yet, so those checks stay in until the team says the app won('|’|&#39;)t need them\./);
 
   // The team says it's a simple site.
   const simple = app({ checklist: allProven(), profile: { detected: {}, set: { payments: false, accounts: false, database: false, email: false } } });

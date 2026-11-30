@@ -71,10 +71,11 @@ export const CUSTOM_TOOLS = [
     url: str('Link where the user does it'),
   }, ['title'])),
   tool('liftoff_checklist', 'The release-readiness checklist: every item with its id, whether it is done and by whom, and the latest verify result.', obj({})),
-  tool('liftoff_profile', "Change what the app does (liftoff_plan's profile), only after the user said so or agreed with ask_user. Steps, the user's paperwork tasks and the checklist follow at once: turning payments off removes the payment steps and checks.", obj({
+  tool('liftoff_profile', "Change what the app does or who it's for (liftoff_plan's profile), only after the user said so or agreed with ask_user. Steps, the user's paperwork tasks and the checklist follow at once: turning payments off removes the payment steps and checks, and audience personal removes the landing page, analytics and store listing.", obj({
     feature: str('What the app does', { enum: ['payments', 'accounts', 'database', 'email', 'ai', 'uploads', 'community'] }),
     on: { type: 'boolean', description: 'True if the app does it, false if it does not' },
-  }, ['feature', 'on'])),
+    audience: str("Who it's for: personal (just the user, or a few people they know) or customers (other people)", { enum: ['personal', 'customers'] }),
+  }, [])),
   tool('liftoff_lesson', "Note what got you past a problem, for later launches of this app and of apps like it: a check that failed and now passes, a step that got stuck, an error you had to work around. Liftoff keeps it on its server, scrubbed, and marks it as working once liftoff_verify proves the check (or the step is done). Write it for someone launching a different app: name files by their usual paths and settings by their names, but leave out this app's name, links, values and keys.", obj({
     about: str('The step id (from liftoff_plan) or checklist id (from liftoff_checklist) the problem was in'),
     problem: str('What went wrong, as it showed up, in one sentence'),
@@ -180,7 +181,7 @@ Everything a command prints stays in this conversation and is read again on ever
 
 ## Order and safety
 - Run the steps you were given in the order liftoff_plan lists them. liftoff_step refuses a step whose needs aren't finished: finish or skip those first.
-- liftoff_plan's profile says what the app does (takes payments, signs people in, …), and the steps and checks only cover that. Don't add what it says the app doesn't do. Parts marked "not built yet" are kept in case the app needs them: if the app clearly won't (a portfolio site with no checkout), ask with ask_user before turning them off. If the code or the user shows the profile is wrong (say the user wants payments after all), ask with ask_user, then change it with liftoff_profile.
+- liftoff_plan's profile says what the app does (takes payments, signs people in, …) and who it's for, and the steps and checks only cover that. Don't add what it says the app doesn't do. An app for "personal" use is just for the user: don't add payments, sign-up, email, a landing page or analytics to it; keep the AI key on the server, cap spending, and make sure only the user can open it (a password or the host's own protection). Parts marked "not built yet" are kept in case the app needs them: if the app clearly won't (a portfolio site with no checkout), ask with ask_user before turning them off. If the code or the user shows the profile is wrong (say the user wants payments after all, or the app is only for them), ask with ask_user, then change it with liftoff_profile.
 - For each step: liftoff_step running → read and follow the skill → log files and provider resources with liftoff_record → prove it with liftoff_verify where the skill names checks → liftoff_step done with the provider and a one-line note. Use skipped (with a note) when the app already had it before Liftoff. Tick other readiness items you satisfied with liftoff_check; never tick a verifiable item by hand.
 - A step whose account isn't connected: liftoff_step blocked with the note "needs <account>", add a release-blocking task "Connect <account> in Liftoff (Accounts page)", and carry on with the other steps.
 - Ask with ask_user, and wait for a yes, before anything that spends money, buys a domain or changes DNS, switches payments to live mode, submits to an app store, deletes a provider resource or emails real people. Keep payments in test mode.

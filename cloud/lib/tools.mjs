@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  addDeploy, addTask, liveAddressChanged, recordChange, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
+  addDeploy, addTask, liveAddressChanged, recordChange, setAudience, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
 } from '../../lib/state.mjs';
 import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
@@ -206,8 +206,11 @@ export function planFor(state, accounts, envPlan, custom = accounts.filter((a) =
     // What the app does. The steps and checks below only cover what's on.
     profile: {
       size: summary.profile.size,
-      does: summary.profile.features.filter((f) => f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'code' ? 'the code' : f.source === 'launch' ? 'launch progress' : f.source === 'unsure' ? 'not built yet; kept until the user says the app won’t need it' : 'a guess from the code' })),
-      doesNot: summary.profile.features.filter((f) => !f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : 'nothing in the code' })),
+      // Who it's for: 'personal' (just the user) leaves out what only matters when other people use it.
+      for: summary.profile.audience.value || 'unknown',
+      forFrom: summary.profile.audience.source === 'you' ? 'the user' : summary.profile.audience.source === 'scan' ? `a guess from the code: ${summary.profile.audience.why}` : 'nobody knows yet',
+      does: summary.profile.features.filter((f) => f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'code' ? 'the code' : f.source === 'launch' ? 'launch progress' : 'a guess from the code' })),
+      doesNot: summary.profile.features.filter((f) => !f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'suggest' ? 'nothing in the code; Liftoff suggests it, left out until the user says yes' : f.source === 'maybe' ? 'nothing in the code; left out until the user says the app needs it' : 'nothing in the code' })),
       confirmedByUser: !!summary.profile.confirmedAt,
     },
     liveUrl: state.liveUrl,
@@ -436,17 +439,20 @@ const HANDLERS = {
     return { added: task.title, id: task.id, blocksRelease: task.blocksRelease };
   },
 
-  // The user said the app does (or doesn't do) something: the plan follows.
+  // The user said the app does (or doesn't do) something, or who it's for: the plan follows.
   liftoff_profile(ctx, run, input) {
-    const feature = str(input.feature, 40);
-    if (!FEATURE_IDS.includes(feature)) throw new Error(`feature is one of ${FEATURE_IDS.join(', ')}`);
-    if (typeof input.on !== 'boolean') throw new Error('on is true or false');
+    const audience = input.audience === undefined ? undefined : str(input.audience, 20);
+    if (audience !== undefined && !['personal', 'customers'].includes(audience)) throw new Error('audience is personal (just the user) or customers (other people)');
+    const feature = input.feature === undefined && audience ? undefined : str(input.feature, 40);
+    if (feature !== undefined && !FEATURE_IDS.includes(feature)) throw new Error(`feature is one of ${FEATURE_IDS.join(', ')}`);
+    if (feature !== undefined && typeof input.on !== 'boolean') throw new Error('on is true or false');
     let steps;
     ctx.store.updateApp(run.uid, run.slug, (s) => {
-      setFeature(s, feature, input.on);
+      if (audience) setAudience(s, audience);
+      if (feature !== undefined) setFeature(s, feature, input.on);
       steps = summarize(s, { accounts: listUserAccounts(ctx.store, run.uid) }).steps.map((x) => `${x.id} (${x.status})`);
     });
-    return { feature, on: input.on, steps };
+    return { ...(audience ? { audience } : {}), ...(feature !== undefined ? { feature, on: input.on } : {}), steps };
   },
 
   liftoff_checklist(ctx, run) {
@@ -628,7 +634,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_step': return `${i.step} → ${i.status}${i.note ? `: ${i.note}` : ''}`;
     case 'liftoff_task': return `Added a task for you: ${i.title}`;
     case 'liftoff_checklist': return 'Read the readiness checklist';
-    case 'liftoff_profile': return `Marked the app as ${i.on === false ? 'not ' : ''}${{ payments: 'taking payments', accounts: 'signing people in', database: 'saving data on a server', email: 'sending email', ai: 'using AI models', uploads: 'taking uploads', community: 'showing what people post' }[i.feature] || i.feature}`;
+    case 'liftoff_profile': return i.audience && !i.feature ? `Marked the app as ${i.audience === 'personal' ? 'just for you' : 'for other people'}` : `Marked the app as ${i.on === false ? 'not ' : ''}${{ payments: 'taking payments', accounts: 'signing people in', database: 'saving data on a server', email: 'sending email', ai: 'using AI models', uploads: 'taking uploads', community: 'showing what people post' }[i.feature] || i.feature}`;
     case 'liftoff_check': return `${i.done === false ? 'Unticked' : 'Ticked'} ${i.item}`;
     case 'liftoff_record': return `Recorded ${i.kind} ${i.value}`;
     case 'liftoff_deploy': return `Recorded a ${i.platform} deploy${i.url ? ` at ${i.url}` : ''}`;

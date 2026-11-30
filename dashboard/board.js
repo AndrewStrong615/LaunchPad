@@ -612,11 +612,55 @@ function needsAcross(apps) {
 // steps, "Needs you" and the readiness checks follow it, so the owner fixes
 // what the scan got wrong here. Until they confirm it, it shows in full at
 // the top; after, as one line above the steps that opens again.
+// Your answer, or Liftoff's suggestion and why. A suggestion isn't an
+// answer: nothing is picked for you.
 function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
-  if (f.source === 'unsure') return 'Not in the code yet. Kept in case the app needs it';
-  if (f.on) return f.why || 'Found in the code';
-  return f.why || f.hint;
+  const why = f.why || (f.suggest ? 'Found in the code' : 'Not in the code');
+  return `Suggested: ${f.suggest ? 'Yes' : 'No'}. ${why}`;
+}
+
+// Who the app is for. Just me leaves out what only matters when other
+// people use it (payments, sign-in and email it doesn't have, the landing
+// page, analytics, the store listing) and checks that only you can open it.
+const WHO = [
+  { id: 'customers', label: 'Other people', sub: 'Customers, users or the public' },
+  { id: 'personal', label: 'Just me', sub: 'Or a few people I know' },
+];
+
+async function chooseAudience(app, id, btn) {
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
+  btn.disabled = true;
+  try {
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ audience: id }) });
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === app.slug);
+    const moved = now ? changeWords(before, counts(now)) : '';
+    toast(`${WHO.find((o) => o.id === id).label}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+  } catch (err) {
+    toast(err.message, { bad: true });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function audienceChoice(app) {
+  const a = app.profile.audience || {};
+  const guess = a.source === 'scan' ? WHO.find((o) => o.id === a.value) : null;
+  const note = a.source === 'you' ? 'Set by you' : guess ? `Suggested: ${guess.label}. ${a.why || 'From the code'}` : 'Liftoff can’t tell yet. Pick one to fit the plan';
+  return h('div', { class: 'who' },
+    h('div', { class: 'who-q' }, h('b', { id: `who-${app.slug}` }, 'Who is it for?'), h('span', { class: 'small' }, note)),
+    h('div', { class: 'who-opts', role: 'radiogroup', 'aria-labelledby': `who-${app.slug}` }, WHO.map((o) => {
+      // Only your own pick is picked; Liftoff's guess is marked as its suggestion.
+      const on = a.source === 'you' && a.value === o.id;
+      const sug = guess?.id === o.id;
+      return h('button', {
+        class: 'who-opt' + (on ? ' on' : '') + (sug ? ' sug' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), key: o.id,
+        'aria-label': `${o.label}${sug ? ', suggested' : ''}`,
+        onclick: (e) => (on ? null : chooseAudience(app, o.id, e.currentTarget)),
+      }, h('b', {}, o.label), h('span', { class: 'small' }, o.sub));
+    })));
 }
 
 // How a change moved the launch: "2 fewer launch steps, 9 fewer checks".
@@ -625,30 +669,46 @@ function changeWords(before, after) {
   return [d(after.stepsTotal - before.stepsTotal, 'launch step', 'launch steps'), d(after.checks - before.checks, 'check', 'checks'), d(after.openTasks - before.openTasks, 'to-do', 'to-dos')].filter(Boolean).join(', ');
 }
 
-async function toggleFeature(app, f, btn) {
+// Says whether a feature applies to the app. It's your answer, so a rescan
+// won't change it.
+async function setFeature(app, f, on, btn) {
   const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
   const before = counts(app);
   btn.disabled = true;
   try {
-    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on: !f.on }) });
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ feature: f.id, on }) });
     await refresh(true);
     const now = state.apps.find((a) => a.slug === app.slug);
     const moved = now ? changeWords(before, counts(now)) : '';
-    toast(`${f.label}: ${f.on ? 'no' : 'yes'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+    toast(`${f.label}: ${on ? 'applies' : 'doesn’t apply'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
   } catch (err) {
     toast(err.message, { bad: true });
   } finally {
     btn.disabled = false;
   }
 }
+const toggleFeature = (app, f, btn) => setFeature(app, f, !f.on, btn);
 
+// "Does this apply to Jarvis?" with a Yes or No for each thing an app can
+// do. Yes puts its steps and checks in the launch; No leaves them out.
+// Nothing is picked until you pick: Liftoff only marks its suggestion.
 function featureSwitches(app) {
-  return h('div', { class: 'feats' }, app.profile.features.map((f) => h('button', {
-    class: 'feat' + (f.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!f.on), key: f.id,
-    onclick: (e) => toggleFeature(app, f, e.currentTarget),
-  },
-  h('span', { class: 'sw', 'aria-hidden': 'true' }),
-  h('span', { class: 'ft' }, h('b', {}, f.label), h('span', { class: 'small' }, featureNote(f))))));
+  const id = (f) => `feat-${app.slug}-${f.id}`;
+  const answer = (f, on) => {
+    const picked = f.source === 'you' && !!f.on === on;
+    const sug = f.source !== 'you' && !!f.suggest === on;
+    return h('button', {
+      class: `yn-btn ${on ? 'yes' : 'no'}` + (picked ? ' on' : '') + (sug ? ' sug' : ''), type: 'button', key: on ? 'yes' : 'no',
+      'aria-pressed': String(picked), 'aria-label': `${f.label}: ${on ? 'yes, it applies' : 'no, it doesn’t apply'}${sug ? ' (suggested)' : ''}`,
+      onclick: (e) => (picked ? null : setFeature(app, f, on, e.currentTarget)),
+    }, on ? 'Yes' : 'No');
+  };
+  return h('div', { class: 'applies' },
+    h('div', { class: 'applies-q' }, h('b', {}, `Does this apply to ${app.name}?`),
+      h('span', { class: 'small' }, 'Yes adds its launch steps and checks. No leaves them out.')),
+    h('div', { class: 'feats' }, app.profile.features.map((f) => h('div', { class: 'feat' + (f.source === 'you' && f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
+      h('span', { class: 'ft' }, h('b', { id: id(f) }, f.label), h('span', { class: 'small' }, featureNote(f))),
+      h('span', { class: 'yn' }, answer(f, true), answer(f, false))))));
 }
 
 // Steps this app's platforms have that don't fit what it does, kept in
@@ -676,8 +736,8 @@ function leftOutSteps(app) {
   const key = `left-out:${app.slug}`;
   return h('details', { class: 'left-out', open: !!state.open[key], ontoggle: (e) => { state.open[key] = e.target.open; } },
     h('summary', { class: 'lo-head' },
-      icon('chevron', 'chev'), h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length)),
-    h('p', { class: 'small lo-note' }, 'Turned off, or not needed by its code. Add any it will need.'),
+      icon('chevron', 'chev'), h('b', {}, `Doesn’t apply to ${app.name}`), h('span', { class: 'count' }, list.length)),
+    h('p', { class: 'small lo-note' }, `Steps for things ${app.name} doesn’t do. Add any it will need.`),
     h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
       icon('minus'),
       h('b', {}, s.label),
@@ -691,8 +751,8 @@ function leftOutChecks(app) {
   const n = list.reduce((t, c) => t + c.count, 0);
   if (!n || !app.profile) return null;
   return h('div', { class: 'lo-checks small' },
-    h('span', {}, `${plural(n, 'check')} left out as not needed: ${list.map((c) => `${c.category} ${c.count}`).join(', ')}.`),
-    h('button', { class: 'linkish', type: 'button', onclick: () => openProfile(app) }, 'Change what this app does'));
+    h('span', {}, `${plural(n, 'check')} ${n === 1 ? 'doesn’t' : 'don’t'} apply: ${list.map((c) => `${c.category} ${c.count}`).join(', ')}.`),
+    h('button', { class: 'linkish', type: 'button', onclick: () => openProfile(app) }, 'Change what applies'));
 }
 
 function confirmProfile(app, btn) {
@@ -701,36 +761,65 @@ function confirmProfile(app, btn) {
   mutate(`/api/apps/${encodeURIComponent(app.slug)}/profile`, 'POST', { confirm: true });
 }
 
+// Suggestions you haven't answered yet: features, and who it's for.
+const unanswered = (p) => p.features.filter((f) => f.source !== 'you').length + (p.audience?.source === 'scan' ? 1 : 0);
+
+// Takes Liftoff's suggestion for each one you haven't answered.
+async function useSuggestions(app, btn) {
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
+  btn.disabled = true;
+  try {
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ accept: true }) });
+    delete state.open[`profile:${app.slug}`];
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === app.slug);
+    const moved = now ? changeWords(before, counts(now)) : '';
+    toast(`Used Liftoff’s suggestions.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+  } catch (err) {
+    toast(err.message, { bad: true });
+    btn.disabled = false;
+  }
+}
+
 function profileCard(app) {
   const p = app.profile;
   if (!p) return null;
   const key = `profile:${app.slug}`;
   const asking = !p.confirmedAt;
+  const left = unanswered(p);
   const open = asking || !!state.open[key];
   const counts = `${plural(app.stepsTotal, 'launch step')} · ${plural(app.checklist.length, 'check')} · ${plural(app.openTasks, 'to-do')} for you`;
   if (!open) {
     const on = p.features.filter((f) => f.on);
     return h('section', { class: 'card does slim', key: 'profile' },
       icon('layers'),
-      h('span', { class: 'k' }, 'Tailored to'),
-      h('div', { class: 'tags' }, on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
+      h('span', { class: 'k' }, 'What applies'),
+      h('div', { class: 'tags' },
+        p.audience?.label ? h('span', { class: 'tag who-tag', key: 'who' }, p.audience.label) : null,
+        on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
       h('span', { class: 'pill sm' }, p.sizeLabel),
       h('button', { class: 'btn quiet sm', type: 'button', 'aria-expanded': 'false', onclick: () => { state.open[key] = true; render(); } }, 'Change'));
   }
   return h('section', { class: 'card does' + (asking ? ' ask' : ''), key: 'profile' },
     h('div', { class: 'card-head' }, icon('layers'), h('h2', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, p.sizeLabel),
-      h('span', { class: 'end sub' }, asking ? 'Liftoff’s guess from the code' : 'Confirmed by you')),
+      h('span', { class: 'end sub' }, asking ? 'Suggested from the code' : 'Confirmed by you')),
     h('div', { class: 'card-body' },
-      h('p', { class: 'small lead' }, asking
-        ? 'The launch steps, what needs you and the readiness checks follow from this. Anything not built yet stays in, in case the app needs it. Turn off what it won’t.'
+      p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
+      h('p', { class: 'small lead' }, left
+        ? 'Liftoff suggests an answer for each. Until you answer, the plan covers only what it found in the code.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
       app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
+      audienceChoice(app),
       featureSwitches(app),
       h('div', { class: 'does-foot' },
         h('span', { class: 'small grow' }, counts),
-        asking
-          ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => confirmProfile(app, e.currentTarget) }, icon('check'), 'Looks right')
-          : h('button', { class: 'btn', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done'))));
+        left && !asking ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done') : null,
+        left
+          ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => useSuggestions(app, e.currentTarget) }, icon('check'), 'Use suggestions')
+          : asking
+            ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => confirmProfile(app, e.currentTarget) }, icon('check'), 'Looks right')
+            : h('button', { class: 'btn', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done'))));
 }
 
 const TASK_MAX = 500;
@@ -1355,5 +1444,5 @@ function start() {
   setTimeout(tick, hook('pollMs') || 4000);
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

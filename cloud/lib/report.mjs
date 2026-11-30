@@ -59,9 +59,9 @@ export function profileFacts(state) {
   return {
     size: p.size,
     does: p.features.filter((f) => f.on).map((f) => f.id),
-    // Kept in though nothing in the code does it yet.
-    unsure: p.unsure,
     overridden: p.overridden,
+    // 'personal' when it's just for its owner: checks for customers weren't required.
+    audience: p.audience.value,
   };
 }
 
@@ -69,7 +69,7 @@ export function profileFacts(state) {
 // ("No secret keys in the client bundle" with a cross tells anyone where to
 // look). The public page counts these without naming them until Liftoff
 // proves them, or the team says they're done.
-const SENSITIVE = new Set(['sec-keys', 'sec-rls', 'sec-rate', 'sec-spend', 'sec-backup', 'sec-owner', 'sec-deps', 'pay-webhook', 'pay-hook-signed', 'pay-entitlement', 'ci-secrets']);
+const SENSITIVE = new Set(['sec-keys', 'sec-rls', 'sec-rate', 'sec-spend', 'sec-backup', 'sec-owner', 'sec-deps', 'pay-webhook', 'pay-hook-signed', 'pay-entitlement', 'ci-secrets', 'ai-lock']);
 export const unnamedInPublic = (c) => SENSITIVE.has(c.id) && c.status !== 'proven' && c.status !== 'reported';
 
 const day = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : null);
@@ -379,6 +379,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   if (prof && Array.isArray(prof.does)) {
     const pick = (ids) => Object.fromEntries((ids || []).filter((id) => FEATURE[id]).map((id) => [id, true]));
     const on = pick(prof.does);
+    // Reports from before 30 Nov 2026 kept sign-in and a database in without code (`unsure`).
     const kept = pick(prof.unsure);
     const yes = describe(Object.fromEntries(Object.keys(on).filter((id) => !kept[id]).map((id) => [id, true])));
     // What it doesn't do, for the parts that change a launch most.
@@ -391,7 +392,8 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
     const stays = Object.keys(kept).length ? ` Nothing in its code ${esc(describe(kept, { or: true }))} yet, so those checks stay in until the team says the app won't need them.` : '';
     const owner = (prof.overridden || []).filter((id) => FEATURE[id]);
     const said = owner.length ? ` The team says it ${owner.map((id) => FEATURE[id].doesnt).join(' and ')}, though its code suggests otherwise, so those checks weren't required.` : '';
-    tailored = `<p class="tailored">Liftoff tailors its checks to what an app does.${checked ? ` ${checked}` : ''}${stays}${esc(said)}</p>`;
+    const own = prof.audience === 'personal' ? ` It's just for its owner, so checks for customers (a landing page, analytics, store listings) weren't required.` : '';
+    tailored = `<p class="tailored">Liftoff tailors its checks to what an app does.${checked ? ` ${checked}` : ''}${stays}${esc(said)}${esc(own)}</p>`;
   }
   const live = r.app.liveUrl && /^https?:\/\//.test(r.app.liveUrl) ? `<a href="${esc(r.app.liveUrl)}" rel="nofollow noopener">${esc(r.app.liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '';
   const verdict = r.certified && withdrawn

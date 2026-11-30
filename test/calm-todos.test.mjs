@@ -32,7 +32,7 @@ test('every piece of paperwork has a short name for the Overview', () => {
   }
 });
 
-test('a summary gives paperwork its short name, and says which only matter if the app takes payments', () => {
+test('a summary gives paperwork its short name, and Stripe only once the app takes payments', () => {
   const site = state.initProject(makeApp('portfolio', { 'package.json': { name: 'portfolio', dependencies: { next: '15', react: '19' } } }));
   state.addTask(site, 'Write the App Store description');
   const tasks = state.summarize(site, { accounts: [] }).tasks;
@@ -42,14 +42,13 @@ test('a summary gives paperwork its short name, and says which only matter if th
   assert.match(by('domain').title, /^Pick and buy a domain/, 'the whole sentence stays as the title');
   assert.equal(by('domain').maybe, undefined);
 
-  const stripe = by('stripe-activate');
-  assert.equal(stripe.short, 'If it takes payments: activate your Stripe account');
-  assert.equal(stripe.maybe, true);
+  // Payments need a sign in the code, so a site without one has no Stripe to-do.
+  assert.equal(by('stripe-activate'), undefined);
 
   const own = tasks.find((t) => t.title === 'Write the App Store description');
   assert.equal(own.short, undefined, 'your own to-dos keep your words');
 
-  // Once the app takes payments, it's plain paperwork again.
+  // Once the app takes payments, it's plain paperwork.
   state.setFeature(site, 'payments', true);
   const now = state.summarize(site, { accounts: [] }).tasks.find((t) => t.key === 'stripe-activate');
   assert.equal(now.short, 'Activate your Stripe account');

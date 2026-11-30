@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { addTask, confirmProfile, removeTask, setCheck, setConfig, setFeature, setTaskDone, summarize, CONFIG_KEYS } from '../../lib/state.mjs';
+import { acceptSuggestions, addTask, confirmProfile, removeTask, setAudience, setCheck, setConfig, setFeature, setTaskDone, summarize, CONFIG_KEYS } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
 import { detectProject } from '../../lib/detect.mjs';
 import { logoFile, logoHeaders } from '../../lib/identity.mjs';
@@ -92,7 +92,7 @@ const timingSame = (a, b) => typeof a === 'string' && typeof b === 'string' && a
 // What "Found in your code" lists: the scan's findings, and the security
 // checks Verify ran on the code (an ownership hole, a package with a known
 // hole, no rate limit), the most serious first.
-const FOUND_FIRST = ['sec-keys', 'sec-rls', 'sec-deps', 'sec-owner', 'pay-hook-signed', 'sec-rate', 'ai-server', 'ai-limits'];
+const FOUND_FIRST = ['sec-keys', 'sec-rls', 'sec-deps', 'sec-owner', 'pay-hook-signed', 'sec-rate', 'ai-server', 'ai-lock', 'ai-limits'];
 export function scanView(state, s) {
   if (!state.lastScan) return null;
   const listed = new Map(s.checklist.map((c) => [c.id, c]));
@@ -953,14 +953,19 @@ export function createApp(ctx) {
       }
       if (rest[0] === 'profile' && rest.length === 1 && M === 'POST') {
         // What the app does (lib/profile.mjs): { feature, on: true | false | null }
-        // corrects one; { confirm: true } says it's right. Steps, paperwork and
-        // checks follow at once.
+        // corrects one; { audience: 'personal' | 'customers' | null } says who
+        // it's for; { confirm: true } says it's right; { accept: true } takes
+        // Liftoff's suggestions for the rest and confirms. Steps, paperwork
+        // and checks follow at once.
         limit(`profile:${uid}`, 60, 60000);
         const body = await readJson(req);
-        if (body.feature === undefined && body.confirm !== true) throw new HttpError(400, 'Send { feature, on } or { confirm: true }.');
+        if (body.feature === undefined && body.audience === undefined && body.confirm !== true && body.accept !== true) throw new HttpError(400, 'Send { feature, on }, { audience }, { confirm: true } or { accept: true }.');
         if (body.feature !== undefined && body.on !== undefined && body.on !== null && typeof body.on !== 'boolean') throw new HttpError(400, 'on is true, false or null.');
+        if (body.audience !== undefined && body.audience !== null && !['personal', 'customers'].includes(body.audience)) throw new HttpError(400, 'audience is personal, customers or null.');
         return save((s) => {
+          if (body.audience !== undefined) setAudience(s, body.audience);
           if (body.feature !== undefined) setFeature(s, String(body.feature), body.on ?? null);
+          if (body.accept === true) acceptSuggestions(s);
           if (body.confirm === true) confirmProfile(s);
         });
       }
