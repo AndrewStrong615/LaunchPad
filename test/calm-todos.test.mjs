@@ -66,5 +66,5 @@ test('a long live address on an app card ends in … before the badge', () => {
 
   const js = fs.readFileSync(path.join(ROOT, 'dashboard/board.js'), 'utf8');
   assert.match(js, /h\('div', \{ class: 'who' \}/, 'the name and address sit in a box that can shrink');
-  assert.match(js, /class: 'sub', title: a\.liveUrl \? host\(a\.liveUrl\)/, 'the whole address is in the tooltip');
+  assert.match(js, /class: 'sub', title: from \? `\$\{sub\} · \$\{from\}` : a\.liveUrl \? host\(a\.liveUrl\)/, 'the whole address is in the tooltip');
 });

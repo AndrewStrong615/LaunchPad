@@ -2258,11 +2258,26 @@
     if (!names.length) return null;
     const filled = names.filter((k) => app.config[k]).length;
     const openKey = `svc:${app.slug}`;
+    // A value the server turns down stays marked, with why, until it's changed:
+    // the toast alone goes, and the field would look saved.
+    C.svcErr ||= {};
+    const errKey = (k) => `${app.slug}:${k}`;
     const save = (k, value) => {
-      if ((app.config[k] || '') === value.trim()) return;
+      if ((app.config[k] || '') === value.trim()) {
+        if (C.svcErr[errKey(k)]) { delete C.svcErr[errKey(k)]; render(); }
+        return;
+      }
       busy(null, async () => {
-        await post(`/api/apps/${app.slug}/settings`, { key: k, value });
-        toast(`Saved ${k}`);
+        try {
+          await post(`/api/apps/${app.slug}/settings`, { key: k, value });
+        } catch (e) {
+          // Kept with what was typed, so the field shows the value that was turned down.
+          C.svcErr[errKey(k)] = { message: e.message, value };
+          render();
+          throw e;
+        }
+        delete C.svcErr[errKey(k)];
+        toast(value.trim() ? `Saved ${k}` : `Cleared ${k}`);
         await refresh(true);
       });
     };
@@ -2272,10 +2287,11 @@
           h('span', { class: 'end sub' }, 'Advanced')),
         h('div', { class: 'card-body' },
           h('p', { class: 'small svc-what' }, 'Verify and Pulse read these to find this app’s project at each service. Most are found on their own: fill one in when a check says it can’t find something.'),
-          Object.entries(keys).map(([k, d]) => h('div', { class: 'set', key: k },
+          Object.entries(keys).map(([k, d]) => h('div', { class: 'set' + (C.svcErr[errKey(k)] ? ' bad' : ''), key: k },
             h('div', {}, h('div', { class: 'k' }, k), h('div', { class: 'd' }, d)),
+            C.svcErr[errKey(k)] ? h('p', { class: 'set-err', id: `svc-err-${k}`, role: 'alert' }, ((m) => m[0].toUpperCase() + m.slice(1))(C.svcErr[errKey(k)].message.replace(`${k}: `, ''))) : null,
             h('input', {
-              class: 'in', type: 'text', value: app.config[k] || '', 'aria-label': k, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app', 'ios.bundle': 'com.example.app', 'android.package': 'com.example.app' }[k] || '',
+              class: 'in', type: 'text', value: C.svcErr[errKey(k)] ? C.svcErr[errKey(k)].value : app.config[k] || '', 'aria-label': k, 'aria-invalid': C.svcErr[errKey(k)] ? 'true' : null, 'aria-describedby': C.svcErr[errKey(k)] ? `svc-err-${k}` : null, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app', 'ios.bundle': 'com.example.app', 'android.package': 'com.example.app' }[k] || '',
               onchange: (e) => save(k, e.currentTarget.value),
               onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
             }))))));

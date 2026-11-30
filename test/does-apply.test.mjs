@@ -75,7 +75,7 @@ test('nothing is picked for you: Liftoff marks its suggestion, and Use suggestio
   assert.match(css, /\.yn-btn\.sug \{ border-color: color-mix\(in srgb, var\(--accent\) 55%, transparent\); background: var\(--accent-soft\);/);
   assert.match(css, /\.who-opt\.sug \{ border-style: dashed; border-color: color-mix\(in srgb, var\(--accent\) 55%, transparent\); background: var\(--accent-soft\);/);
   // The header says "Confirmed by you" only when no suggestion is left.
-  assert.match(prof, /left \? \(left === 1 \? '1 answer is still a suggestion' : `\$\{left\} answers are still suggestions`\) : 'Confirmed by you'/);
+  assert.match(prof, /left \? \(asking \? 'Suggested from the code' : left === 1 \? '1 answer is still a suggestion' : `\$\{left\} answers are still suggestions`\) : asking \? 'All answered by you' : 'Confirmed by you'/);
   // Its box has its own class: .who is the app card's name and the sidebar's account button.
   assert.match(who, /h\('div', \{ class: 'who-box' \}/);
   assert.match(css, /\n\.who-box \{ display: flex;/);

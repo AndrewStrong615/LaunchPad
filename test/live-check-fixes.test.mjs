@@ -88,7 +88,9 @@ test('Tests run before anything ships: only runs on the branch that ships count'
   const asked = [];
   const fetch = async (url) => {
     asked.push(String(url));
-    return String(url).includes('/actions/runs') ? Response.json({ workflow_runs: runs }) : new Response('', { status: 404 });
+    // GitHub filters by branch when asked.
+    const b = new URL(url).searchParams.get('branch');
+    return String(url).includes('/actions/runs') ? Response.json({ workflow_runs: runs.filter((w) => !b || w.head_branch === b) }) : new Response('', { status: 404 });
   };
   const check = async (st = s) => (await runVerify(st, { env: { GITHUB_TOKEN: 'gho_x' }, only: ['ci-tests'], fetch, repo: 'me/streak', files: [] }))[0];
 
@@ -127,4 +129,33 @@ test('an app that sells only through the stores isn’t asked to activate Stripe
   // With Stripe in the code too, the Stripe paperwork is back.
   const both = state.initProject(makeApp('iap-and-stripe', { ...mobile, 'package.json': { ...mobile['package.json'], name: 'both', dependencies: { ...mobile['package.json'].dependencies, '@stripe/stripe-react-native': '0.38' } } }));
   assert.ok(both.tasks.some((t) => t.key === 'stripe-activate' && !t.done));
+});
+
+// ---------- round 1 of the live check loop (30 Nov 2026) ----------
+
+const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
+const boardJs = fs.readFileSync(path.join(ROOT, 'dashboard/board.js'), 'utf8');
+const cloudJs = fs.readFileSync(path.join(ROOT, 'cloud/public/cloud.js'), 'utf8');
+const fnOf = (src, name) => src.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\s*\\}\\n`))?.[0] || assert.fail(`no ${name}`);
+
+test('the Blocks release tick on a new to-do survives the refresh every few seconds', () => {
+  const card = fnOf(boardJs, 'needsYouCard');
+  // Kept in state and drawn from it, so a background redraw can't clear it.
+  assert.match(card, /type: 'checkbox', name: 'blocks', checked: !!state\.taskBlocks\[app\.slug\], onchange: \(e\) => \{ state\.taskBlocks\[app\.slug\] = e\.currentTarget\.checked; \}/);
+  assert.match(card, /const blocksRelease = f\.blocks\.checked;\n\s*state\.taskBlocks\[app\.slug\] = false;/);
+  assert.match(boardJs, /taskLen: \{\}, taskBlocks: \{\}/);
+});
+
+test('two apps with one name say where each came from on their cards', () => {
+  const card = fnOf(boardJs, 'appCard');
+  assert.match(card, /state\.apps\.some\(\(o\) => o\.slug !== a\.slug && o\.name === a\.name\) \? hook\('appSource', a\) \|\| a\.root : null/);
+  assert.match(card, /from \? `\$\{sub\} · \$\{from\}` : sub/);
+});
+
+test('a Service details value the server turns down stays marked, with why, next to what was typed', () => {
+  const card = cloudJs.slice(cloudJs.indexOf('function serviceSettingsCard('), cloudJs.indexOf('function removeCard('));
+  assert.match(card, /C\.svcErr\[errKey\(k\)\] = \{ message: e\.message, value \};/);
+  assert.match(card, /'aria-invalid': C\.svcErr\[errKey\(k\)\] \? 'true' : null/);
+  assert.match(card, /value: C\.svcErr\[errKey\(k\)\] \? C\.svcErr\[errKey\(k\)\]\.value : app\.config\[k\] \|\| ''/);
+  assert.match(card, /value\.trim\(\) \? `Saved \$\{k\}` : `Cleared \$\{k\}`/);
 });

@@ -514,6 +514,9 @@ pre.cmd::before { content: "$ "; color: #8f8fa6; }
 .set:first-child { border-top: 0; }
 .set .k { font-family: var(--mono); font-size: 12px; color: var(--ink); }
 .set .d { font-size: 12px; color: var(--muted); }
+/* A value the server turned down: the field says so until it's changed. */
+.set.bad .in { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); }
+.set-err { grid-column: 1 / -1; order: 3; margin: 0; font-size: 12px; color: var(--bad); }
 .danger-zone { padding-top: 14px; margin-top: 4px; border-top: 1px solid var(--line-2); }
 
 /* key dialog */
