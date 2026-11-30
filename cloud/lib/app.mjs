@@ -161,6 +161,7 @@ export function createApp(ctx) {
     const joinGitHub = github.oauthEnabled && user && !user.githubId && methodsOf(user).length > 0 ? { start: '/auth/github' } : null;
     return listUserAccounts(store, uid).map((a) => ({
       ...a,
+      note: a.note?.replaceAll('{assistant}', config.assistant) ?? null,
       safer: a.safer?.replaceAll('{assistant}', config.assistant) ?? null,
       // One click instead of a key, where Liftoff has an OAuth app with the service (lib/connect.mjs).
       connect: a.custom ? null : a.id === 'github' ? joinGitHub : ctx.connect.view(a.id),

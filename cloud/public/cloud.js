@@ -902,7 +902,8 @@
     }
     if (a.via === 'signin') {
       return h('span', { class: 'row' },
-        h('span', { class: 'pill good' }, icon('check'), 'Connected'),
+        a.workflow === false && canSignInAgain() ? h('a', { class: 'btn', href: signInAgainHref(), title: `Sign in again so ${ai()} can add CI workflows to its pull requests` }, icon('github'), 'Sign in again')
+          : h('span', { class: 'pill good' }, icon('check'), 'Connected'),
         h('button', { class: 'btn quiet', title: 'Use a GitHub token instead of your sign-in', 'aria-label': `Use a ${a.label} token instead`, onclick: () => keyDialog(a) }, 'Use a token'));
     }
     if (a.connected) {

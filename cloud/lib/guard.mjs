@@ -4,7 +4,8 @@
 // Every run (launch, Fix it, check-up, Done for you) asks here first, and
 // gets its budget trimmed to what today has left. What a run may still
 // spend counts the moment it starts, so the day's total never goes past the
-// limit: a run that's going holds its whole budget until it stops. Help in
+// limit: a run that's working holds its whole budget until it stops or waits
+// on its person. Help in
 // the corner keeps its own caps (lib/help.mjs) and its few cents count too.
 //
 // What it keeps an eye on:
@@ -26,8 +27,12 @@ import { HttpError } from './http.mjs';
 import { readJson, writeJson } from './store.mjs';
 import { toTokens, tokenWord } from './brand.mjs';
 
-// A run's session is going, or paused at its budget: it holds what it may still spend.
+// A run's session is going, waiting on its person, or paused at its budget.
 const OPEN = new Set(['starting', 'running', 'needs-you', 'budget']);
+// What holds money against the day: a session that's working, or paused at
+// its budget. One waiting on its person spends nothing until they answer, so
+// it holds nothing: answering asks the day again (reopen), the way a message does.
+const HOLDS = new Set(['starting', 'running', 'budget']);
 const DAY = 86_400_000;
 const KEEP_DAYS = 30;
 const NEAR = 0.8;
@@ -194,7 +199,7 @@ export class Guard {
   track(run) {
     if (!run?.id || !run.uid) return;
     const d = this.today();
-    const open = OPEN.has(run.status);
+    const open = HOLDS.has(run.status);
     let e = d.runs[run.id];
     if (!e) {
       const startedToday = this.dayOf(Date.parse(run.createdAt) || this.now()) === d.day;
