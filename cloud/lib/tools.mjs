@@ -209,8 +209,8 @@ export function planFor(state, accounts, envPlan, custom = accounts.filter((a) =
       // Who it's for: 'personal' (just the user) leaves out what only matters when other people use it.
       for: summary.profile.audience.value || 'unknown',
       forFrom: summary.profile.audience.source === 'you' ? 'the user' : summary.profile.audience.source === 'scan' ? `a guess from the code: ${summary.profile.audience.why}` : 'nobody knows yet',
-      does: summary.profile.features.filter((f) => f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'code' ? 'the code' : f.source === 'launch' ? 'launch progress' : f.source === 'unsure' ? 'not built yet; kept until the user says the app won’t need it' : 'a guess from the code' })),
-      doesNot: summary.profile.features.filter((f) => !f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'maybe' ? 'nothing in the code; left out until the user says the app needs it' : 'nothing in the code' })),
+      does: summary.profile.features.filter((f) => f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'code' ? 'the code' : f.source === 'launch' ? 'launch progress' : 'a guess from the code' })),
+      doesNot: summary.profile.features.filter((f) => !f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'suggest' ? 'nothing in the code; Liftoff suggests it, left out until the user says yes' : f.source === 'maybe' ? 'nothing in the code; left out until the user says the app needs it' : 'nothing in the code' })),
       confirmedByUser: !!summary.profile.confirmedAt,
     },
     liveUrl: state.liveUrl,

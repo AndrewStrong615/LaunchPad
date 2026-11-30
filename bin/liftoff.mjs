@@ -7,7 +7,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { ACCOUNTS, STEPS, accountsFor, accountsForStep, needsFor, stepsFor, usesOf } from '../lib/catalog.mjs';
 import {
-  CONFIG_KEYS, addDeploy, addTask, confirmProfile, connectAccount, credentialEnv, disconnectAccount, findProject, initProject,
+  CONFIG_KEYS, acceptSuggestions, addDeploy, addTask, confirmProfile, connectAccount, credentialEnv, disconnectAccount, findProject, initProject,
   leftOutFor, listAccounts, listProjects, loadState, migrateToKeychain, recordChange, removeTask, resetStep, saveState,
   secretStore, setAudience, setCheck, setConfig, setFeature, setStep, setTaskDone, summarize, undoPlan, waitingOn,
 } from '../lib/state.mjs';
@@ -25,7 +25,7 @@ const HELP = `liftoff: launch your app and follow it on the Flight Board
 
   liftoff init [dir]                       read the app, create .liftoff/state.json, register it
   liftoff plan [--explain]                 steps in order, what each waits on, the accounts each needs
-  liftoff profile [<feature> <on|off|auto>] [--confirm]
+  liftoff profile [<feature> <on|off|auto>] [--confirm] [--accept]
   liftoff profile audience <personal|customers|auto>
                                            what the app does (payments, sign-in, …); steps and checks follow it
   liftoff next [--json]                    the single most useful thing to do now
@@ -176,16 +176,17 @@ async function main() {
         if (on === undefined) throw new Error(`Say on, off or auto: liftoff profile ${id} on. Features: ${FEATURE_IDS.join(', ')}`);
         setFeature(s, id, on);
       }
+      if (flags.accept) acceptSuggestions(s);
       if (flags.confirm) confirmProfile(s);
-      if (id || flags.confirm) saveState(s);
+      if (id || flags.confirm || flags.accept) saveState(s);
       const p = profileView(s);
       const sum = summarize(s);
       if (flags.json) return out(JSON.stringify({ ...p, steps: sum.stepsTotal, checks: sum.checksTotal }, null, 2));
       out(`${s.name}: ${p.sizeLabel.toLowerCase()} (${sum.stepsTotal} launch steps, ${sum.checksTotal} checks)`);
       out(`  Looks like ${p.looksLike}. For: ${p.audience.value ? `${p.audience.value === 'personal' ? 'just you' : 'other people'} (${p.audience.source === 'you' ? 'set by you' : `guess: ${p.audience.why}`})` : 'not sure yet: liftoff profile audience personal|customers'}`);
-      const from = { you: 'set by you', code: 'found in the code', hint: 'likely', launch: 'the launch is doing it', unsure: 'not built yet, kept in case the app needs it', maybe: 'not in the code, left out', scan: 'not seen' };
-      for (const f of p.features) out(`  ${f.on ? '✓' : '·'} ${f.id.padEnd(10)} ${f.label.padEnd(24)} ${f.source === 'maybe' && f.why ? 'left out' : from[f.source]}${f.why ? `: ${f.why}` : ''}`);
-      out(p.confirmedAt ? `Confirmed ${p.confirmedAt.slice(0, 10)}.` : 'Not confirmed yet: fix anything wrong with `liftoff profile <feature> on|off`, then `liftoff profile --confirm`.');
+      const from = { you: 'set by you', code: 'found in the code', hint: 'likely', launch: 'the launch is doing it', suggest: 'not in the code, suggested, left out until you say yes', maybe: 'not in the code, left out', scan: 'not seen' };
+      for (const f of p.features) out(`  ${f.on ? '✓' : '·'} ${f.id.padEnd(10)} ${f.label.padEnd(24)} ${f.source === 'maybe' && f.why ? 'left out' : from[f.source]}${f.why ? `: ${f.why}` : ''}${f.source === 'you' ? '' : ` (suggested: ${f.suggest ? 'yes' : 'no'})`}`);
+      out(p.confirmedAt ? `Confirmed ${p.confirmedAt.slice(0, 10)}.` : 'Not confirmed yet: answer with `liftoff profile <feature> on|off`, or `liftoff profile --accept` to take every suggestion.');
       return;
     }
     case 'plan': {

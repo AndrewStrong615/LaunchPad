@@ -46,12 +46,15 @@ test('a personal AI chat from a zip: read as just for you, AI checks on import, 
   assert.equal(check('ai-cap').verify.ok, false);
   assert.equal(check('ai-server').verify.ok, true);
 
-  // The owner says other people will use it: sign-in, a database and the landing page join.
+  // The owner says other people will use it: the landing page joins, and
+  // sign-in and a database are suggested, not added.
   let r = await me.post(`/api/apps/${slug}/profile`, { audience: 'customers' });
   assert.equal(r.status, 200, r.text);
   app = r.body;
   assert.deepEqual([app.profile.audience.value, app.profile.audience.source], ['customers', 'you']);
-  for (const id of ['auth', 'database', 'landing', 'analytics']) assert.ok(ids(app.steps).includes(id), id);
+  for (const id of ['landing', 'analytics']) assert.ok(ids(app.steps).includes(id), id);
+  assert.deepEqual(app.profile.suggested, ['accounts', 'database']);
+  assert.ok(!ids(app.steps).includes('auth') && !ids(app.steps).includes('database'), 'they wait for a yes');
   assert.ok(!ids(app.steps).includes('payments'), 'payments still need a sign');
   assert.ok(ids(app.checklist).includes('ai-limits') && !ids(app.checklist).includes('ai-lock'));
   assert.equal((await me.post(`/api/apps/${slug}/profile`, { audience: 'friends' })).status, 400);

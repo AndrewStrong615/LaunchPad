@@ -590,13 +590,14 @@
         // What the app does: the steps, to-dos and checks above follow it.
         app.profile ? h('div', { class: 'ob-does' },
           h('div', { class: 'ob-does-head' }, h('b', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, app.profile.sizeLabel)),
-          h('p', { class: 'small' }, `Liftoff read this from the code${app.profile.looksLike ? `: it looks like ${app.profile.looksLike}` : ''}. Fix any answer it got wrong.`),
+          h('p', { class: 'small' }, `Liftoff read this from the code${app.profile.looksLike ? `: it looks like ${app.profile.looksLike}` : ''}. It suggests an answer for each. Pick Yes or No.`),
           Board.audienceChoice(app),
           Board.featureSwitches(app)) : null),
       obActs(
         obNext('Continue', () => {
-          // Going on from here means what the app does looks right.
-          if (app.profile && !app.profile.confirmedAt) post(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { confirm: true }).catch(() => {});
+          // Going on from here means what the app does looks right, once
+          // every suggestion has an answer. Until then the Launch tab asks.
+          if (app.profile && !app.profile.confirmedAt && !Board.unanswered(app.profile)) post(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { confirm: true }).catch(() => {});
           obGo(2);
         }),
         h('button', { class: 'btn quiet big', type: 'button', onclick: () => { C.ob.slug = null; obSave(); render(); } }, 'Use a different app')),

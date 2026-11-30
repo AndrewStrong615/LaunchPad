@@ -714,7 +714,8 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .does .lead { margin: 10px 0 12px; max-width: 72ch; }
 .does.ask { border-color: var(--line-strong); box-shadow: inset 0 1px 0 var(--hi), var(--shadow-lg); }
 /* Does this apply? A row for each thing an app can do, with Yes or No.
-   What applies stands out; what doesn't is quieter. */
+   Your Yes stands out; the rest is quieter. Nothing is picked for you:
+   Liftoff's suggestion only gets a dashed outline. */
 .applies-q { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 10px; }
 .applies-q b { font-weight: 600; }
 .feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 8px; }
@@ -730,7 +731,7 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .feat:not(.on) .ft b { color: var(--ink-2); font-weight: 500; }
 .yn { flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-2); }
 .yn-btn {
-  height: 28px; min-width: 46px; padding: 0 10px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  height: 28px; min-width: 46px; padding: 0 10px; border: 1px dashed transparent; border-radius: 8px; background: none; cursor: pointer;
   font: inherit; font-size: 12.5px; font-weight: 560; color: var(--muted); transition: background-color var(--mid), color var(--mid), box-shadow var(--mid);
 }
 .yn-btn:hover { color: var(--ink); }
@@ -738,7 +739,8 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .yn-btn:disabled { opacity: .6; cursor: progress; }
 .yn-btn.yes.on { background: var(--primary); color: var(--primary-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
 .yn-btn.no.on { background: var(--btn); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 0 0 1px var(--line); }
-/* Who it's for: two cards side by side, the picked one inked. */
+.yn-btn.sug { border-color: var(--accent); color: var(--ink); }
+/* Who it's for: two cards side by side, your pick inked, Liftoff's suggestion dashed. */
 .does .looks { margin: 10px 0 0; font-weight: 560; }
 .who { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 12px; padding: 12px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
 .who-q { display: flex; flex-direction: column; gap: 2px; flex: 1 1 220px; min-width: 0; }
@@ -758,6 +760,7 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .who-opt:disabled { opacity: .6; cursor: progress; transform: none; }
 .who-opt.on { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .who-opt.on .small { color: var(--primary-ink); opacity: .75; }
+.who-opt.sug { border-style: dashed; border-color: var(--accent); color: var(--ink); }
 .does .who-tag { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .does-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 12px; }
 .does-foot .grow { flex: 1; min-width: 160px; }

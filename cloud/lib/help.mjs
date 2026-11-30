@@ -134,7 +134,7 @@ export function pageContext({ where = {}, app = null, apps = [], account = {}, e
     const from = src.type === 'github' ? `from GitHub ${src.fullName}${src.private ? ' (private)' : ''}` : 'from an uploaded zip';
     L.push(`App: ${[app.framework, (app.platforms || []).join(' + ')].filter(Boolean).join(', ') || 'unknown stack'}, ${from}.`);
     const does = Object.entries(app.features || {}).filter(([, on]) => on).map(([k]) => k);
-    L.push(`What it does: ${does.join(', ') || 'none of payments, accounts, database, email, AI, uploads, community'}${app.profile?.confirmedAt ? '' : ' (guessed from the code, not confirmed with Looks right yet)'}.`);
+    L.push(`What it does: ${does.join(', ') || 'none of payments, accounts, database, email, AI, uploads, community'}${app.profile?.confirmedAt ? '' : ' (only what the code shows; the owner hasn’t answered Liftoff’s suggestions yet)'}.`);
     L.push(`Live address: ${app.liveUrl || 'none yet'}.`);
     L.push(`Readiness: ${app.stepsDone} of ${app.stepsTotal} steps done, ${app.checksDone} of ${app.checksTotal} checks Liftoff proves pass, ${app.openTasks} open tasks${app.blockingTasks ? ` (${app.blockingTasks} block release)` : ''}.`);
     if (app.ownTotal) L.push(`Their own checklist (checks Liftoff can't check; ticks are their word and don't count toward readiness, and Verify leaves them alone): ${app.ownDone} of ${app.ownTotal} ticked.`);

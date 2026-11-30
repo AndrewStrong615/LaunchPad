@@ -71,7 +71,7 @@ Code only ever adds to a launch. Most apps launch before they've built payments,
 - **Needs you**: paperwork only for what applies. Stripe activation, the Paid Apps Agreement and the Play payments profile only for apps that take payments; an AI spend-limit task for apps that use AI models. Open paperwork that stops applying leaves the list.
 - **Readiness checks**: payment, sign-in, email and database checks only where they fit, plus extra checks for AI features, uploads and what people post (App Store guideline 1.2). The readiness score counts only these.
 
-`liftoff profile` shows what Liftoff found and why. Correct it with `liftoff profile payments off` (or `on` for something you want added), and `liftoff profile --confirm` once it's right. On the Flight Board it's the **What this app does** card at the top of each app, which asks **Does this apply?** with a Yes or No for each. Nothing you've done is lost when you turn something off: it comes back if you turn it on again.
+`liftoff profile` shows what Liftoff found and why. Answer with `liftoff profile payments off` (or `on` for something you want added), or `liftoff profile --accept` to take every suggestion. On the Flight Board it's the **What this app does** card at the top of each app, which asks **Does this apply?** with a Yes or No for each. Nothing is picked for you: Liftoff marks its suggestion, and until you answer the plan covers only what the code shows (sign-in and a database are suggested for apps for other people, never added on their own). Nothing you've done is lost when you turn something off: it comes back if you turn it on again.
 
 | Step | Skill | Provider |
 | --- | --- | --- |

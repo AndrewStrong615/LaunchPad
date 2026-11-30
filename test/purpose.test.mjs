@@ -140,10 +140,11 @@ test('the owner says who it is for: the plan follows, and their word survives a 
   let sum = state.summarize(s);
   assert.deepEqual([sum.profile.audience.value, sum.profile.audience.source], ['customers', 'you']);
   assert.equal(sum.profile.looksLike, 'an AI chat, for other people');
-  // Sign-in and a database are kept for an app other people use; payments and email still need a sign.
-  assert.deepEqual(sum.profile.unsure, ['accounts', 'database']);
+  // Sign-in and a database are suggested for an app other people use, not added; payments and email still need a sign.
+  assert.deepEqual(sum.profile.suggested, ['accounts', 'database']);
   assert.deepEqual(sum.profile.maybe, ['payments', 'email']);
-  for (const id of ['auth', 'database', 'landing', 'analytics', 'growth']) assert.ok(ids(sum.steps).includes(id), id);
+  for (const id of ['landing', 'analytics', 'growth']) assert.ok(ids(sum.steps).includes(id), id);
+  for (const id of ['auth', 'database']) assert.ok(!ids(sum.steps).includes(id), `${id} waits for the owner's yes`);
   assert.ok(sum.stepsTotal > personal.stepsTotal);
   assert.ok(ids(sum.checklist).includes('ai-limits') && !ids(sum.checklist).includes('ai-lock'));
   assert.ok(keys(s).includes('domain'));
@@ -169,7 +170,7 @@ test('a static site gets no payments, sign-in, database or email it doesn’t ha
   }));
   const sum = state.summarize(s);
   assert.equal(sum.framework, 'Static site');
-  assert.deepEqual(sum.profile.unsure, []);
+  assert.deepEqual(sum.profile.suggested, [], 'no sign-in or database suggested for a static site');
   assert.deepEqual(Object.values(sum.features).slice(0, 4), [false, false, false, false]);
   assert.ok(!keys(s).includes('stripe-activate'));
   assert.equal(sum.blockingTasks, 0);

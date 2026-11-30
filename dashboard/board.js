@@ -612,12 +612,12 @@ function needsAcross(apps) {
 // steps, "Needs you" and the readiness checks follow it, so the owner fixes
 // what the scan got wrong here. Until they confirm it, it shows in full at
 // the top; after, as one line above the steps that opens again.
+// Your answer, or Liftoff's suggestion and why. A suggestion isn't an
+// answer: nothing is picked for you.
 function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
-  if (f.source === 'unsure') return 'Not in the code yet. Kept, since most apps for other people need it';
-  if (f.source === 'maybe') return f.why || 'Not in the code. Pick Yes if it will';
-  if (f.on) return f.why || 'Found in the code';
-  return f.why || f.hint;
+  const why = f.why || (f.suggest ? 'Found in the code' : 'Not in the code');
+  return `Suggested: ${f.suggest ? 'Yes' : 'No'}. ${why}`;
 }
 
 // Who the app is for. Just me leaves out what only matters when other
@@ -647,15 +647,18 @@ async function chooseAudience(app, id, btn) {
 
 function audienceChoice(app) {
   const a = app.profile.audience || {};
-  const note = a.source === 'you' ? 'Set by you' : a.value ? `Liftoff’s guess: ${a.why ? a.why[0].toLowerCase() + a.why.slice(1) : 'from the code'}` : 'Liftoff can’t tell yet. Pick one to fit the plan';
+  const guess = a.source === 'scan' ? WHO.find((o) => o.id === a.value) : null;
+  const note = a.source === 'you' ? 'Set by you' : guess ? `Suggested: ${guess.label}. ${a.why || 'From the code'}` : 'Liftoff can’t tell yet. Pick one to fit the plan';
   return h('div', { class: 'who' },
     h('div', { class: 'who-q' }, h('b', { id: `who-${app.slug}` }, 'Who is it for?'), h('span', { class: 'small' }, note)),
     h('div', { class: 'who-opts', role: 'radiogroup', 'aria-labelledby': `who-${app.slug}` }, WHO.map((o) => {
-      const on = a.value === o.id;
+      // Only your own pick is picked; Liftoff's guess is marked as its suggestion.
+      const on = a.source === 'you' && a.value === o.id;
+      const sug = guess?.id === o.id;
       return h('button', {
-        class: 'who-opt' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), key: o.id,
-        // A tap on Liftoff's guess makes it yours; a tap on your own pick does nothing.
-        onclick: (e) => (on && a.source === 'you' ? null : chooseAudience(app, o.id, e.currentTarget)),
+        class: 'who-opt' + (on ? ' on' : '') + (sug ? ' sug' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), key: o.id,
+        'aria-label': `${o.label}${sug ? ', suggested' : ''}`,
+        onclick: (e) => (on ? null : chooseAudience(app, o.id, e.currentTarget)),
       }, h('b', {}, o.label), h('span', { class: 'small' }, o.sub));
     })));
 }
@@ -666,8 +669,8 @@ function changeWords(before, after) {
   return [d(after.stepsTotal - before.stepsTotal, 'launch step', 'launch steps'), d(after.checks - before.checks, 'check', 'checks'), d(after.openTasks - before.openTasks, 'to-do', 'to-dos')].filter(Boolean).join(', ');
 }
 
-// Says whether a feature applies to the app. Answering Liftoff's guess the
-// same way makes it yours, so a rescan won't change it.
+// Says whether a feature applies to the app. It's your answer, so a rescan
+// won't change it.
 async function setFeature(app, f, on, btn) {
   const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
   const before = counts(app);
@@ -688,18 +691,22 @@ const toggleFeature = (app, f, btn) => setFeature(app, f, !f.on, btn);
 
 // "Does this apply to Jarvis?" with a Yes or No for each thing an app can
 // do. Yes puts its steps and checks in the launch; No leaves them out.
+// Nothing is picked until you pick: Liftoff only marks its suggestion.
 function featureSwitches(app) {
   const id = (f) => `feat-${app.slug}-${f.id}`;
-  const answer = (f, on) => h('button', {
-    class: `yn-btn ${on ? 'yes' : 'no'}` + (!!f.on === on ? ' on' : ''), type: 'button', key: on ? 'yes' : 'no',
-    'aria-pressed': String(!!f.on === on), 'aria-label': `${f.label}: ${on ? 'yes, it applies' : 'no, it doesn’t apply'}`,
-    // A tap on your own answer does nothing; on Liftoff's guess it makes it yours.
-    onclick: (e) => (!!f.on === on && f.source === 'you' ? null : setFeature(app, f, on, e.currentTarget)),
-  }, on ? 'Yes' : 'No');
+  const answer = (f, on) => {
+    const picked = f.source === 'you' && !!f.on === on;
+    const sug = f.source !== 'you' && !!f.suggest === on;
+    return h('button', {
+      class: `yn-btn ${on ? 'yes' : 'no'}` + (picked ? ' on' : '') + (sug ? ' sug' : ''), type: 'button', key: on ? 'yes' : 'no',
+      'aria-pressed': String(picked), 'aria-label': `${f.label}: ${on ? 'yes, it applies' : 'no, it doesn’t apply'}${sug ? ' (suggested)' : ''}`,
+      onclick: (e) => (picked ? null : setFeature(app, f, on, e.currentTarget)),
+    }, on ? 'Yes' : 'No');
+  };
   return h('div', { class: 'applies' },
     h('div', { class: 'applies-q' }, h('b', {}, `Does this apply to ${app.name}?`),
       h('span', { class: 'small' }, 'Yes adds its launch steps and checks. No leaves them out.')),
-    h('div', { class: 'feats' }, app.profile.features.map((f) => h('div', { class: 'feat' + (f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
+    h('div', { class: 'feats' }, app.profile.features.map((f) => h('div', { class: 'feat' + (f.source === 'you' && f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
       h('span', { class: 'ft' }, h('b', { id: id(f) }, f.label), h('span', { class: 'small' }, featureNote(f))),
       h('span', { class: 'yn' }, answer(f, true), answer(f, false))))));
 }
@@ -754,11 +761,33 @@ function confirmProfile(app, btn) {
   mutate(`/api/apps/${encodeURIComponent(app.slug)}/profile`, 'POST', { confirm: true });
 }
 
+// Suggestions you haven't answered yet: features, and who it's for.
+const unanswered = (p) => p.features.filter((f) => f.source !== 'you').length + (p.audience?.source === 'scan' ? 1 : 0);
+
+// Takes Liftoff's suggestion for each one you haven't answered.
+async function useSuggestions(app, btn) {
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
+  btn.disabled = true;
+  try {
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ accept: true }) });
+    delete state.open[`profile:${app.slug}`];
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === app.slug);
+    const moved = now ? changeWords(before, counts(now)) : '';
+    toast(`Used Liftoff’s suggestions.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+  } catch (err) {
+    toast(err.message, { bad: true });
+    btn.disabled = false;
+  }
+}
+
 function profileCard(app) {
   const p = app.profile;
   if (!p) return null;
   const key = `profile:${app.slug}`;
   const asking = !p.confirmedAt;
+  const left = unanswered(p);
   const open = asking || !!state.open[key];
   const counts = `${plural(app.stepsTotal, 'launch step')} · ${plural(app.checklist.length, 'check')} · ${plural(app.openTasks, 'to-do')} for you`;
   if (!open) {
@@ -774,20 +803,23 @@ function profileCard(app) {
   }
   return h('section', { class: 'card does' + (asking ? ' ask' : ''), key: 'profile' },
     h('div', { class: 'card-head' }, icon('layers'), h('h2', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, p.sizeLabel),
-      h('span', { class: 'end sub' }, asking ? 'Liftoff’s guess from the code' : 'Confirmed by you')),
+      h('span', { class: 'end sub' }, asking ? 'Suggested from the code' : 'Confirmed by you')),
     h('div', { class: 'card-body' },
       p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
-      h('p', { class: 'small lead' }, asking
-        ? 'The launch plan follows your answers below. Liftoff guessed them from the code.'
+      h('p', { class: 'small lead' }, left
+        ? 'Liftoff suggests an answer for each. Until you answer, the plan covers only what it found in the code.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
       app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
       audienceChoice(app),
       featureSwitches(app),
       h('div', { class: 'does-foot' },
         h('span', { class: 'small grow' }, counts),
-        asking
-          ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => confirmProfile(app, e.currentTarget) }, icon('check'), 'Looks right')
-          : h('button', { class: 'btn', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done'))));
+        left && !asking ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done') : null,
+        left
+          ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => useSuggestions(app, e.currentTarget) }, icon('check'), 'Use suggestions')
+          : asking
+            ? h('button', { class: 'btn primary', type: 'button', onclick: (e) => confirmProfile(app, e.currentTarget) }, icon('check'), 'Looks right')
+            : h('button', { class: 'btn', type: 'button', onclick: () => { delete state.open[key]; render(); } }, 'Done'))));
 }
 
 const TASK_MAX = 500;
@@ -1409,5 +1441,5 @@ function start() {
   setTimeout(tick, hook('pollMs') || 4000);
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();
