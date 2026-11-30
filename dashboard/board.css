@@ -697,6 +697,27 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 }
 .feat.on .sw { background: var(--primary); }
 .feat.on .sw::after { transform: translateX(13px); background: var(--primary-ink); }
+/* Who it's for: two cards side by side, the picked one inked. */
+.does .looks { margin: 10px 0 0; font-weight: 560; }
+.who { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 12px; padding: 12px 13px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
+.who-q { display: flex; flex-direction: column; gap: 2px; flex: 1 1 220px; min-width: 0; }
+.who-q b { font-weight: 600; }
+.who-q .small { overflow-wrap: anywhere; }
+.who-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; flex: 1 1 320px; min-width: 0; }
+.who-opt {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; text-align: left; font: inherit; color: var(--ink-2); cursor: pointer;
+  padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--btn); box-shadow: inset 0 1px 0 var(--hi);
+  transition: border-color var(--mid), background-color var(--mid), color var(--mid), transform var(--mid) var(--spring);
+}
+.who-opt b { font-weight: 580; }
+.who-opt .small { color: var(--muted); }
+.who-opt:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.who-opt:active { transform: scale(.985); }
+.who-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.who-opt:disabled { opacity: .6; cursor: progress; transform: none; }
+.who-opt.on { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.who-opt.on .small { color: var(--primary-ink); opacity: .75; }
+.does .who-tag { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .does-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 12px; }
 .does-foot .grow { flex: 1; min-width: 160px; }
 .does.slim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px 10px 16px; }
@@ -725,6 +746,7 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 @media (max-width: 640px) {
   .feats { grid-template-columns: minmax(0, 1fr); }
+  .who-opts { flex-basis: 100%; }
   .left-out { padding-left: 16px; padding-right: 16px; }
   .does.slim .tags { flex-basis: 100%; order: 3; }
   /* Readiness gets the whole first row, so its line doesn't wrap word by word. */

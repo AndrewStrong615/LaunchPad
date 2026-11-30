@@ -15,7 +15,7 @@
 // commits are picked up every few minutes by the watcher's tick.
 import fs from 'node:fs';
 import path from 'node:path';
-import { checklistFor } from '../../lib/catalog.mjs';
+import { CHECKLIST } from '../../lib/catalog.mjs';
 import { scanSecrets, storeScan } from '../../lib/scan.mjs';
 import { extractTarGz } from './archive.mjs';
 import { HttpError } from './http.mjs';
@@ -282,7 +282,7 @@ export function problemsIn(state, dir, changed) {
   const keys = scanSecrets(dir).filter((h) => changed.has(h.file));
   for (const h of keys.slice(0, 5)) problems.push({ id: 'sec-keys', title: 'Secret key added', detail: `${h.kind} in ${h.file}` });
   if (keys.length > 5) problems.push({ id: 'sec-keys', title: 'Secret key added', detail: `${keys.length - 5} more` });
-  const titles = new Map(checklistFor(state.platforms || []).map((c) => [c.id, c.title]));
+  const titles = new Map(CHECKLIST.map((c) => [c.id, c.title]));
   const base = new Map((state.lastScan?.findings || []).map((f) => [f.id, f]));
   for (const f of storeScan(dir, state)) {
     if (f.ok || !state.checklist?.[f.id] || base.get(f.id)?.ok !== true) continue;

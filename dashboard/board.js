@@ -573,9 +573,50 @@ function taskRow(app, t, showApp) {
 // the top; after, as one line above the steps that opens again.
 function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
-  if (f.source === 'unsure') return 'Not in the code yet. Kept in case the app needs it';
+  if (f.source === 'unsure') return 'Not in the code yet. Kept, since most apps for other people need it';
+  if (f.source === 'maybe') return f.why || 'Not in the code. Turn on if it will';
   if (f.on) return f.why || 'Found in the code';
   return f.why || f.hint;
+}
+
+// Who the app is for. Just me leaves out what only matters when other
+// people use it (payments, sign-in and email it doesn't have, the landing
+// page, analytics, the store listing) and checks that only you can open it.
+const WHO = [
+  { id: 'customers', label: 'Other people', sub: 'Customers, users or the public' },
+  { id: 'personal', label: 'Just me', sub: 'Or a few people I know' },
+];
+
+async function chooseAudience(app, id, btn) {
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
+  btn.disabled = true;
+  try {
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ audience: id }) });
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === app.slug);
+    const moved = now ? changeWords(before, counts(now)) : '';
+    toast(`${WHO.find((o) => o.id === id).label}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+  } catch (err) {
+    toast(err.message, { bad: true });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function audienceChoice(app) {
+  const a = app.profile.audience || {};
+  const note = a.source === 'you' ? 'Set by you' : a.value ? `Liftoff’s guess: ${a.why ? a.why[0].toLowerCase() + a.why.slice(1) : 'from the code'}` : 'Liftoff can’t tell yet. Pick one to fit the plan';
+  return h('div', { class: 'who' },
+    h('div', { class: 'who-q' }, h('b', { id: `who-${app.slug}` }, 'Who is it for?'), h('span', { class: 'small' }, note)),
+    h('div', { class: 'who-opts', role: 'radiogroup', 'aria-labelledby': `who-${app.slug}` }, WHO.map((o) => {
+      const on = a.value === o.id;
+      return h('button', {
+        class: 'who-opt' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), key: o.id,
+        // A tap on Liftoff's guess makes it yours; a tap on your own pick does nothing.
+        onclick: (e) => (on && a.source === 'you' ? null : chooseAudience(app, o.id, e.currentTarget)),
+      }, h('b', {}, o.label), h('span', { class: 'small' }, o.sub));
+    })));
 }
 
 // How a change moved the launch: "2 fewer launch steps, 9 fewer checks".
@@ -634,7 +675,7 @@ function leftOutSteps(app) {
   return h('div', { class: 'left-out' },
     h('div', { class: 'lo-head' },
       h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length),
-      h('span', { class: 'small' }, 'Turned off, or not needed by its code. Add any it will need.')),
+      h('span', { class: 'small' }, 'Not in the code, or turned off. Add any it will need.')),
     h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
       icon('minus'),
       h('b', {}, s.label),
@@ -670,7 +711,9 @@ function profileCard(app) {
     return h('section', { class: 'card does slim', key: 'profile' },
       icon('layers'),
       h('span', { class: 'k' }, 'Tailored to'),
-      h('div', { class: 'tags' }, on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
+      h('div', { class: 'tags' },
+        p.audience?.label ? h('span', { class: 'tag who-tag', key: 'who' }, p.audience.label) : null,
+        on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
       h('span', { class: 'pill sm' }, p.sizeLabel),
       h('button', { class: 'btn quiet sm', type: 'button', 'aria-expanded': 'false', onclick: () => { state.open[key] = true; render(); } }, 'Change'));
   }
@@ -678,10 +721,12 @@ function profileCard(app) {
     h('div', { class: 'card-head' }, icon('layers'), h('h2', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, p.sizeLabel),
       h('span', { class: 'end sub' }, asking ? 'Liftoff’s guess from the code' : 'Confirmed by you')),
     h('div', { class: 'card-body' },
+      p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
       h('p', { class: 'small lead' }, asking
-        ? 'The launch steps, what needs you and the readiness checks follow from this. Anything not built yet stays in, in case the app needs it. Turn off what it won’t.'
+        ? 'The launch steps, what needs you and the checks follow from this. Turn on anything the app will need, and off what it won’t.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
       app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
+      audienceChoice(app),
       featureSwitches(app),
       h('div', { class: 'does-foot' },
         h('span', { class: 'small grow' }, counts),
@@ -1297,5 +1342,5 @@ function start() {
   setTimeout(tick, hook('pollMs') || 4000);
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

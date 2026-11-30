@@ -136,8 +136,8 @@ test('the public page says what the checks fit, and what the team turned off tha
   const page = (state, a) => renderReport({ id: 'rp_AAAAAAAAAAAAAAAAAAAA', createdAt: new Date(NOW).toISOString(), app: { name: state.name, framework: 'nextjs', platforms: ['web'], liveUrl: state.liveUrl, profile: profileFacts(state) }, ...a, purchase: null });
   let html = page(plain, a);
   assert.equal(a.certified, true);
-  // Nothing built yet: those checks stay in until the team says otherwise.
-  assert.match(html, /<p class="tailored">Liftoff tailors its checks to what an app does\. Nothing in its code takes payments, signs people in, saves data on a server or sends email yet, so those checks stay in until the team says the app won('|’|&#39;)t need them\.<\/p>/);
+  // Sign-in and a database not built yet stay in until the team says otherwise; payments need a sign in the code.
+  assert.match(html, /<p class="tailored">Liftoff tailors its checks to what an app does\. It checked Invoicely as an app that doesn('|’|&#39;)t take payments\. Nothing in its code signs people in or saves data on a server yet, so those checks stay in until the team says the app won('|’|&#39;)t need them\.<\/p>/);
   assert.doesNotMatch(html, /The team says/);
 
   // The team says it's a simple site.

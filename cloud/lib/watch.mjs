@@ -26,7 +26,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { checklistFor } from '../../lib/catalog.mjs';
+import { CHECKLIST } from '../../lib/catalog.mjs';
 import { onSite } from '../../lib/state.mjs';
 import { readJson, writeJson } from './store.mjs';
 import { guardedLookup } from './safe-fetch.mjs';
@@ -460,7 +460,7 @@ export class Watcher {
     }
     state = ctx.store.loadApp(uid, slug);
     if (!state?.liveUrl) return null;
-    const titles = Object.fromEntries(checklistFor(state.platforms || []).map((c) => [c.id, c.title]));
+    const titles = Object.fromEntries(CHECKLIST.map((c) => [c.id, c.title]));
 
     // The certificate and the domain.
     let cert = null;

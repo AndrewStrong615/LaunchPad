@@ -82,34 +82,30 @@ test('open Firebase rules and Supabase tables without row-level security fail fr
 
 // ---------- payment paperwork ----------
 
-test('payment paperwork is a heads-up until Liftoff knows the app takes payments', () => {
+test('payment paperwork waits for a sign that the app takes payments', () => {
+  // Nothing in the code takes payments: no Stripe paperwork at all.
   const site = state.initProject(makeApp('portfolio', { 'package.json': { name: 'portfolio', dependencies: { next: '15', react: '19' } } }));
-  let t = task(site, 'stripe-activate');
-  assert.equal(t.blocksRelease, false);
-  assert.equal(t.startNow, false);
-  assert.match(t.title, /^If the app will take payments, activate your Stripe account/);
+  assert.equal(task(site, 'stripe-activate'), undefined);
   assert.equal(state.summarize(site).blockingTasks, 0);
 
-  // The owner says it does: now it blocks release, in its own words.
+  // The owner says it does: now it blocks release.
   state.setFeature(site, 'payments', true);
-  t = task(site, 'stripe-activate');
+  const t = task(site, 'stripe-activate');
   assert.equal(t.blocksRelease, true);
   assert.match(t.title, /^Activate your Stripe account/);
   // …and it says no: open paperwork comes off.
   state.setFeature(site, 'payments', false);
   assert.equal(task(site, 'stripe-activate'), undefined);
 
-  // A Flutter app with no payments code: the store paperwork waits too.
+  // A Flutter app with no payments code: no store payment paperwork either.
   const notes = state.initProject(makeApp('quillnotes', { 'pubspec.yaml': 'name: quillnotes\ndependencies:\n  flutter:\n    sdk: flutter\n', 'ios/Runner.xcodeproj/project.pbxproj': '', 'android/build.gradle': '' }));
-  for (const key of ['apple-paid-apps', 'play-merchant']) assert.equal(task(notes, key).blocksRelease, false, key);
+  for (const key of ['apple-paid-apps', 'play-merchant']) assert.equal(task(notes, key), undefined, key);
   assert.equal(task(notes, 'apple-enroll').blocksRelease, true, 'enrolling is needed either way');
 
-  // Stripe in the code: it blocks from day one, and a payments step under way does too.
+  // Stripe in the code, or a pricing page: it blocks from day one.
   const shop = state.initProject(makeApp('shop', { 'package.json': { name: 'shop', dependencies: { next: '15', stripe: '17' } } }));
   assert.equal(task(shop, 'stripe-activate').blocksRelease, true);
-  const plan = state.initProject(makeApp('plan', { 'package.json': { name: 'plan', dependencies: { next: '15' } } }));
-  assert.equal(task(plan, 'stripe-activate').blocksRelease, false);
-  state.setStep(plan, 'payments', 'running', { force: true });
+  const plan = state.initProject(makeApp('plan', { 'package.json': { name: 'plan', dependencies: { next: '15' } }, 'app/pricing/page.tsx': 'export default () => null' }));
   assert.equal(task(plan, 'stripe-activate').blocksRelease, true);
 });
 
@@ -142,7 +138,7 @@ test('a Flask shop and a Rails blog are named, detected and tailored from their 
   const on = Object.fromEntries(r.profile.features.map((x) => [x.id, `${x.on}:${x.source}`]));
   assert.equal(on.accounts, 'true:code');
   assert.equal(on.database, 'true:code');
-  assert.equal(on.payments, 'true:unsure');
+  assert.equal(on.payments, 'false:maybe', 'payments need a sign of them in the code');
   // Checks that read JavaScript can't see Ruby code: they wait instead of failing.
   const del = (await verify(state.initProject(rails), ['auth-delete', 'ci-workflow']));
   assert.equal(del['auth-delete'].ok, null);

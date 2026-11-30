@@ -590,7 +590,8 @@
         // What the app does: the steps, to-dos and checks above follow it.
         app.profile ? h('div', { class: 'ob-does' },
           h('div', { class: 'ob-does-head' }, h('b', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, app.profile.sizeLabel)),
-          h('p', { class: 'small' }, 'Liftoff read this from the code. Anything not built yet stays in the launch in case the app needs it. Turn off what it won’t.'),
+          h('p', { class: 'small' }, `Liftoff read this from the code${app.profile.looksLike ? `: it looks like ${app.profile.looksLike}` : ''}. Turn on anything it will need, and off what it won’t.`),
+          Board.audienceChoice(app),
           Board.featureSwitches(app)) : null),
       obActs(
         obNext('Continue', () => {
