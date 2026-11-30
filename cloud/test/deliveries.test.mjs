@@ -5,6 +5,8 @@
 // itself while it watches with somewhere to send alerts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { zipDirectory } from '../lib/archive.mjs';
 import { alertText } from '../lib/alerts.mjs';
@@ -159,4 +161,80 @@ test('the alert words for a delivery incident', () => {
   const incident = { kind: 'delivery', key: 'delivery', title: 'Payment events aren’t reaching the webhook', detail: "Stripe couldn't deliver 2 events to your webhook since 2026-11-28: checkout.session.completed ×2. Stripe retries for up to 3 days, then stops.", openedAt: '2026-11-29T10:00:00Z', closedAt: '2026-11-29T12:00:00Z' };
   assert.equal(alertText(app, { type: 'opened', incident }, 'https://x/#bakery'), "Liftoff alert: Bakery: Stripe couldn't deliver 2 events to your webhook since 2026-11-28: checkout.session.completed ×2. Stripe retries for up to 3 days, then stops.\nhttps://x/#bakery");
   assert.equal(alertText(app, { type: 'closed', incident }, 'https://x/#bakery'), 'Liftoff: Bakery: Stripe is delivering payment events to the webhook again.\nhttps://x/#bakery');
+});
+
+// An app that sells through Paddle: Liftoff asks Paddle instead, every hour,
+// about notifications its destination for the app hasn't taken.
+test('Paddle apps are watched the same way: Paddle’s notifications that need a retry are news, and say Paddle', async () => {
+  const clock = { t: Date.parse('2026-11-29T12:00:00Z') };
+  const world = { hooks: [], failed: [], notificationCalls: 0 };
+  const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+  const fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.host === 'hooks.slack.com') {
+      world.hooks.push(JSON.parse(opts.body).text);
+      return new Response('ok');
+    }
+    if (u.host === 'sandbox-api.paddle.com') {
+      if (u.pathname === '/notification-settings') return json({ data: [{ id: 'ntfset_1', type: 'url', active: true, destination: `${LIVE}/api/paddle/webhook`, subscribed_events: [{ name: 'transaction.completed' }] }] });
+      if (u.pathname === '/notifications' && u.searchParams.get('status') === 'needs_retry,failed') {
+        world.notificationCalls++;
+        assert.equal(u.searchParams.get('notification_setting_id'), 'ntfset_1');
+        return json({ data: world.failed, meta: { pagination: { has_more: false } } });
+      }
+      return json({ data: [] });
+    }
+    if (u.host !== 'invoicely.app' && u.host !== 'www.invoicely.app') return new Response('nope', { status: 404 });
+    if (u.protocol === 'http:') return new Response(null, { status: 301, headers: { location: `https://invoicely.app${u.pathname}` } });
+    if (u.pathname === '/api/paddle/webhook') return new Response('bad signature', { status: 401 });
+    return new Response('<title>Invoicely</title><h1>Invoices</h1>');
+  };
+  const probes = {
+    cert: async () => ({ validTo: new Date(clock.t + 90 * 86_400_000).toISOString(), issuer: 'R3', trusted: true, problem: null }),
+    domain: async () => new Date(clock.t + 300 * 86_400_000).toISOString(),
+  };
+  const t = await startTest({ safeFetch: fetch, watch: { now: () => clock.t, probes } });
+  try {
+    const me = await signIn(t.base);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paddle-app-'));
+    fs.mkdirSync(path.join(dir, 'app/pricing'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'invoicely', dependencies: { next: '15.1.0', react: '19.0.0', '@paddle/paddle-node-sdk': '1.0.0' } }));
+    fs.writeFileSync(path.join(dir, 'app/page.tsx'), 'export default function Home() { return <h1>Invoices</h1> }');
+    fs.writeFileSync(path.join(dir, 'app/pricing/page.tsx'), 'export default function Pricing() { return <h1>Pro: $12 a month</h1> }');
+    const slug = (await me.call('POST', '/api/import/zip?name=invoicely.zip', zipDirectory(dir, { prefix: 'invoicely/' }), { 'content-type': 'application/zip' })).body.slug;
+    await me.post(`/api/apps/${slug}/profile`, { feature: 'payments', on: true });
+    const app = async () => (await me.get(`/api/apps/${slug}`)).body;
+    // Paddle not connected yet: nothing to ask.
+    await me.post(`/api/apps/${slug}/live`, { url: LIVE });
+    assert.equal((await app()).cloud.watch.delivery, null);
+
+    await me.post('/api/accounts/paddle', { values: { PADDLE_API_KEY: 'pdl_sdbx_apikey_01watch' } });
+    await me.post('/api/me/alerts', { url: SLACK });
+    await t.ctx.watch.runDue();
+    let v = (await app()).cloud.watch;
+    assert.equal(v.delivery?.from, 'Paddle', JSON.stringify(v.delivery));
+    assert.equal(v.delivery.ok, true, JSON.stringify(v.delivery));
+    const item = async (id) => (await app()).checklist.find((c) => c.id === id);
+    assert.equal((await item('pay-delivery')).by, 'verified');
+    assert.match((await item('pay-alerts')).verify.detail, /^Liftoff asks Paddle every hour/);
+
+    // A transaction.completed Paddle couldn't deliver: an incident and an alert, in Paddle's words.
+    world.failed = [{ id: 'ntf_1', type: 'transaction.completed', status: 'needs_retry', occurred_at: new Date(clock.t - 30 * MIN).toISOString() }];
+    clock.t += 61 * MIN;
+    await t.ctx.watch.runDue();
+    await new Promise((r) => setTimeout(r, 20));
+    v = (await app()).cloud.watch;
+    assert.equal(v.delivery.ok, false);
+    assert.match(world.hooks.at(-1), /^Liftoff alert: Invoicely: Paddle couldn't deliver 1 event to your webhook since 2026-11-29 \(sandbox\): transaction\.completed\. Paddle is still retrying\./);
+
+    // Delivered at last.
+    world.failed = [];
+    clock.t += 61 * MIN;
+    await t.ctx.watch.runDue();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(world.hooks.at(-1), /^Liftoff: Invoicely: Paddle is delivering payment events to the webhook again\./);
+    assert.ok(world.notificationCalls >= 3);
+  } finally {
+    await t.stop();
+  }
 });

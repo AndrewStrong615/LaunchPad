@@ -269,8 +269,9 @@ export function failedPurchaseTest(state) {
 export function watchingFor(ctx, uid, state) {
   if (!ctx.watch) return null;
   const watched = !!ctx.watch.status(uid, state).watching;
+  const from = ctx.watch.deliveriesFrom ? ctx.watch.deliveriesFrom(uid, state) : null;
   const can = !!ctx.watch.watchesDeliveries(uid, state);
-  return { uptime: watched, deliveries: watched && can, canDeliveries: can, channel: ctx.alerts?.view(uid).channel?.label || null };
+  return { uptime: watched, deliveries: watched && can, canDeliveries: can, from, channel: ctx.alerts?.view(uid).channel?.label || null };
 }
 
 // "Uptime check on the live URL or API", proven by Liftoff itself while it
@@ -315,6 +316,8 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
     names: customNames(ctx.store, uid),
     modes: accountModes(ctx.store, uid),
     watching: watchingFor(ctx, uid, snap),
+    // Lemon Squeezy and PayPal: Liftoff's copies of their events (lib/copies.mjs).
+    copies: ctx.copies ? ctx.copies.logFor(uid, snap) : undefined,
   }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
   if (!only || only.includes('mon-uptime')) {
     const i = results.findIndex((r) => r.id === 'mon-uptime');

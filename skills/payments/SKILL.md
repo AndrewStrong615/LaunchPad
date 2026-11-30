@@ -30,7 +30,9 @@ These are merchants of record: they collect and file sales tax for the user, for
 - **Polar** (`POLAR_ACCESS_TOKEN`, sandbox at `sandbox-api.polar.sh`): products, a checkout session with the user id in `external_customer_id` or metadata, a webhook endpoint for `order.paid` and `subscription.revoked` (or `subscription.canceled`) verified with Standard Webhooks, and the customer portal.
 - **Lemon Squeezy** (`LEMONSQUEEZY_API_KEY`): published products and variants, checkout with `checkout_data.custom.user_id`, a webhook verified with `X-Signature`. Lemon Squeezy takes no new sign-ups and shuts down on March 31, 2027, so Liftoff adds a task to plan the move; don't start a new app on it.
 
-`liftoff verify --only pay-products,pay-webhook` checks Paddle, Polar and Lemon Squeezy the same way it checks Stripe, and for Paddle and Polar `pay-e2e` is proven from a completed sandbox purchase and a cancelled subscription in the last 30 days.
+- **PayPal** (`PAYPAL_CLIENT_ID` + `PAYPAL_CLIENT_SECRET`, sandbox at `api-m.sandbox.paypal.com`): orders created and captured on the server (or plans for subscriptions), a webhook for `PAYMENT.CAPTURE.COMPLETED` (and `BILLING.SUBSCRIPTION.ACTIVATED`/`CANCELLED` for plans) that posts to `/v1/notifications/verify-webhook-signature` with `PAYPAL_WEBHOOK_ID` and refuses anything but `verification_status: SUCCESS`. Pick the sandbox or live host from a setting, never a hard-coded one.
+
+`liftoff verify --only pay-products,pay-webhook,pay-live` checks Paddle, Polar, Lemon Squeezy and PayPal the same way it checks Stripe. For Paddle and Polar `pay-e2e` is proven from a completed sandbox purchase and a cancelled subscription in the last 30 days, and `pay-delivery` from their delivery records. Lemon Squeezy and PayPal don't share delivery records, so those two stay the owner's to tick, unless the owner turned on event copies in Liftoff Cloud (Live tab): then Liftoff's own webhook gets a copy of each event, and the app's webhook must check in for every event it receives. Add this line right after the event is handled (and after the signature check), for every event type, using the parsed event: `await fetch(process.env.LIFTOFF_CHECKIN_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event), signal: AbortSignal.timeout(3000) }).catch(() => {});`. The owner puts the check-in address from the Live tab in `LIFTOFF_CHECKIN_URL` on the host.
 
 ## iOS / Android (RevenueCat)
 1. Expo/React Native: `react-native-purchases` (+ `react-native-purchases-ui` for a ready paywall). Flutter: `purchases_flutter`. Native: the RevenueCat SPM / Gradle package.
@@ -41,11 +43,11 @@ These are merchants of record: they collect and file sales tax for the user, for
 
 ## Record
 - Each file you add or change: `liftoff record payments --file <path>`; each product/price: `liftoff record payments --resource stripe:price:<id>`.
-- Check with `liftoff verify --only pay-products,pay-webhook` and `liftoff scan` before marking done. `pay-delivery` (events Stripe couldn't deliver to the webhook) and the `pay-hook-*` checks come from Stripe and the code: fix what they say instead of ticking them.
+- Check with `liftoff verify --only pay-products,pay-webhook` and `liftoff scan` before marking done. `pay-delivery` (events Stripe, Paddle or Polar couldn't deliver to the webhook) and the `pay-hook-*` checks come from those services and the code: fix what they say instead of ticking them.
 - `liftoff step payments done --provider stripe` / `liftoff step paywall done --provider revenuecat`
 - Tick: `pay-sdk`, `pay-webhook`, `pay-entitlement`, `pay-portal`, `pay-restore` (mobile), `pay-products` (once products exist).
 - Task (blocks release): "Switch payments to live keys" unless the user already went live. `/liftoff:go-live` does that switch.
-- Record the provider you used: `liftoff step payments done --provider paddle` (or polar, lemonsqueezy). Verify picks the checks for that provider from it.
+- Record the provider you used: `liftoff step payments done --provider paddle` (or polar, lemonsqueezy, paypal). Verify picks the checks for that provider from it.
 
 ## A service Liftoff doesn't list
 If the user added the provider themselves (Liftoff Cloud: `customServices` in `liftoff_plan`), keep the goals above and get the how from its docs: read them with `liftoff_docs` (start at the link the user gave; `/llms.txt` or an OpenAPI file are quicker when they exist), call its API with `liftoff_call`, and have the app read the key from the env var named `keyName`. Use its test or sandbox mode. `liftoff verify` can't check it: tick the items you tested yourself (they show as reported), and record the service's name as the provider.

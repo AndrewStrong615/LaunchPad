@@ -117,3 +117,31 @@ test('a service account key is traded at Google for a token, and only there', as
   s = fake([['https://oauth2.googleapis.com/token', ['down']]]);
   assert.equal((await checkKey('google-play', { GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: key }, s.fetch)).ok, null);
 });
+
+test('Lemon Squeezy and PayPal keys say whether they are test keys', async () => {
+  // Lemon Squeezy: what the key sees is marked test_mode.
+  let s = fake([['https://api.lemonsqueezy.com/v1/users/me', [200, { data: {} }]], ['https://api.lemonsqueezy.com/v1/products', [200, { data: [{ attributes: { test_mode: true } }] }]]]);
+  assert.equal((await checkKey('lemonsqueezy', { LEMONSQUEEZY_API_KEY: 'k' }, s.fetch)).mode, 'test');
+  s = fake([['https://api.lemonsqueezy.com/v1/users/me', [200, { data: {} }]], ['https://api.lemonsqueezy.com/v1/products', [200, { data: [{ attributes: { test_mode: false } }] }]]]);
+  assert.equal((await checkKey('lemonsqueezy', { LEMONSQUEEZY_API_KEY: 'k' }, s.fetch)).mode, 'live');
+  // No products yet: it works, and doesn't guess.
+  s = fake([['https://api.lemonsqueezy.com/v1/users/me', [200, { data: {} }]], ['https://api.lemonsqueezy.com/v1/products', [200, { data: [] }]]]);
+  assert.deepEqual(await checkKey('lemonsqueezy', { LEMONSQUEEZY_API_KEY: 'k' }, s.fetch), { ok: true, detail: 'The service accepted the key.' });
+
+  // PayPal: the id and secret traded for a token, live first, then sandbox.
+  const id = 'AbC123', secret = 'EfG456';
+  s = fake([['https://api-m.paypal.com/v1/oauth2/token', [401, { error: 'invalid_client' }]], ['https://api-m.sandbox.paypal.com/v1/oauth2/token', [200, { access_token: 'A21' }]]]);
+  assert.deepEqual(await checkKey('paypal', { PAYPAL_CLIENT_ID: id, PAYPAL_CLIENT_SECRET: secret }, s.fetch), { ok: true, detail: 'The service accepted the key.', mode: 'sandbox' });
+  assert.equal(s.calls[0].method, 'POST');
+  assert.equal(s.calls[0].body, 'grant_type=client_credentials');
+  assert.equal(s.calls[0].headers.authorization, `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`);
+  s = fake([['https://api-m.paypal.com/v1/oauth2/token', [200, { access_token: 'A21' }]]]);
+  assert.equal((await checkKey('paypal', { PAYPAL_CLIENT_ID: id, PAYPAL_CLIENT_SECRET: secret }, s.fetch)).mode, 'live');
+  assert.equal(s.calls.length, 1);
+  s = fake([['https://api-m.paypal.com', [401, {}]], ['https://api-m.sandbox.paypal.com', [401, {}]]]);
+  const r = await checkKey('paypal', { PAYPAL_CLIENT_ID: id, PAYPAL_CLIENT_SECRET: secret }, s.fetch);
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /live or sandbox/);
+  s = fake([['https://api-m.paypal.com', ['down']]]);
+  assert.equal((await checkKey('paypal', { PAYPAL_CLIENT_ID: id, PAYPAL_CLIENT_SECRET: secret }, s.fetch)).ok, null);
+});

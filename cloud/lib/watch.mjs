@@ -6,9 +6,10 @@
 //   - every check again once a day: verify, Pulse, and new code from GitHub
 //     (so a key pushed in a new commit is caught), plus the HTTPS
 //     certificate and the domain's expiry date
-//   - payment events Stripe couldn't deliver to the app's webhook, every
-//     hour for apps that sell through Stripe (pay-delivery in lib/verify.mjs):
-//     a failing webhook loses orders without a sound
+//   - payment events the payment service couldn't deliver to the app's
+//     webhook, every hour for apps that sell through Stripe, Paddle or Polar
+//     (pay-delivery in lib/verify.mjs): a failing webhook loses orders
+//     without a sound
 //
 // When something breaks Liftoff opens an incident, and closes it when the
 // problem goes away; lib/alerts.mjs tells the owner about both. None of this
@@ -32,8 +33,9 @@ import { readJson, writeJson } from './store.mjs';
 import { guardedLookup } from './safe-fetch.mjs';
 import { HttpError } from './http.mjs';
 import { pulseApp, verifyApp } from './tools.mjs';
-import { sellsWithStripe } from '../../lib/verify.mjs';
-import { stripeConnected } from './accounts.mjs';
+import { deliverySeller } from '../../lib/verify.mjs';
+import { PAY_NAME } from '../../lib/money.mjs';
+import { listUserAccounts, usesFor } from './accounts.mjs';
 import { githubToken, rescan } from './importer.mjs';
 import { noteRefusal } from './github-auth.mjs';
 import { LIVE } from './runs.mjs';
@@ -387,13 +389,20 @@ export class Watcher {
 
   // ---------- payment deliveries, every hour ----------
 
-  // Apps that sell through Stripe, where Stripe says what it couldn't deliver.
-  watchesDeliveries(uid, state) {
-    if (this.cfg.deliveryMinutes === 0) return false;
-    return sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) });
+  // The payment service Liftoff asks about deliveries for this app: Stripe,
+  // Paddle or Polar, connected, for a web app that sells through it. null
+  // when there's none (Lemon Squeezy and PayPal don't share deliveries).
+  deliveriesFrom(uid, state) {
+    if (this.cfg.deliveryMinutes === 0) return null;
+    const on = new Set(listUserAccounts(this.ctx.store, uid).filter((a) => a.connected).map((a) => a.id));
+    return deliverySeller(state, { uses: usesFor(this.ctx.store, uid, state), connected: (id) => on.has(id) });
   }
 
-  // Ask Stripe what it couldn't deliver to the app's webhook: just that one check.
+  watchesDeliveries(uid, state) {
+    return !!this.deliveriesFrom(uid, state);
+  }
+
+  // Ask the payment service what it couldn't deliver to the app's webhook: just that one check.
   async checkDelivery(uid, slug) {
     const t0 = this.now();
     let r = null;
@@ -402,14 +411,17 @@ export class Watcher {
     } catch (e) {
       r = { id: 'pay-delivery', ok: null, detail: `couldn't check: ${clip(e.message, 120)}` };
     }
-    return this.update(uid, slug, (w) => this.noteDelivery(w, r || { ok: null, detail: "doesn't apply to this app" }, t0));
+    const state = this.ctx.store.loadApp(uid, slug);
+    const who = PAY_NAME[state && this.deliveriesFrom(uid, state)];
+    return this.update(uid, slug, (w) => this.noteDelivery(w, r || { ok: null, detail: "doesn't apply to this app" }, t0, who));
   }
 
   // A failing delivery is news the first time it's seen, whether or not the
-  // check ever passed: Stripe is holding a payment the app hasn't heard about.
-  noteDelivery(w, r, t0) {
+  // check ever passed: the payment service is holding a payment the app
+  // hasn't heard about.
+  noteDelivery(w, r, t0, who = 'The payment service') {
     w.delivery = { at: new Date(t0).toISOString(), ok: r.ok, detail: clip(r.detail) };
-    if (r.ok === true) return this.close(w, 'delivery', t0, 'Stripe is delivering payment events to the webhook again');
+    if (r.ok === true) return this.close(w, 'delivery', t0, `${who} is delivering payment events to the webhook again`);
     if (r.ok === false) return this.open(w, 'delivery', 'delivery', 'Payment events aren’t reaching the webhook', r.detail, t0);
     return [];
   }
@@ -490,7 +502,7 @@ export class Watcher {
       // still on the launch list, not news. A skip says nothing either way.
       for (const r of results) {
         if (r.id === 'pay-delivery') {
-          events.push(...this.noteDelivery(w, r, t0));
+          events.push(...this.noteDelivery(w, r, t0, PAY_NAME[state && this.deliveriesFrom(uid, state)]));
           continue;
         }
         const key = `check:${r.id}`;
@@ -581,9 +593,9 @@ export class Watcher {
       } : null,
       bars,
       daily: w.daily ? { ...w.daily, next: st.watching ? new Date(Date.parse(w.daily.at) + this.dailyMs).toISOString() : null } : null,
-      // Payment events Stripe couldn't deliver, checked every hour.
+      // Payment events the payment service couldn't deliver, checked every hour.
       delivery: st.watching && this.watchesDeliveries(uid, state)
-        ? { at: w.delivery?.at || null, ok: w.delivery?.ok ?? null, detail: w.delivery?.detail || null, everyMinutes: this.deliveryMs / MIN, next: w.delivery ? new Date(Date.parse(w.delivery.at) + this.deliveryMs).toISOString() : null }
+        ? { from: PAY_NAME[this.deliveriesFrom(uid, state)] || null, at: w.delivery?.at || null, ok: w.delivery?.ok ?? null, detail: w.delivery?.detail || null, everyMinutes: this.deliveryMs / MIN, next: w.delivery ? new Date(Date.parse(w.delivery.at) + this.deliveryMs).toISOString() : null }
         : null,
       incidents: { open, recent: w.incidents.filter((i) => i.closedAt).slice(0, 5) },
     };

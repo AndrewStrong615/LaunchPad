@@ -103,6 +103,14 @@ const KEY_FORMATS = {
     hint: 'polar_oat_…',
     check: (v) => (/^polar_(oat|pat)_[A-Za-z0-9_]+$/.test(v) ? null : 'That isn’t a Polar access token. Organization access tokens start with polar_oat_.'),
   },
+  PAYPAL_CLIENT_ID: {
+    hint: 'Client ID from Apps & Credentials',
+    check: (v) => (v === 'sb' ? 'That’s PayPal’s shared sandbox id. Paste your own app’s client ID from Apps & Credentials.' : /\s/.test(v) ? 'The client ID is one line with no spaces. Copy it again from Apps & Credentials.' : null),
+  },
+  PAYPAL_CLIENT_SECRET: {
+    hint: 'Secret from the same app',
+    check: (v) => (/\s/.test(v) ? 'The secret is one line with no spaces. Copy it again from your app in Apps & Credentials.' : null),
+  },
   LEMONSQUEEZY_API_KEY: {
     hint: 'eyJ… (a long key)',
     check: (v) => (/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v) ? null : 'That isn’t a Lemon Squeezy API key. Those are long keys starting with eyJ, from Settings → API.'),

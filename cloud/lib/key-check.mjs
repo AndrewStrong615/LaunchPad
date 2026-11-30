@@ -60,7 +60,23 @@ const CHECKS = {
     return read(sandbox, 'Polar', 'Polar didn’t accept this token on either its live or its sandbox API. Create an organization access token in Polar’s settings.', 'sandbox');
   },
   async lemonsqueezy({ LEMONSQUEEZY_API_KEY: k }, fetch) {
-    return read(await ask(fetch, 'https://api.lemonsqueezy.com/v1/users/me', { ...bearer(k), accept: 'application/vnd.api+json' }), 'Lemon Squeezy', 'Lemon Squeezy didn’t accept this API key.');
+    const h = { ...bearer(k), accept: 'application/vnd.api+json' };
+    const r = read(await ask(fetch, 'https://api.lemonsqueezy.com/v1/users/me', h), 'Lemon Squeezy', 'Lemon Squeezy didn’t accept this API key.');
+    if (r.ok !== true) return r;
+    // What the key sees is marked test_mode: that says which kind of key it is.
+    const p = await ask(fetch, 'https://api.lemonsqueezy.com/v1/products?page[size]=1', h).catch(() => null);
+    const mark = p?.body?.data?.[0]?.attributes?.test_mode;
+    return typeof mark === 'boolean' ? { ...r, mode: mark ? 'test' : 'live' } : r;
+  },
+  // A client id and secret, traded for an access token on PayPal's live
+  // host, else its sandbox one: whichever takes them says which they are.
+  async paypal({ PAYPAL_CLIENT_ID: id, PAYPAL_CLIENT_SECRET: secret }, fetch) {
+    const basic = `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`;
+    const one = (base) => ask(fetch, `${base}/v1/oauth2/token`, { authorization: basic, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, { method: 'POST', body: 'grant_type=client_credentials' });
+    const live = await one('https://api-m.paypal.com');
+    if (live.status !== 401) return read(live, 'PayPal', '', 'live');
+    const sandbox = await one('https://api-m.sandbox.paypal.com');
+    return read(sandbox, 'PayPal', 'PayPal didn’t accept this client id and secret, live or sandbox. Copy both again from your app under Apps & Credentials.', 'sandbox');
   },
   async revenuecat({ REVENUECAT_API_KEY: k }, fetch) {
     return read(await ask(fetch, 'https://api.revenuecat.com/v2/projects?limit=1', bearer(k)), 'RevenueCat', 'RevenueCat didn’t accept this key. Liftoff needs a v2 secret API key (sk_…).');

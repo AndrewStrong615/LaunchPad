@@ -1988,6 +1988,44 @@
   const pctText = (n) => (n === null || n === undefined ? '–' : `${n}%`);
   const shortDay = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
+  // Lemon Squeezy and PayPal don't share which events reached the app.
+  // Liftoff's own webhook gets a copy of each one, and the app's webhook
+  // checks in for each it handled (lib/copies.mjs).
+  const CHECKIN_LINE = "await fetch(process.env.LIFTOFF_CHECKIN_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event), signal: AbortSignal.timeout(3000) }).catch(() => {});";
+  function copiesCard(app) {
+    const c = app.cloud?.copies;
+    if (!c) return null;
+    const turn = (on) => (e) => busy(e.currentTarget, async () => {
+      await post(`/api/apps/${app.slug}/watch/copies`, { on });
+      await refresh(true);
+      toast(on ? `Liftoff gets a copy of each ${c.name} event now` : `Event copies off. Liftoff removed its ${c.name} webhook.`);
+    });
+    const head = h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, `${c.name} event copies`),
+      c.on ? h('span', { class: `pill sm ${c.missed ? 'bad' : 'good'}` }, c.missed ? `${c.missed} missed` : 'On') : null);
+    if (!c.on) {
+      const wait = !c.connected ? h('button', { class: 'link', type: 'button', onclick: () => go('accounts') }, `Connect ${c.name} first`)
+        : !c.hasLive ? h('span', { class: 'small' }, 'Add the live address first.') : null;
+      return h('section', { class: 'card copies' }, head,
+        h('div', { class: 'card-body' },
+          h('p', { class: 'small' }, `${c.name} doesn’t share which events reached your app. Liftoff can add its own webhook in ${c.name} to get a copy of each payment event. Your webhook tells Liftoff each one it handled, so a missed payment gets caught, like with Stripe.`),
+          h('p', { class: 'small' }, 'Free. Payments still go straight to your app.'),
+          h('div', { class: 'row' }, h('button', { class: 'btn primary', disabled: !!wait, onclick: turn(true) }, icon('activity'), 'Get event copies'), wait)));
+    }
+    const counts = `Since ${shortDay(c.at)}: ${c.copies} ${c.copies === 1 ? 'copy' : 'copies'}, ${c.checkedIn} checked in${c.missed ? `, ${c.missed} missed` : ''}.`;
+    return h('section', { class: 'card copies' }, head,
+      h('div', { class: 'card-body' },
+        h('p', { class: `small${c.missed ? ' bad' : ''}` }, counts),
+        h('div', { class: 'k' }, 'Check-in address'),
+        h('div', { class: 'row' },
+          h('input', { class: 'in mono grow', type: 'text', readonly: true, value: c.checkinUrl, 'aria-label': 'Check-in address', onfocus: (e) => e.currentTarget.select() }),
+          h('button', { class: 'btn', onclick: () => copyText(c.checkinUrl, 'Copied. Put it in LIFTOFF_CHECKIN_URL on your host.') }, icon('copy'), 'Copy')),
+        h('p', { class: 'small' }, 'Put it in LIFTOFF_CHECKIN_URL on your host. Then add this line to your webhook, after it handles the event:'),
+        h('div', { class: 'row' },
+          h('input', { class: 'in mono grow', type: 'text', readonly: true, value: CHECKIN_LINE, 'aria-label': 'Check-in line', onfocus: (e) => e.currentTarget.select() }),
+          h('button', { class: 'btn', onclick: () => copyText(CHECKIN_LINE, 'Copied the line. Paste it into your webhook.') }, icon('copy'), 'Copy')),
+        h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: turn(false) }, 'Turn off'))));
+  }
+
   function watchCard(app) {
     const w = app.cloud?.watch;
     if (!w?.enabled) return null;
@@ -2005,7 +2043,8 @@
     const head = h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'),
       w.watching ? h('span', { class: `pill sm ${WATCH_TONE[w.status] || ''}` }, w.status === 'pending' || w.status === 'checking' ? h('span', { class: 'd' }) : null, WATCH_WORD[w.status] || w.status) : null,
       h('span', { class: 'end sub' }, w.watching && w.uptime ? `Checked ${ago(w.uptime.at)}` : w.paused ? 'Paused' : ''));
-    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} ${everyMin(w.everyMinutes)}, runs every check again once a day${w.delivery ? ', asks Stripe every hour about payment events your webhook didn’t take' : ''}, and tells you when something breaks.`;
+    const copied = !!app.cloud?.copies?.on;
+    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} ${everyMin(w.everyMinutes)}, runs every check again once a day${w.delivery ? copied ? `, checks every hour that each ${w.delivery.from} event reached your webhook` : `, asks ${w.delivery.from || 'Stripe'} every hour about payment events your webhook didn’t take` : ''}, and tells you when something breaks.`;
 
     // A monthly plan (lib/billing.mjs), Watch or Pro, pays for watching.
     // It's managed on the Plan tab; here one line says where it stands.
@@ -2148,11 +2187,12 @@
     };
     const recent = w.incidents.recent;
     const label = { up: 'Up', down: 'Down', part: 'Partly down', none: 'Not checked' };
-    // Payment events Stripe couldn't deliver to the webhook (pay-delivery), every hour.
+    // Payment events Stripe, Paddle or Polar couldn't deliver to the webhook (pay-delivery), every hour.
     const dl = w.delivery;
+    const payer = dl?.from || 'Stripe';
     const deliveryLine = !dl ? null
-      : !dl.at ? 'Stripe’s payment deliveries are checked within a few minutes, then every hour.'
-      : dl.ok === true ? `Stripe delivered every payment event to the webhook, checked ${ago(dl.at)}. Checked every hour.`
+      : !dl.at ? `${payer}’s payment deliveries are checked within a few minutes, then every hour.`
+      : dl.ok === true ? `${copied ? `Every ${payer} event reached the webhook` : `${payer} delivered every payment event to the webhook`}, checked ${ago(dl.at)}. Checked every hour.`
       : dl.ok === false ? `Some payment events didn’t reach the webhook, checked ${ago(dl.at)}. Checked every hour.`
       : `Payment deliveries: ${String(dl.detail || 'not checked yet').replace(/[.\s]+$/, '')}.`;
     const certLine = d?.cert && !d.cert.error && d.cert.days !== null ? `HTTPS certificate good for ${d.cert.days} more day${d.cert.days === 1 ? '' : 's'}` : null;
@@ -3228,7 +3268,10 @@
       account: () => go('accounts'),
       setting: () => { C.open[`svc:${app.slug}`] = true; Board.setTab('settings'); },
     })[f.to],
-    liveMain: watchCard,
+    liveMain: (app) => [watchCard(app), copiesCard(app)],
+    // "Lemon Squeezy doesn't share webhook deliveries…": event copies can.
+    cantFix: (app, c) => (app.cloud?.copies && !app.cloud.copies.on && ['pay-delivery', 'pay-e2e'].includes(c.id)
+      ? h('button', { class: 'link', type: 'button', onclick: (e) => { e.preventDefault(); Board.setTab('live'); } }, 'Set up event copies') : null),
     settingsSide: (app) => [serviceSettingsCard(app), removeCard(app)],
     appTab: (app, id) => (id === 'report' ? reportTab(app) : id === 'plan' ? planTab(app) : null),
     nextActionButton: (app, a) => (a.skill || a.command ? h('button', { class: 'btn', onclick: () => {

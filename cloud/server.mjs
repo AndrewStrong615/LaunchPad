@@ -19,6 +19,7 @@ import { Outcomes } from './lib/outcomes.mjs';
 import { Checkups } from './lib/checkups.mjs';
 import { DoneForYou } from './lib/done.mjs';
 import { Watcher } from './lib/watch.mjs';
+import { Copies } from './lib/copies.mjs';
 import { PullChecks } from './lib/prs.mjs';
 import { Digests } from './lib/digest.mjs';
 import { KeyLog } from './lib/keylog.mjs';
@@ -59,6 +60,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.proof = new ProofRunner(ctx, proof);
   ctx.billing = new Billing(ctx, fetch || globalThis.fetch);
   ctx.watch = new Watcher(ctx, watch);
+  ctx.copies = new Copies(ctx, { now: watch?.now });
   ctx.prs = new PullChecks(ctx, { now: watch?.now });
   ctx.digest = new Digests(ctx, { now: watch?.now });
   ctx.checkups = new Checkups(ctx, { now: watch?.now });

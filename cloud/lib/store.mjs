@@ -22,8 +22,9 @@ import { decrypt, encrypt, randomId } from './crypto.mjs';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const UID = /^u_[a-z0-9]{6,32}$/;
-// Shared links: rp_ for one launch report, bd_ for an app's badge.
-export const PUBLIC_ID = /^(rp|bd)_[A-Za-z0-9_-]{20}$/;
+// Shared links: rp_ for one launch report, bd_ for an app's badge, dw_ for
+// the addresses an app's event copies and check-ins come to (lib/copies.mjs).
+export const PUBLIC_ID = /^(rp|bd|dw)_[A-Za-z0-9_-]{20}$/;
 const RUN = /^r_[a-z0-9]{6,32}$/;
 const SID = /^[A-Za-z0-9_-]{40,64}$/;
 const SESSION_DAYS = 30;
