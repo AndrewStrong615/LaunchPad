@@ -354,11 +354,14 @@ test('pay-delivery: Stripe events the webhook never took, counted by type, after
   assert.equal(r.ok, null);
   assert.match(r.detail, /can't read events: give it Read on Events/);
 
-  // Proven from Stripe for Stripe apps; Paddle's are the owner's to tick.
+  // Proven from Stripe's, Paddle's or Polar's records; Lemon Squeezy's are the owner's to tick.
   assert.equal(canProve(s, 'pay-delivery', { uses: { payments: 'stripe' } }), true);
-  assert.equal(canProve(s, 'pay-delivery', { uses: { payments: 'paddle' } }), false);
-  r = (await runVerify(s, { env: {}, only: ['pay-delivery'], uses: { payments: 'paddle' }, fetch: fakeFetch({}) }))[0];
-  assert.match(r.detail, /can't check Paddle for this yet/);
+  assert.equal(canProve(s, 'pay-delivery', { uses: { payments: 'paddle' } }), true);
+  assert.equal(canProve(s, 'pay-delivery', { uses: { payments: 'lemonsqueezy' } }), false);
+  // The bakery's Stripe webhook is still in the code: Stripe is asked too, and isn't connected.
+  r = (await runVerify(s, { env: {}, only: ['pay-delivery'], uses: { payments: 'lemonsqueezy' }, fetch: fakeFetch({}) }))[0];
+  assert.equal(r.ok, null);
+  assert.equal(r.detail, 'Stripe not connected');
 
   // A new check runs, and lands, on an app read before it existed.
   delete s.checklist['pay-delivery'];

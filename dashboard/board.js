@@ -880,9 +880,12 @@ function lastVerify(app) {
 function checkRow(app, c) {
   if (!c.proves) {
     const by = c.done && c.by && c.by !== 'you' ? BY_WORD[c.by] || `by ${hook('whoTicked', c.by) || c.by}` : null;
+    // Why it's the owner's to tick, when a payment service doesn't share what
+    // Liftoff would need ("Lemon Squeezy doesn't share webhook deliveries…").
+    const cant = !c.done && c.verify?.ok == null && /\bcan't (check|prove)\b/.test(c.verify?.detail || '') ? c.verify.detail : null;
     return h('label', { class: 'check', key: c.id, title: c.verify?.ok === false ? `Didn’t pass: ${c.verify.detail}` : null },
       h('input', { type: 'checkbox', checked: c.done, onchange: (e) => mutate(`/api/apps/${app.slug}/checklist/${c.id}`, 'POST', { done: e.target.checked }) }),
-      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, brief(c.verify.detail)) : null),
+      h('span', { class: 'tx' }, c.title, c.verify?.ok === false ? h('span', { class: 'why' }, brief(c.verify.detail)) : cant ? h('span', { class: 'wait-note' }, cant) : null),
       by ? h('span', { class: 'by' }, by) : null);
   }
   // A check Liftoff proves: a shield instead of a box. What the last check
@@ -913,7 +916,7 @@ function checkRow(app, c) {
 // Behind each check Liftoff proves: the requests it made and what came back,
 // the lines of code it read, and what a pass doesn't prove. The local board
 // has it on the check; Liftoff Cloud sends it when the row is opened.
-const PROOF_SOURCES = [[/(^|\.)stripe\.com$/, 'Stripe'], [/(^|\.)vercel\.com$/, 'Vercel'], [/(^|\.)netlify\.com$/, 'Netlify'], [/(^|\.)github\.com$/, 'GitHub'], [/(^|\.)supabase\.(com|co)$/, 'Supabase'], [/(^|\.)sentry\.io$/, 'Sentry'], [/(^|\.)posthog\.com$/, 'PostHog'], [/(^|\.)resend\.com$/, 'Resend'], [/(^|\.)postmarkapp\.com$/, 'Postmark'], [/(^|\.)sendgrid\.com$/, 'SendGrid'], [/(^|\.)clerk\.com$/, 'Clerk'], [/(^|\.)googleapis\.com$/, 'Google'], [/(^|\.)apple\.com$/, 'Apple'], [/(^|\.)osv\.dev$/, 'OSV.dev'], [/(^|\.)npmjs\.(org|com)$/, 'npm'], [/(^|\.)paddle\.com$/, 'Paddle'], [/(^|\.)polar\.sh$/, 'Polar'], [/(^|\.)lemonsqueezy\.com$/, 'Lemon Squeezy'], [/(^|\.)neon\.tech$/, 'Neon']];
+const PROOF_SOURCES = [[/(^|\.)stripe\.com$/, 'Stripe'], [/(^|\.)vercel\.com$/, 'Vercel'], [/(^|\.)netlify\.com$/, 'Netlify'], [/(^|\.)github\.com$/, 'GitHub'], [/(^|\.)supabase\.(com|co)$/, 'Supabase'], [/(^|\.)sentry\.io$/, 'Sentry'], [/(^|\.)posthog\.com$/, 'PostHog'], [/(^|\.)resend\.com$/, 'Resend'], [/(^|\.)postmarkapp\.com$/, 'Postmark'], [/(^|\.)sendgrid\.com$/, 'SendGrid'], [/(^|\.)clerk\.com$/, 'Clerk'], [/(^|\.)googleapis\.com$/, 'Google'], [/(^|\.)apple\.com$/, 'Apple'], [/(^|\.)osv\.dev$/, 'OSV.dev'], [/(^|\.)npmjs\.(org|com)$/, 'npm'], [/(^|\.)paddle\.com$/, 'Paddle'], [/(^|\.)polar\.sh$/, 'Polar'], [/(^|\.)lemonsqueezy\.com$/, 'Lemon Squeezy'], [/(^|\.)paypal\.com$/, 'PayPal'], [/(^|\.)neon\.tech$/, 'Neon']];
 
 async function toggleProof(app, c) {
   const k = `${app.slug}:${c.id}`;

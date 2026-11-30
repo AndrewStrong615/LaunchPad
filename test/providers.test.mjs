@@ -96,7 +96,10 @@ test('Liftoff proves an item only when it can check the service the app uses', (
   assert.equal(can('pay-webhook', { payments: 'stripe' }), true);
   assert.equal(can('pay-webhook', { payments: 'paddle' }), true);
   assert.equal(can('pay-webhook', { payments: 'custom-creem' }), false, 'a service of the user’s own is reported, not proven');
-  assert.equal(can('pay-live', { payments: 'lemonsqueezy' }), false, 'Lemon Squeezy doesn’t say whether a key is live');
+  assert.equal(can('pay-live', { payments: 'lemonsqueezy' }), true, 'Lemon Squeezy marks what a key returns with test_mode');
+  assert.equal(can('pay-delivery', { payments: 'lemonsqueezy' }), false, 'Lemon Squeezy doesn’t share webhook deliveries');
+  assert.equal(can('pay-delivery', { payments: 'paypal' }), false, 'PayPal doesn’t share webhook deliveries');
+  assert.equal(can('pay-delivery', { payments: 'polar' }), true);
   assert.equal(can('pay-e2e', { payments: 'polar' }), true);
   assert.equal(can('pay-e2e', { payments: 'lemonsqueezy' }), false);
   assert.equal(canProve({ platforms: ['ios'], steps: {} }, 'pay-e2e', { uses: { payments: 'paddle' } }), false);
@@ -171,6 +174,7 @@ test('Polar: a token that live turns down is a sandbox token; paid and revoked d
     [`GET ${SB}/v1/webhooks/deliveries?event_type=order.paid`]: { items: [{ succeeded: true, webhook_event: { payload: '{"type":"order.paid","data":{"id":"ord_7f3a9c1d2e4b"}}' } }] },
     [`GET ${SB}/v1/webhooks/deliveries?event_type=subscription.revoked`]: { items: [{ succeeded: true, webhook_event: { payload: '{"data":{"id":"sub_9"}}' } }] },
     [`GET ${SB}/v1/subscriptions/sub_9`]: { id: 'sub_9', status: 'canceled' },
+    'GET https://api.polar.sh/v1/webhooks/endpoints': { items: [{ url: 'https://polarshop.app/api/webhook/polar', format: 'raw', events: ['order.paid'] }] },
   }, calls);
   const by = Object.fromEntries((await runVerify(s, { env: { POLAR_ACCESS_TOKEN: 'polar_oat_x' }, only: ['pay-products', 'pay-webhook', 'pay-e2e', 'pay-live'], fetch })).map((r) => [r.id, r]));
   assert.equal(by['pay-products'].ok, true);
@@ -194,8 +198,8 @@ test('Lemon Squeezy: published products and a webhook that checks X-Signature', 
   assert.match(by['pay-products'].detail, /1 published/);
   assert.equal(by['pay-webhook'].ok, false);
   assert.match(by['pay-webhook'].detail, /missing subscription_expired/);
-  assert.equal(by['pay-live'].ok, null);
-  assert.match(by['pay-live'].detail, /can't check Lemon Squeezy/);
+  assert.equal(by['pay-live'].ok, null, 'nothing says test or live yet: not a pass');
+  assert.match(by['pay-live'].detail, /didn't say if this key is in test mode/);
 });
 
 test('a service of the user’s own is skipped by name, never failed', async () => {

@@ -2005,7 +2005,7 @@
     const head = h('div', { class: 'card-head' }, icon('activity'), h('h2', {}, 'Watching'),
       w.watching ? h('span', { class: `pill sm ${WATCH_TONE[w.status] || ''}` }, w.status === 'pending' || w.status === 'checking' ? h('span', { class: 'd' }) : null, WATCH_WORD[w.status] || w.status) : null,
       h('span', { class: 'end sub' }, w.watching && w.uptime ? `Checked ${ago(w.uptime.at)}` : w.paused ? 'Paused' : ''));
-    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} ${everyMin(w.everyMinutes)}, runs every check again once a day${w.delivery ? ', asks Stripe every hour about payment events your webhook didn’t take' : ''}, and tells you when something breaks.`;
+    const what = `Liftoff checks ${w.target ? hostOf(w.target) : 'your live site'} ${everyMin(w.everyMinutes)}, runs every check again once a day${w.delivery ? `, asks ${w.delivery.from || 'Stripe'} every hour about payment events your webhook didn’t take` : ''}, and tells you when something breaks.`;
 
     // A monthly plan (lib/billing.mjs), Watch or Pro, pays for watching.
     // It's managed on the Plan tab; here one line says where it stands.
@@ -2148,11 +2148,12 @@
     };
     const recent = w.incidents.recent;
     const label = { up: 'Up', down: 'Down', part: 'Partly down', none: 'Not checked' };
-    // Payment events Stripe couldn't deliver to the webhook (pay-delivery), every hour.
+    // Payment events Stripe, Paddle or Polar couldn't deliver to the webhook (pay-delivery), every hour.
     const dl = w.delivery;
+    const payer = dl?.from || 'Stripe';
     const deliveryLine = !dl ? null
-      : !dl.at ? 'Stripe’s payment deliveries are checked within a few minutes, then every hour.'
-      : dl.ok === true ? `Stripe delivered every payment event to the webhook, checked ${ago(dl.at)}. Checked every hour.`
+      : !dl.at ? `${payer}’s payment deliveries are checked within a few minutes, then every hour.`
+      : dl.ok === true ? `${payer} delivered every payment event to the webhook, checked ${ago(dl.at)}. Checked every hour.`
       : dl.ok === false ? `Some payment events didn’t reach the webhook, checked ${ago(dl.at)}. Checked every hour.`
       : `Payment deliveries: ${String(dl.detail || 'not checked yet').replace(/[.\s]+$/, '')}.`;
     const certLine = d?.cert && !d.cert.error && d.cert.days !== null ? `HTTPS certificate good for ${d.cert.days} more day${d.cert.days === 1 ? '' : 's'}` : null;
