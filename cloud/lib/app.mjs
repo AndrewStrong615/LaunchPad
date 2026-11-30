@@ -51,6 +51,14 @@ const PAGES = {
 const REPORT_PATH = /^\/r\/(rp_[A-Za-z0-9_-]{20})(?:\/(\d{2}-[a-z-]{1,20}\.jpg|logo\.(?:png|jpg|gif|webp|ico|svg)))?$/;
 const BADGE_PATH = /^\/b\/(bd_[A-Za-z0-9_-]{20})(\.svg)?$/;
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embed|fetch|curl|wget|python|node|go-http/i;
+// What a browser gets for an address Liftoff doesn't have: the public pages'
+// own look (report.css), since the security policy allows no inline styles.
+const NOT_FOUND_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Page not found · Liftoff</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head>
+<body><main class="gone"><header class="top"><a class="brand" href="/">Liftoff</a></header>
+<h1>This page isn't here</h1><p class="meta">The link may be old or mistyped. <a href="/">Go to Liftoff</a></p></main></body></html>`;
+// Pilot's to-do for a CI file GitHub refused: the workflow permission, or signing in again for it.
+const WORKFLOW_TASK = /\bworkflows?\b.*\b(permission|scope)\b|\bsign in to github again\b/i;
 const SID_COOKIE = 'lc_sid';
 const STATE_COOKIE = 'lc_oauth';
 // Signing in with Google or Apple (lib/signin.mjs): state, nonce and PKCE
@@ -243,6 +251,25 @@ export function createApp(ctx) {
     const state = store.loadApp(uid, slug);
     if (!state) throw new HttpError(404, 'No such app');
     return state;
+  }
+
+  // The to-do Pilot leaves when GitHub refuses a CI file for want of the
+  // workflow permission (lib/agent.mjs): a sign-in that has it settles it,
+  // on every app, so it doesn't linger after the fix.
+  function closeWorkflowTasks(uid, scope) {
+    if (!String(scope || '').split(/[ ,]+/).includes('workflow')) return 0;
+    const at = new Date().toISOString();
+    let closed = 0;
+    for (const slug of store.listApps(uid)) {
+      const state = store.loadApp(uid, slug);
+      const open = (state?.tasks || []).filter((t) => !t.done && WORKFLOW_TASK.test(t.title || ''));
+      if (!open.length) continue;
+      for (const t of open) Object.assign(t, { done: true, doneAt: at });
+      (state.log ||= []).push({ at, msg: `GitHub sign-in has the workflow permission now: ${open.length === 1 ? 'that to-do is' : `${open.length} to-dos are`} done` });
+      store.saveApp(uid, state, { touch: false });
+      closed += open.length;
+    }
+    return closed;
   }
 
   function signedIn(req) {
@@ -440,6 +467,7 @@ export function createApp(ctx) {
         secrets.githubScope = scope;
         delete secrets.githubRefused;
         store.saveSecrets(user.id, secrets);
+        closeWorkflowTasks(user.id, scope);
         return redirect(res, `/?github=connected${back}`, { 'set-cookie': clearState });
       }
       // New accounts from one network each day are capped, so nobody farms
@@ -454,6 +482,7 @@ export function createApp(ctx) {
       // A new token: whatever GitHub said about the old one is over (lib/github-auth.mjs).
       delete secrets.githubRefused;
       store.saveSecrets(user.id, secrets);
+      closeWorkflowTasks(user.id, scope);
       // Signing in again from inside the app replaces this browser's session.
       if (before?.user.id === user.id) store.deleteSession(before.sid);
       return startSession(res, user.id, NEXT.test(next) ? `/${next}` : '/');
@@ -1140,7 +1169,14 @@ export function createApp(ctx) {
 
   return async function handle(req, res) {
     const origin = originOf();
-    const url = new URL(req.url, origin);
+    // "//" would read as an address with no host and throw outside the try
+    // below, leaving the request open: extra slashes at the start are one.
+    let url;
+    try {
+      url = new URL(String(req.url || '/').replace(/^\/{2,}/, '/'), origin);
+    } catch {
+      return send(res, 400, { error: 'Bad address' });
+    }
     let me = null;
     try {
       // Stripe's webhook for the Launch Pass and Pro: signed by Stripe, not sent from our pages.
@@ -1253,6 +1289,10 @@ export function createApp(ctx) {
       } else if (typeof err?.status === 'number' && err.status >= 400 && err.status < 500) [status, message] = [err.status, err.message];
       else if (err?.constructor === Error && url.pathname.startsWith('/api/apps/')) [status, message] = [400, err.message]; // a rule in lib/state.mjs (unknown step, task…)
       if (status >= 500) console.error(`[liftoff-cloud] ${req.method} ${url.pathname}:`, err?.stack || err);
+      // A page someone opened in a browser gets a page, not the API's JSON.
+      if (status === 404 && req.method === 'GET' && !url.pathname.startsWith('/api/') && /text\/html/.test(req.headers.accept || '')) {
+        return send(res, 404, NOT_FOUND_PAGE, 'text/html; charset=utf-8');
+      }
       // action: a button the page can offer ('github-signin', 'github-token').
       return send(res, status, { error: message, ...(err?.action ? { action: err.action } : {}) });
     }
