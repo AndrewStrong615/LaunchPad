@@ -61,7 +61,7 @@ const CHECKS = {
   },
   async lemonsqueezy({ LEMONSQUEEZY_API_KEY: k }, fetch) {
     const h = { ...bearer(k), accept: 'application/vnd.api+json' };
-    const r = read(await ask(fetch, 'https://api.lemonsqueezy.com/v1/users/me', h), 'Lemon Squeezy', 'Lemon Squeezy didn’t accept this API key.');
+    const r = read(await ask(fetch, 'https://api.lemonsqueezy.com/v1/users/me', h), 'Lemon Squeezy', 'Lemon Squeezy didn’t accept this API key. Create one under Settings → API, in the same mode (test or live) as your store.');
     if (r.ok !== true) return r;
     // What the key sees is marked test_mode: that says which kind of key it is.
     const p = await ask(fetch, 'https://api.lemonsqueezy.com/v1/products?page[size]=1', h).catch(() => null);

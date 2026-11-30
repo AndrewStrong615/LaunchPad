@@ -550,8 +550,10 @@ function nextCard(app) {
 const urgency = (t) => (t.blocksRelease ? 0 : t.startNow ? 1 : t.maybe ? 3 : 2);
 const byUrgency = (a, b) => urgency(a) - urgency(b);
 // "1–2 days (D-U-N-S: up to 2 weeks)" is "Takes 1–2 days" in a short list.
+// A deadline ("before March 31, 2027") is said as it is, never "Takes before…".
 function leadWords(lead, brief) {
   const w = brief ? lead.split(/ \(|, (?=[A-Z])/)[0] : lead;
+  if (/^(before|by|until)\b/i.test(w)) return w[0].toUpperCase() + w.slice(1);
   return /^\d/.test(w) ? `Takes ${w}` : brief ? w[0].toUpperCase() + w.slice(1) : `Takes ${w}`;
 }
 
@@ -567,7 +569,7 @@ function taskRow(app, t, { brief = false } = {}) {
       h('div', { class: 'title', title: t.title }, (brief && t.short) || t.title),
       open && (t.blocksRelease || t.leadTime || t.url) ? h('div', { class: 'meta' },
         t.blocksRelease ? h('span', { class: 'pill bad sm' }, 'Blocks release') : null,
-        t.leadTime ? h('span', { class: 'pill warn sm', title: brief ? `Takes ${t.leadTime}` : null }, leadWords(t.leadTime, brief)) : null,
+        t.leadTime ? h('span', { class: 'pill warn sm', title: brief ? leadWords(t.leadTime, false) : null }, leadWords(t.leadTime, brief)) : null,
         // Paperwork starts somewhere; anything else with a link (a pull request) opens it.
         t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener' }, t.leadTime ? 'Start' : 'Open', icon('external')) : null) : null),
     h('div', { class: 'acts' },
@@ -617,7 +619,8 @@ function needsAcross(apps) {
 function featureNote(f) {
   if (f.source === 'you') return f.inCode && !f.on ? `Set by you (${f.inCode})` : 'Set by you';
   const why = f.why || (f.suggest ? 'Found in the code' : 'Not in the code');
-  return `Suggested: ${f.suggest ? 'Yes' : 'No'}. ${why}`;
+  // A Yes Liftoff only suggests (nothing in the code does it yet) stays out of the plan until you say so.
+  return `Suggested: ${f.suggest ? 'Yes' : 'No'}. ${why}${f.source === 'suggest' ? '. Left out until you say Yes' : ''}`;
 }
 
 // Who the app is for. Just me leaves out what only matters when other
@@ -649,7 +652,7 @@ function audienceChoice(app) {
   const a = app.profile.audience || {};
   const guess = a.source === 'scan' ? WHO.find((o) => o.id === a.value) : null;
   const note = a.source === 'you' ? 'Set by you' : guess ? `Suggested: ${guess.label}. ${a.why || 'From the code'}` : 'Liftoff can’t tell yet. Pick one to fit the plan';
-  return h('div', { class: 'who' },
+  return h('div', { class: 'who-box' },
     h('div', { class: 'who-q' }, h('b', { id: `who-${app.slug}` }, 'Who is it for?'), h('span', { class: 'small' }, note)),
     h('div', { class: 'who-opts', role: 'radiogroup', 'aria-labelledby': `who-${app.slug}` }, WHO.map((o) => {
       // Only your own pick is picked; Liftoff's guess is marked as its suggestion.
@@ -803,11 +806,13 @@ function profileCard(app) {
   }
   return h('section', { class: 'card does' + (asking ? ' ask' : ''), key: 'profile' },
     h('div', { class: 'card-head' }, icon('layers'), h('h2', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, p.sizeLabel),
-      h('span', { class: 'end sub' }, asking ? 'Suggested from the code' : 'Confirmed by you')),
+      // "Confirmed by you" only once every answer is yours: an app confirmed
+      // before the Yes and No questions can still have suggestions left.
+      h('span', { class: 'end sub' }, asking ? 'Suggested from the code' : left ? (left === 1 ? '1 answer is still a suggestion' : `${left} answers are still suggestions`) : 'Confirmed by you')),
     h('div', { class: 'card-body' },
       p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
       h('p', { class: 'small lead' }, left
-        ? 'Liftoff suggests an answer for each. Until you answer, the plan covers only what it found in the code.'
+        ? 'Liftoff suggests an answer for each. Until you answer, the plan has what the code shows or needs, and the other suggestions wait for you.'
         : 'Change this whenever the app changes. The steps and checks follow at once, and nothing you’ve done is lost.'),
       app.codeRead ? h('p', { class: 'small' }, `Liftoff reads ${app.codeRead} code less closely than JavaScript. Check that this is right.`) : null,
       audienceChoice(app),

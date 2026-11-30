@@ -1,0 +1,130 @@
+// Fixes from the 30 November 2026 live check: a self-hosted assistant like
+// the real Jarvis is read as the owner's own (its chat isn't people posting,
+// its passphrase locks it), the CI check counts only the branch that ships,
+// and an app that sells through the stores isn't asked to activate Stripe.
+// No network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'liftoff-livecheck-'));
+process.env.LIFTOFF_HOME = path.join(tmp, 'home');
+process.env.LIFTOFF_SECRET_STORE = 'file';
+for (const k of ['STRIPE_SECRET_KEY', 'VERCEL_TOKEN', 'GITHUB_TOKEN']) delete process.env[k];
+
+const state = await import('../lib/state.mjs');
+const { runVerify } = await import('../lib/verify.mjs');
+const { walk } = await import('../lib/scan.mjs');
+const { checklistFor } = await import('../lib/catalog.mjs');
+const { featuresOf } = await import('../lib/profile.mjs');
+
+function makeApp(name, files) {
+  const dir = path.join(tmp, name);
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), typeof body === 'string' ? body : JSON.stringify(body));
+  }
+  return dir;
+}
+
+// The real Jarvis's shape: a Fastify server and a Vite web app in workspaces,
+// a chat screen whose other side is the assistant (driven through a CLI, so
+// no AI library), a bcrypt passphrase, SQLite, reached over Tailscale.
+const SELF_HOSTED = {
+  'package.json': { name: 'jarvis', private: true, workspaces: ['server', 'web'] },
+  'README.md': '# JARVIS v2\n\nA voice and text assistant that runs on one always-on Linux box, drives real coding sessions on your Claude plan, and costs $0 on top of that plan.\n',
+  '.env.example': 'PORT=8080\nHOST=127.0.0.1\nJARVIS_PASSPHRASE_HASH=\nSESSION_SECRET=\nJARVIS_PUBLIC_URL=https://jarvis.example.ts.net\n',
+  'server/package.json': { name: 'server', scripts: { dev: 'tsx watch src/index.ts' }, dependencies: { fastify: '5', '@fastify/cookie': '11', bcryptjs: '3', 'better-sqlite3': '12' } },
+  'server/src/auth.ts': "import bcrypt from 'bcryptjs';\nexport async function login(pass: string, hash: string) {\n  const ok = hash !== '' && pass !== '' && (await bcrypt.compare(pass, hash));\n  return ok;\n}\n",
+  'server/src/app.ts': "import Fastify from 'fastify';\nexport const app = Fastify();\napp.get('/api/health', async () => ({ ok: true }));\n",
+  'web/package.json': { name: 'web', dependencies: { react: '19', 'react-dom': '19', vite: '6' } },
+  'web/index.html': '<!doctype html><title>JARVIS</title><div id="root"></div>',
+  'web/src/chat/ChatScreen.tsx': 'export function ChatScreen() { return <main />; }\n',
+  'web/src/chat/store.ts': "export type Item = { role: 'user' | 'assistant'; text: string };\nexport function add(list: Item[], text: string) { return [...list, { role: 'assistant', text }]; }\n",
+  'scripts/smoke.ts': "const pass = process.env.JARVIS_PASSPHRASE;\nconsole.log(!!pass);\n",
+};
+
+test('a self-hosted assistant with a passphrase is read as just for its owner, and its chat isn’t people posting', () => {
+  const s = state.initProject(makeApp('jarvis-selfhosted', SELF_HOSTED));
+  const p = state.summarize(s).profile;
+  assert.equal(p.audience.value, 'personal', JSON.stringify(p.audience));
+  assert.match(p.audience.why, /README says it’s for you/);
+  const f = Object.fromEntries(p.features.map((x) => [x.id, x]));
+  assert.equal(f.community.on, false, 'a chat with the assistant isn’t people posting for others');
+  assert.equal(f.community.suggest, false);
+  assert.equal(f.email.on, false, 'no password reset emails for an app just for you');
+  assert.equal(f.accounts.on, true);
+  assert.equal(f.accounts.why, 'Password sign-in (bcryptjs) is in the code');
+  assert.doesNotMatch(p.looksLike, /community/);
+});
+
+test('a chat folder in an app for other people still hints that people post', () => {
+  const s = state.initProject(makeApp('team-chat', {
+    'package.json': { name: 'team-chat', dependencies: { next: '15', react: '19' } },
+    'app/chat/page.tsx': 'export default function Chat() { return <ul />; }\n',
+    'app/chat/messages.ts': "export type Message = { author: string; text: string };\n",
+  }));
+  const f = Object.fromEntries(state.summarize(s).profile.features.map((x) => [x.id, x]));
+  assert.equal(f.community.on, true);
+});
+
+test('the passphrase check is the proof that only the owner can open it, and an app just for you has no account deletion check', async () => {
+  const dir = makeApp('jarvis-lock', SELF_HOSTED);
+  const s = state.initProject(dir);
+  const ids = checklistFor(s.platforms, featuresOf(s)).map((c) => c.id);
+  assert.ok(ids.includes('ai-lock'), 'a personal web app with data gets the lock check');
+  assert.ok(!ids.includes('auth-delete'), 'nobody else has an account to delete');
+  const [r] = await runVerify(s, { env: {}, files: walk(dir), only: ['ai-lock'], fetch: async () => new Response('', { status: 404 }) });
+  assert.equal(r.ok, true, r.detail);
+  assert.match(r.detail, /^server\/src\/auth\.ts:3 checks who's asking/, 'the check itself, not a script that reads the setting');
+});
+
+test('Tests run before anything ships: only runs on the branch that ships count', async () => {
+  const dir = makeApp('ci-branch', { 'index.html': '<h1>x</h1>' });
+  const s = { ...state.initProject(dir), source: { type: 'github', fullName: 'me/streak', ref: 'main' } };
+  let runs = [];
+  const asked = [];
+  const fetch = async (url) => {
+    asked.push(String(url));
+    return String(url).includes('/actions/runs') ? Response.json({ workflow_runs: runs }) : new Response('', { status: 404 });
+  };
+  const check = async (st = s) => (await runVerify(st, { env: { GITHUB_TOKEN: 'gho_x' }, only: ['ci-tests'], fetch, repo: 'me/streak', files: [] }))[0];
+
+  // CI only ran on an unmerged pull request's branch.
+  runs = [{ name: 'CI', event: 'push', head_branch: 'liftoff/launch-1', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success' }];
+  let r = await check();
+  assert.equal(r.ok, false);
+  assert.equal(r.detail, 'no workflow runs on main yet: "CI" only ran on liftoff/launch-1, so merge it first');
+  assert.ok(asked.some((u) => u.includes('/actions/runs?') && u.includes('branch=main')), 'asks GitHub for that branch’s runs');
+
+  runs = [{ name: 'CI', event: 'push', head_branch: 'main', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success' }];
+  r = await check();
+  assert.equal(r.ok, true);
+  assert.equal(r.detail, 'latest run "CI" on main passed');
+
+  // No source branch: the repo's default branch.
+  const { source, ...plain } = s;
+  const withDefault = async (url) => (String(url) === 'https://api.github.com/repos/me/streak' ? Response.json({ default_branch: 'trunk' }) : fetch(url));
+  runs = [{ name: 'CI', event: 'push', head_branch: 'trunk', status: 'completed', conclusion: 'failure' }];
+  r = (await runVerify(plain, { env: { GITHUB_TOKEN: 'gho_x' }, only: ['ci-tests'], fetch: withDefault, repo: 'me/streak', files: [] }))[0];
+  assert.equal(r.detail, 'latest run "CI" on trunk failure');
+});
+
+test('an app that sells only through the stores isn’t asked to activate Stripe', () => {
+  const mobile = {
+    'package.json': { name: 'medhelp', dependencies: { expo: '52', 'react-native': '0.76', 'react-dom': '19', 'react-native-web': '0.19', 'expo-iap': '2' } },
+    'app.json': { expo: { slug: 'medhelp', platforms: ['ios', 'android', 'web'] } },
+  };
+  const s = state.initProject(makeApp('iap-only', mobile));
+  const sum = state.summarize(s);
+  assert.equal(featuresOf(s).payments, true, 'it takes payments');
+  const keys = s.tasks.filter((t) => t.key && !t.done).map((t) => t.key);
+  assert.ok(!keys.includes('stripe-activate'), keys.join(', '));
+  assert.ok(!sum.tasks.some((t) => /Stripe/.test(t.title)), 'no Stripe to-do shown');
+
+  // With Stripe in the code too, the Stripe paperwork is back.
+  const both = state.initProject(makeApp('iap-and-stripe', { ...mobile, 'package.json': { ...mobile['package.json'], name: 'both', dependencies: { ...mobile['package.json'].dependencies, '@stripe/stripe-react-native': '0.38' } } }));
+  assert.ok(both.tasks.some((t) => t.key === 'stripe-activate' && !t.done));
+});

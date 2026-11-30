@@ -45,9 +45,11 @@ test('what is left out says it doesn’t apply, naming the app', () => {
   assert.doesNotMatch(cloud, /Turn on anything it will need/);
 });
 
-test('Yes is inked, No is plain, and what applies stands out', () => {
-  assert.match(css, /\.yn-btn\.yes\.on \{ background: var\(--primary\); color: var\(--primary-ink\);/);
-  assert.match(css, /\.yn-btn\.no\.on \{ background: var\(--btn\); color: var\(--ink\);/);
+test('your answer is inked the same for Yes and No, and what applies stands out', () => {
+  assert.match(css, /\.yn-btn\.on \{ background: var\(--primary\); color: var\(--primary-ink\);/);
+  // One look for an answer: no separate style for a Yes or a No.
+  assert.doesNotMatch(css, /\.yn-btn\.(yes|no)\.on/);
+  assert.match(css, /\.who-opt\.on \{ background: var\(--primary\);/);
   assert.match(css, /\.feat\.on \{ border-color: var\(--line-strong\);/);
   assert.match(css, /\.feats \{ display: grid; grid-template-columns: repeat\(auto-fill, minmax\(min\(330px, 100%\), 1fr\)\);/);
 });
@@ -58,7 +60,7 @@ test('nothing is picked for you: Liftoff marks its suggestion, and Use suggestio
   assert.match(card, /\(sug \? ' sug' : ''\)/);
   assert.match(card, /sug \? ' \(suggested\)' : ''/, 'read out as the suggestion');
   // The note says what Liftoff suggests, and why.
-  assert.match(fn('featureNote'), /`Suggested: \$\{f\.suggest \? 'Yes' : 'No'\}\. \$\{why\}`/);
+  assert.match(fn('featureNote'), /`Suggested: \$\{f\.suggest \? 'Yes' : 'No'\}\. \$\{why\}\$\{f\.source === 'suggest' \? '\. Left out until you say Yes' : ''\}`/);
   // Who it's for: Liftoff's guess is a suggestion too, never picked.
   const who = fn('audienceChoice');
   assert.match(who, /const on = a\.source === 'you' && a\.value === o\.id;/);
@@ -66,11 +68,18 @@ test('nothing is picked for you: Liftoff marks its suggestion, and Use suggestio
   // The card's button takes every suggestion you haven't answered.
   const prof = fn('profileCard');
   assert.match(prof, /'Use suggestions'/);
-  assert.match(prof, /'Liftoff suggests an answer for each\. Until you answer, the plan covers only what it found in the code\.'/);
+  assert.match(prof, /'Liftoff suggests an answer for each\. Until you answer, the plan has what the code shows or needs, and the other suggestions wait for you\.'/);
   assert.match(fn('useSuggestions'), /JSON\.stringify\(\{ accept: true \}\)/);
-  // A dashed outline marks the suggestion.
-  assert.match(css, /\.yn-btn\.sug \{ border-color: var\(--accent\);/);
-  assert.match(css, /\.who-opt\.sug \{ border-style: dashed;/);
+  // A dashed outline and a light tint mark the suggestion, the same for Yes, No and who it's for.
+  assert.match(css, /\.yn-btn \{[^}]*border: 1px dashed transparent;/);
+  assert.match(css, /\.yn-btn\.sug \{ border-color: color-mix\(in srgb, var\(--accent\) 55%, transparent\); background: var\(--accent-soft\);/);
+  assert.match(css, /\.who-opt\.sug \{ border-style: dashed; border-color: color-mix\(in srgb, var\(--accent\) 55%, transparent\); background: var\(--accent-soft\);/);
+  // The header says "Confirmed by you" only when no suggestion is left.
+  assert.match(prof, /left \? \(left === 1 \? '1 answer is still a suggestion' : `\$\{left\} answers are still suggestions`\) : 'Confirmed by you'/);
+  // Its box has its own class: .who is the app card's name and the sidebar's account button.
+  assert.match(who, /h\('div', \{ class: 'who-box' \}/);
+  assert.match(css, /\n\.who-box \{ display: flex;/);
+  assert.doesNotMatch(css, /\n\.who \{/);
   // The welcome doesn't confirm for you while suggestions wait for an answer.
   assert.match(cloud, /!app\.profile\.confirmedAt && !Board\.unanswered\(app\.profile\)/);
   assert.match(cloud, /It suggests an answer for each\. Pick Yes or No\./);
