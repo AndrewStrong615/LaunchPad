@@ -346,8 +346,6 @@ function renderOverview() {
   const blocking = apps.reduce((n, a) => n + a.blockingTasks, 0);
   const open = apps.reduce((n, a) => n + a.openTasks, 0);
   const connected = state.accounts.filter((a) => a.connected).length;
-  const allTasks = apps.flatMap((a) => a.tasks.filter((t) => !t.done).map((t) => ({ ...t, app: a })))
-    .sort((x, y) => y.blocksRelease - x.blocksRelease);
 
   return [
     h('div', { class: 'page-head' },
@@ -359,11 +357,7 @@ function renderOverview() {
       stat('Your open tasks', open, '', `across ${plural(apps.filter((a) => a.openTasks).length, 'app')}`),
       stat('Accounts connected', connected, `/ ${state.accounts.length}`, 'Shared by all your apps')),
     h('div', { class: 'cols' },
-      h('section', { class: 'card' },
-        h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, allTasks.length),
-          h('span', { class: 'end sub' }, 'Blockers on top')),
-        h('div', { class: 'card-body rows' },
-          allTasks.length ? allTasks.map((t) => taskRow(t.app, t, true)) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.'))),
+      needsAcross(apps),
       h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', {}, 'Recent activity')),
         h('div', { class: 'card-body' }, activity(apps.flatMap((a) => a.log.map((l) => ({ ...l, app: a }))), 8, true)))),
@@ -382,7 +376,9 @@ function stat(label, value, of, hint, alert) {
 function appCard(a) {
   return h('button', { class: 'card app-card spot', key: a.slug, onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}` },
     h('div', { class: 'top' }, avatar(a),
-      h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, a.name), h('div', { class: 'sub' }, a.liveUrl ? host(a.liveUrl) : a.platforms.map((p) => PLATFORM[p] || p).join(' · '))),
+      // A long address (me.github.io/A_LONG_NAME) ends in … before the badge; the whole of it is in the tooltip.
+      h('div', { class: 'who' }, h('div', { class: 'nm', title: a.name }, a.name),
+        h('div', { class: 'sub', title: a.liveUrl ? host(a.liveUrl) : null }, a.liveUrl ? host(a.liveUrl) : a.platforms.map((p) => PLATFORM[p] || p).join(' · '))),
       appStatus(a)),
     h('div', { class: 'mid' },
       h('div', { class: 'small', style: { display: 'flex', justifyContent: 'space-between' } },
@@ -548,22 +544,67 @@ function nextCard(app) {
       hook('nextActionButton', app, a) || (cmd ? h('button', { class: 'btn', onclick: () => copy(cmd) }, icon('copy'), cmd) : null)));
 }
 
-function taskRow(app, t, showApp) {
+// What needs you, most urgent first: what blocks release, then paperwork to
+// start now (it takes days), then the rest, and heads-ups that only matter if
+// the app takes payments last. The sort is stable, so ties keep their order.
+const urgency = (t) => (t.blocksRelease ? 0 : t.startNow ? 1 : t.maybe ? 3 : 2);
+const byUrgency = (a, b) => urgency(a) - urgency(b);
+// "1–2 days (D-U-N-S: up to 2 weeks)" is "Takes 1–2 days" in a short list.
+function leadWords(lead, brief) {
+  const w = brief ? lead.split(/ \(|, (?=[A-Z])/)[0] : lead;
+  return /^\d/.test(w) ? `Takes ${w}` : brief ? w[0].toUpperCase() + w.slice(1) : `Takes ${w}`;
+}
+
+// One to-do. `brief` (the Overview) shows its short name, with the whole of
+// it in a tooltip, and the shorter lead time.
+function taskRow(app, t, { brief = false } = {}) {
   const url = `/api/apps/${app.slug}/tasks/${t.id}`;
-  return h('div', { class: 'task' + (t.done ? ' done' : ''), key: `${app.slug}/${t.id}` },
+  const open = !t.done;
+  return h('div', { class: 'task' + (t.done ? ' done' : '') + (brief ? ' brief' : ''), key: `${app.slug}/${t.id}` },
     h('button', { class: 'tick', 'aria-label': t.done ? `Mark "${t.title}" not done` : `Mark "${t.title}" done`, title: t.done ? 'Undo' : 'Mark done',
       onclick: () => mutate(url, 'POST', { done: !t.done }) }, icon('check')),
     h('div', { class: 't' },
-      h('div', { class: 'title', title: t.title }, t.title),
-      (showApp || (t.blocksRelease && !t.done) || (t.leadTime && !t.done) || (t.url && !t.done)) ? h('div', { class: 'meta' },
-        showApp ? [avatar(app, 'xs'), h('span', {}, app.name)] : null,
-        t.blocksRelease && !t.done ? h('span', { class: 'pill bad sm' }, 'Blocks release') : null,
-        t.leadTime && !t.done ? h('span', { class: 'pill warn sm' }, `Takes ${t.leadTime}`) : null,
+      h('div', { class: 'title', title: t.title }, (brief && t.short) || t.title),
+      open && (t.blocksRelease || t.leadTime || t.url) ? h('div', { class: 'meta' },
+        t.blocksRelease ? h('span', { class: 'pill bad sm' }, 'Blocks release') : null,
+        t.leadTime ? h('span', { class: 'pill warn sm', title: brief ? `Takes ${t.leadTime}` : null }, leadWords(t.leadTime, brief)) : null,
         // Paperwork starts somewhere; anything else with a link (a pull request) opens it.
-        t.url && !t.done ? h('a', { href: t.url, target: '_blank', rel: 'noopener' }, t.leadTime ? 'Start' : 'Open', icon('external')) : null) : null),
+        t.url ? h('a', { href: t.url, target: '_blank', rel: 'noopener' }, t.leadTime ? 'Start' : 'Open', icon('external')) : null) : null),
     h('div', { class: 'acts' },
-      !t.done ? h('button', { class: 'btn', 'aria-label': `Mark "${t.title}" done`, onclick: () => mutate(url, 'POST', { done: true }) }, 'Mark done') : null,
+      open ? h('button', { class: 'btn', 'aria-label': `Mark "${t.title}" done`, onclick: () => mutate(url, 'POST', { done: true }) }, 'Mark done') : null,
       t.done ? h('button', { class: 'btn quiet icon-only', title: 'Remove', 'aria-label': 'Remove task', onclick: () => mutate(url, 'DELETE') }, icon('trash')) : null));
+}
+
+// "Show 4 more" under a short list, and "Show fewer" once it's open.
+function moreButton(key, hidden) {
+  const all = !!state.open[key];
+  return h('button', { class: 'linkish more-btn', type: 'button', 'aria-expanded': all ? 'true' : 'false', onclick: () => { state.open[key] = !state.open[key]; render(); } },
+    all ? 'Show fewer' : `Show ${hidden} more`);
+}
+
+// The Overview's to-dos, a fold for each app: the next few, the rest a tap
+// away. Apps with blockers come first.
+function needsAcross(apps) {
+  const groups = apps.map((app) => ({ app, list: app.tasks.filter((t) => !t.done).sort(byUrgency) }))
+    .filter((g) => g.list.length)
+    .sort((x, y) => y.app.blockingTasks - x.app.blockingTasks);
+  const total = groups.reduce((n, g) => n + g.list.length, 0);
+  const top = groups.length === 1 ? 5 : 2;
+  return h('section', { class: 'card needs-all', key: 'needs-all' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, total),
+      h('span', { class: 'end sub' }, groups.length > 1 ? 'Next few for each app' : 'Most urgent first')),
+    groups.length ? groups.map(({ app, list }) => {
+      const fold = `todo:${app.slug}`;
+      const more = `todo-more:${app.slug}`;
+      const shown = state.open[more] ? list : list.slice(0, top);
+      return h('details', { class: 'tgroup', key: `tg-${app.slug}`, open: state.open[fold] !== false, ontoggle: (e) => { state.open[fold] = e.target.open; } },
+        h('summary', {}, icon('chevron', 'chev'), avatar(app, 'xs'), h('span', { class: 'nm', title: app.name }, app.name),
+          app.blockingTasks ? h('span', { class: 'pill bad sm' }, `${app.blockingTasks} blocking`) : null,
+          h('span', { class: 'n' }, plural(list.length, 'to-do'))),
+        h('div', { class: 'items' },
+          h('div', { class: 'rows' }, shown.map((t) => taskRow(app, t, { brief: true }))),
+          list.length > top ? moreButton(more, list.length - top) : null));
+    }) : h('div', { class: 'card-body' }, h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.')));
 }
 
 // ---------- what the app does ----------
@@ -672,10 +713,12 @@ function leftOutSteps(app) {
   };
   // A tile each: the name with Add on its line and when it's needed under
   // both, so the name never wraps word by word beside the button.
-  return h('div', { class: 'left-out' },
-    h('div', { class: 'lo-head' },
-      h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length),
-      h('span', { class: 'small' }, 'Not in the code, or turned off. Add any it will need.')),
+  // Folded: they're optional, so they don't add to the list until opened.
+  const key = `left-out:${app.slug}`;
+  return h('details', { class: 'left-out', open: !!state.open[key], ontoggle: (e) => { state.open[key] = e.target.open; } },
+    h('summary', { class: 'lo-head' },
+      icon('chevron', 'chev'), h('b', {}, 'Not part of this launch'), h('span', { class: 'count' }, list.length)),
+    h('p', { class: 'small lo-note' }, 'Turned off, or not needed by its code. Add any it will need.'),
     h('div', { class: 'lo-list' }, list.map((s) => h('div', { class: 'lo-item', key: s.id },
       icon('minus'),
       h('b', {}, s.label),
@@ -736,6 +779,8 @@ function profileCard(app) {
 }
 
 const TASK_MAX = 500;
+// The app page shows this many to-dos; the rest are behind "Show more".
+const TASKS_SHOWN = 5;
 const STEP_ICON = { done: 'checkCircle', skipped: 'minus', running: 'spinner', blocked: 'x', todo: 'circle' };
 // Who ticked a readiness check, where it isn't a person.
 const BY_WORD = { verified: 'verified', auto: 'found in code' };
@@ -793,11 +838,21 @@ function needsYouCard(app) {
   const input = h('input', { type: 'text', name: 'title', placeholder: 'Add a task for yourself…', 'aria-label': 'New task', maxlength: String(TASK_MAX), 'aria-describedby': `task-left-${app.slug}`,
     oninput: (e) => { state.taskLen[app.slug] = e.currentTarget.value.length; const el = document.getElementById(`task-left-${app.slug}`); if (el) el.textContent = leftOf(e.currentTarget.value.length); } });
   const blocks = h('input', { type: 'checkbox', name: 'blocks' });
+  const open = app.tasks.filter((t) => !t.done).sort(byUrgency);
+  const done = app.tasks.filter((t) => t.done);
+  const more = `needs-more:${app.slug}`;
+  const doneKey = `needs-done:${app.slug}`;
+  const shown = state.open[more] ? open : open.slice(0, TASKS_SHOWN);
   return h('section', { class: 'card', key: 'needs' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, app.openTasks),
-      h('span', { class: 'end sub' }, 'Blockers on top')),
+      h('span', { class: 'end sub' }, 'Most urgent first')),
     h('div', { class: 'card-body' },
-      h('div', { class: 'rows' }, app.tasks.length ? app.tasks.map((t) => taskRow(app, t)) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.')),
+      h('div', { class: 'rows' }, shown.length ? shown.map((t) => taskRow(app, t)) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Nothing waiting on you.')),
+      open.length > TASKS_SHOWN ? moreButton(more, open.length - TASKS_SHOWN) : null,
+      // Done ones fold away, still there to undo.
+      done.length ? h('details', { class: 'done-fold', key: 'done', open: !!state.open[doneKey], ontoggle: (e) => { state.open[doneKey] = e.target.open; } },
+        h('summary', {}, icon('chevron', 'chev'), `Done (${done.length})`),
+        h('div', { class: 'rows' }, done.map((t) => taskRow(app, t)))) : null,
       h('form', { class: 'add', onsubmit: (e) => {
         e.preventDefault();
         const f = e.currentTarget.elements;
@@ -1041,7 +1096,7 @@ function deploysCard(app) {
     h('div', { class: 'card-head' }, h('h2', {}, 'Deployments')),
     h('div', { class: 'card-body' },
       app.liveUrl ? h('a', { class: 'live-link', href: app.liveUrl, target: '_blank', rel: 'noopener' },
-        h('span', { class: 'status-dot live' }), h('span', { class: 'host' }, host(app.liveUrl)), icon('external')) : null,
+        h('span', { class: 'status-dot live' }), h('span', { class: 'host', title: app.liveUrl }, host(app.liveUrl)), icon('external')) : null,
       app.deploys.length ? h('div', { class: 'rows' }, app.deploys.map((d) => h('div', { class: 'deploy' },
         h('span', { class: 'tile' }, icon(d.platform === 'web' ? 'globe' : 'phone')),
         h('div', { class: 'grow' }, h('div', { style: { fontWeight: 500 } }, d.target),
