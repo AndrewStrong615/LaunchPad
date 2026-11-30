@@ -59,8 +59,6 @@ export function profileFacts(state) {
   return {
     size: p.size,
     does: p.features.filter((f) => f.on).map((f) => f.id),
-    // Kept in though nothing in the code does it yet.
-    unsure: p.unsure,
     overridden: p.overridden,
     // 'personal' when it's just for its owner: checks for customers weren't required.
     audience: p.audience.value,
@@ -381,6 +379,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   if (prof && Array.isArray(prof.does)) {
     const pick = (ids) => Object.fromEntries((ids || []).filter((id) => FEATURE[id]).map((id) => [id, true]));
     const on = pick(prof.does);
+    // Reports from before 30 Nov 2026 kept sign-in and a database in without code (`unsure`).
     const kept = pick(prof.unsure);
     const yes = describe(Object.fromEntries(Object.keys(on).filter((id) => !kept[id]).map((id) => [id, true])));
     // What it doesn't do, for the parts that change a launch most.

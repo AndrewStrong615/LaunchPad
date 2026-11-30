@@ -241,7 +241,7 @@ test('page details: what a person sees, in a few lines', () => {
   assert.match(s, /\[Launch\]\(#greenrow\) \[Checks\]\(#greenrow\/checks\)/);
   assert.match(s, /Do this next: Connect Stripe\. Payments need it\. Add a test key on Accounts\.\n/);
   assert.match(s, /Next\.js, web, from GitHub me\/greenrow \(private\)/);
-  assert.match(s, /payments, accounts \(guessed from the code/);
+  assert.match(s, /payments, accounts \(only what the code shows; the owner hasn’t answered Liftoff’s suggestions yet\)/);
   assert.match(s, /Payments: to do, waits on Sign-in/);
   assert.match(s, /Sign-in: blocked \(needs a Clerk key\)/);
   assert.match(s, /Checks Verify says don't pass: Webhook accepts unsigned requests: got 200/);
