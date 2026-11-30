@@ -9,7 +9,7 @@ import { confirmProfile } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
 import { DEFAULT_MODEL, EFFORT, ENGINES, MODELS, engineOf, engineSpec, kickoff, modelFor, tierOf } from './agent.mjs';
 import { meterStep, meterWait, pickEngine, usageOf } from './engine.mjs';
-import { DEFAULT_TOKENS_PER_USD, aiProblem, fromTokens, isAiError, scrubAi, toTokens, tokenWord } from './brand.mjs';
+import { DEFAULT_TOKENS_PER_USD, aiProblem, fromTokens, isAiError, scrubAi, scrubSandbox, toTokens, tokenWord } from './brand.mjs';
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
 import { githubProblem, refusalReply } from './github-auth.mjs';
@@ -434,11 +434,11 @@ export class RunManager {
       }
       case 'agent.message': {
         const text = textOf(ev.content);
-        if (text.trim()) this.push(run, { id: ev.id, at, kind: 'message', text: clip(text, 8000) });
+        if (text.trim()) this.push(run, { id: ev.id, at, kind: 'message', text: clip(scrubSandbox(text), 8000) });
         break;
       }
       case 'agent.tool_use': {
-        const entry = this.push(run, { id: ev.id, at, kind: 'tool', tool: ev.name, text: describeTool(ev.name, ev.input) });
+        const entry = this.push(run, { id: ev.id, at, kind: 'tool', tool: ev.name, text: scrubSandbox(describeTool(ev.name, ev.input)) });
         if (ev.evaluated_permission === 'ask' && !answered.has(ev.id) && !run.pending.some((p) => p.id === ev.id)) {
           const command = ev.name === 'bash' ? String(ev.input?.command || '') : null;
           run.pending.push({
@@ -458,7 +458,7 @@ export class RunManager {
       case 'agent.mcp_tool_result': {
         const target = run.events.find((e) => e.id === ev.tool_use_id);
         if (target) {
-          target.out = clip(textOf(ev.content), 1500);
+          target.out = clip(scrubSandbox(textOf(ev.content)), 1500);
           if (ev.is_error) target.isError = true;
         }
         break;
@@ -640,6 +640,17 @@ export class RunManager {
     return run.pending.splice(i, 1)[0];
   }
 
+  // A run waiting on its person held nothing against today's AI limit
+  // (lib/guard.mjs): before it works again, today has to have room for the
+  // rest of its budget, and a smaller day trims it.
+  async resumeBudget(run) {
+    if (!this.ctx.guard || !run.sessionId) return;
+    const lower = this.ctx.guard.reopen(run);
+    if (lower === null) return;
+    await this.client.beta.sessions.update(run.sessionId, { budget: { type: 'limit', max_list_cost: { amount: toCents(lower), currency: 'USD' } } });
+    run.budgetUsd = lower;
+  }
+
   afterAnswer(run) {
     run.status = run.pending.length ? 'needs-you' : 'running';
     this.save(run);
@@ -649,6 +660,8 @@ export class RunManager {
   async approve(uid, slug, id, { eventId, allow, reason }) {
     const run = this.must(uid, slug, id);
     this.live.set(run.id, run);
+    if (!run.pending.some((x) => x.id === String(eventId) && ['approval', 'secret'].includes(x.kind))) throw new HttpError(409, 'That request was already answered.');
+    await this.resumeBudget(run);
     const p = this.takePending(run, String(eventId), ['approval', 'secret']);
     meterWait(run, p.at);
     const why = String(reason || '').trim().slice(0, 500);
@@ -679,6 +692,8 @@ export class RunManager {
     this.live.set(run.id, run);
     const answer = String(text || '').trim().slice(0, 4000);
     if (!answer) throw new HttpError(400, 'Type an answer');
+    if (!run.pending.some((x) => x.id === String(eventId) && x.kind === 'question')) throw new HttpError(409, 'That request was already answered.');
+    await this.resumeBudget(run);
     const p = this.takePending(run, String(eventId), ['question']);
     meterWait(run, p.at);
     try {

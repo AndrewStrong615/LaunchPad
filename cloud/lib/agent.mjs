@@ -204,6 +204,7 @@ liftoff_plan's playbook (when it has one) holds what Liftoff learned from earlie
 - Uploaded apps: unpack the zip into the folder named in the first message, then \`git init\` and commit the original as "Original upload" before you change anything. At the end, write the diff of your changes to /mnt/session/outputs/liftoff-changes.patch and a zip of the updated app (without node_modules, build output or .git) to /mnt/session/outputs/app-with-liftoff.zip.
 - Before your first commit, set the repo's git author with git config to the name "${name} (Liftoff)" and the email liftoff@liftoff.invalid. Add no other author or AI credit lines to commits or pull requests.
 - A file the user should have but that can't go in the pull request (GitHub refused it, or they asked for it): save it in /mnt/session/outputs/ and it shows as a download on the run. Name the file, not the folder.
+- GitHub refuses a push to .github/workflows when the sign-in lacks the workflow permission. The fix is in Liftoff's Account settings, under Connections: "Sign in again" (not the Accounts page). A new sign-in only reaches runs started after it: this run keeps the GitHub access it began with, so don't ask the user to retry here. Save the workflow file in /mnt/session/outputs/, push the rest, add a task "Sign in to GitHub again from Account settings (Connections), then run <step> again", mark the step blocked with the note "needs GitHub workflow permission", and carry on.
 - Never commit secrets.
 
 ## Talking to the user

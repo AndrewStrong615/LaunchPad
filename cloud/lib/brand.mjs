@@ -66,6 +66,18 @@ export function scrubAi(text, name = DEFAULT_ASSISTANT) {
     .trim();
 }
 
+// The sandbox's own account shows up in some command output: the owner in
+// `ls -l`, a shell prompt, a home folder. It's the machine's name, not the
+// app's or Pilot's, so people see "pilot" there. Branch and repo names that
+// happen to contain the word are left alone.
+export function scrubSandbox(text) {
+  return String(text ?? '')
+    .replace(/\/home\/claude\b/g, '/home/pilot')
+    .replace(/\bclaude@/g, 'pilot@')
+    .replace(/(^|[\s:])claude(?=\s+(?:claude|ubuntu|root|users|staff|wheel|nogroup)\b)/gm, '$1pilot')
+    .replace(/(\s\d+\s+pilot\s+)claude\b/g, '$1pilot');
+}
+
 // An error the AI service's client threw (it has a status and headers),
 // as opposed to one from GitHub, the store or Liftoff's own rules.
 export const isAiError = (e) => typeof e?.status === 'number' && e?.headers !== undefined;

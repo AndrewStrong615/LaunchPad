@@ -223,7 +223,10 @@ export function listUserAccounts(store, uid) {
     if (id === 'github' && !rec && signInCovers(secrets)) {
       // GitHub stopped taking the sign-in's token: signing in again fixes it.
       const refused = !!secrets.githubRefused;
-      return { id, label: def.label, category: def.category, note: refused ? 'GitHub stopped accepting your sign-in. Sign in again to keep using it.' : 'Uses your GitHub sign-in', url: def.url, fields: def.env, hints: Object.fromEntries(def.env.filter((k) => KEY_FORMATS[k]).map((k) => [k, KEY_FORMATS[k].hint])),
+      // Signed in before Liftoff asked for the workflow permission: Pilot's
+      // pushes to .github/workflows are turned down until they sign in again.
+      const workflow = /\bworkflow\b/.test(secrets.githubScope || '');
+      return { id, label: def.label, category: def.category, note: refused ? 'GitHub stopped accepting your sign-in. Sign in again to keep using it.' : workflow ? 'Uses your GitHub sign-in' : 'Uses your GitHub sign-in. Sign in again so {assistant} can add CI workflows to its pull requests.', workflow, url: def.url, fields: def.env, hints: Object.fromEntries(def.env.filter((k) => KEY_FORMATS[k]).map((k) => [k, KEY_FORMATS[k].hint])),
         connected: !refused, via: 'signin', refused, connectedAt: null, check: refused ? { ok: false, detail: 'GitHub turned the sign-in down.', at: secrets.githubRefused.at } : null, safer: null, limited: null, saferKind: null, mode: null, source: 'signin', store: null };
     }
     return {
