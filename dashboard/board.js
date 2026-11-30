@@ -6,7 +6,7 @@
 // Rendering builds fresh nodes with h() and then patches the live DOM to match
 // (see patch() below) instead of replacing it, so the few-second refresh keeps
 // hover, focus, scroll and running transitions, and only new things animate in.
-const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {}, verifying: {}, proofOpen: {}, proofs: {} };
+const state = { apps: [], accounts: [], view: 'overview', selected: null, tab: 'launch', open: {}, lastSync: null, offline: false, taskLen: {}, taskBlocks: {}, verifying: {}, proofOpen: {}, proofs: {} };
 const HOOKS = {};
 const hook = (name, ...args) => (typeof HOOKS[name] === 'function' ? HOOKS[name](...args) : undefined);
 const $ = (id) => document.getElementById(id);
@@ -374,11 +374,15 @@ function stat(label, value, of, hint, alert) {
 }
 
 function appCard(a) {
-  return h('button', { class: 'card app-card spot', key: a.slug, onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}` },
+  // Two apps with one name (the same app from GitHub and from a zip) say
+  // where each came from, as the sidebar does.
+  const from = state.apps.some((o) => o.slug !== a.slug && o.name === a.name) ? hook('appSource', a) || a.root : null;
+  const sub = a.liveUrl ? host(a.liveUrl) : a.platforms.map((p) => PLATFORM[p] || p).join(' · ');
+  return h('button', { class: 'card app-card spot', key: a.slug, onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}${from ? ` (${from})` : ''}` },
     h('div', { class: 'top' }, avatar(a),
       // A long address (me.github.io/A_LONG_NAME) ends in … before the badge; the whole of it is in the tooltip.
       h('div', { class: 'who' }, h('div', { class: 'nm', title: a.name }, a.name),
-        h('div', { class: 'sub', title: a.liveUrl ? host(a.liveUrl) : null }, a.liveUrl ? host(a.liveUrl) : a.platforms.map((p) => PLATFORM[p] || p).join(' · '))),
+        h('div', { class: 'sub', title: from ? `${sub} · ${from}` : a.liveUrl ? host(a.liveUrl) : null }, from ? `${sub} · ${from}` : sub)),
       appStatus(a)),
     h('div', { class: 'mid' },
       h('div', { class: 'small', style: { display: 'flex', justifyContent: 'space-between' } },
@@ -806,9 +810,10 @@ function profileCard(app) {
   }
   return h('section', { class: 'card does' + (asking ? ' ask' : ''), key: 'profile' },
     h('div', { class: 'card-head' }, icon('layers'), h('h2', {}, `What ${app.name} does`), h('span', { class: 'pill sm' }, p.sizeLabel),
-      // "Confirmed by you" only once every answer is yours: an app confirmed
-      // before the Yes and No questions can still have suggestions left.
-      h('span', { class: 'end sub' }, asking ? 'Suggested from the code' : left ? (left === 1 ? '1 answer is still a suggestion' : `${left} answers are still suggestions`) : 'Confirmed by you')),
+      // Says whose answers these are: "Suggested from the code" only while
+      // some are, and "Confirmed by you" once every answer is yours (an app
+      // confirmed before the Yes and No questions can still have suggestions).
+      h('span', { class: 'end sub' }, left ? (asking ? 'Suggested from the code' : left === 1 ? '1 answer is still a suggestion' : `${left} answers are still suggestions`) : asking ? 'All answered by you' : 'Confirmed by you')),
     h('div', { class: 'card-body' },
       p.looksLike ? h('p', { class: 'looks' }, `Looks like ${p.looksLike}.`) : null,
       h('p', { class: 'small lead' }, left
@@ -886,7 +891,9 @@ function needsYouCard(app) {
   const leftOf = (n) => (TASK_MAX - n <= 100 ? `${TASK_MAX - n} characters left` : '');
   const input = h('input', { type: 'text', name: 'title', placeholder: 'Add a task for yourself…', 'aria-label': 'New task', maxlength: String(TASK_MAX), 'aria-describedby': `task-left-${app.slug}`,
     oninput: (e) => { state.taskLen[app.slug] = e.currentTarget.value.length; const el = document.getElementById(`task-left-${app.slug}`); if (el) el.textContent = leftOf(e.currentTarget.value.length); } });
-  const blocks = h('input', { type: 'checkbox', name: 'blocks' });
+  // Kept in state: the refresh every few seconds redraws the form, and an
+  // unkept tick would be cleared before you press Add.
+  const blocks = h('input', { type: 'checkbox', name: 'blocks', checked: !!state.taskBlocks[app.slug], onchange: (e) => { state.taskBlocks[app.slug] = e.currentTarget.checked; } });
   const open = app.tasks.filter((t) => !t.done).sort(byUrgency);
   const done = app.tasks.filter((t) => t.done);
   const more = `needs-more:${app.slug}`;
@@ -907,7 +914,9 @@ function needsYouCard(app) {
         const f = e.currentTarget.elements;
         if (!f.title.value.trim()) return;
         state.taskLen[app.slug] = 0;
-        mutate(`/api/apps/${app.slug}/tasks`, 'POST', { title: f.title.value, blocksRelease: f.blocks.checked });
+        const blocksRelease = f.blocks.checked;
+        state.taskBlocks[app.slug] = false;
+        mutate(`/api/apps/${app.slug}/tasks`, 'POST', { title: f.title.value, blocksRelease });
       } }, input, h('label', {}, blocks, 'Blocks release'), h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'),
         h('span', { class: 'small task-left', id: `task-left-${app.slug}`, 'aria-live': 'polite' }, leftOf(state.taskLen[app.slug] || 0)))));
 }
