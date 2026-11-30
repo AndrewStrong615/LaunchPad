@@ -1698,7 +1698,8 @@
     const scan = app.cloud?.scan;
     if (!scan || !scan.failing.length) return null;
     return h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Found in your code'), h('span', { class: 'count' }, scan.failing.length), h('span', { class: 'end sub' }, `Scanned ${ago(scan.at)}`)),
+      h('div', { class: 'card-head' }, h('h2', {}, 'Found in your code'), h('span', { class: 'count' }, scan.failing.length), h('span', { class: 'end sub' }, `Scanned ${ago(scan.at)}`),
+        Board.what(`Problems the last scan found in ${app.name}’s code.`)),
       h('div', { class: 'card-body' }, h('ul', { class: 'list-tight findings' }, scan.failing.map((f) => {
         const item = app.checklist.find((c) => c.id === f.id);
         return h('li', { title: f.detail }, h('b', {}, problemTitle(item, f.id)), h('div', { class: 'small' }, Board.brief(f.detail, 90)));
@@ -2227,7 +2228,7 @@
     return h('section', { class: 'card svc-card', key: 'svc' },
       h('details', { class: 'svc', open: !!C.open[openKey], ontoggle: (e) => { C.open[openKey] = e.currentTarget.open; } },
         h('summary', { class: 'card-head' }, icon('chevron', 'chev'), h('h2', {}, 'Service details'), h('span', { class: 'count' }, `${filled}/${names.length}`),
-          h('span', { class: 'end sub' }, 'Advanced')),
+          h('span', { class: 'end sub' }, 'Advanced'), Board.what(`Where to find ${app.name} at each service. Most fill in on their own.`)),
         h('div', { class: 'card-body' },
           h('p', { class: 'small svc-what' }, 'Verify and Pulse read these to find this app’s project at each service. Most are found on their own: fill one in when a check says it can’t find something.'),
           Object.entries(keys).map(([k, d]) => h('div', { class: 'set', key: k },
@@ -2271,12 +2272,14 @@
     if (r) {
       const withdrawn = !!r.badge?.says?.withdrawn;
       const cert = r.latest?.certified && !withdrawn;
-      out.splice(at('live'), 0, { id: 'report', label: 'Report', count: cert ? 'Certified' : withdrawn ? 'Withdrawn' : '', tone: cert ? 'good' : withdrawn ? 'warn' : '' });
+      out.splice(at('live'), 0, { id: 'report', label: 'Report', count: cert ? 'Certified' : withdrawn ? 'Withdrawn' : '', tone: cert ? 'good' : withdrawn ? 'warn' : '',
+        what: `${app.name}’s check results, as a page you can share.` });
     }
     const p = app.cloud?.pass;
     const planCount = !p?.enabled ? 'Off' : p.free ? 'Free' : p.pass ? 'Active' : p.revoked ? (p.revoked.why === 'dispute' && p.revoked.open ? 'On hold' : 'Taken back') : '';
     const pastDue = w?.pro?.plan?.pastDue;
-    out.splice(at('settings'), 0, { id: 'plan', label: 'Plan', count: pastDue ? 'Card failed' : planCount, tone: pastDue || p?.revoked ? 'bad' : p?.pass ? 'good' : '' });
+    out.splice(at('settings'), 0, { id: 'plan', label: 'Plan', count: pastDue ? 'Card failed' : planCount, tone: pastDue || p?.revoked ? 'bad' : p?.pass ? 'good' : '',
+      what: `What you pay for ${app.name}, and what it includes.` });
     return out;
   }
 

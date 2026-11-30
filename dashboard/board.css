@@ -181,6 +181,11 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .topbar .crumb { background: none; border: 0; padding: 4px 6px; margin: 0 -6px; border-radius: 7px; cursor: pointer; color: var(--muted); transition: color var(--fast), background-color var(--fast); }
 .topbar .crumb:hover { color: var(--ink); background: var(--hover); }
 .topbar .sep { color: var(--faint); }
+.topbar .crumb-app { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.topbar .crumb-app > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.page-head.apps-head { margin-top: 4px; }
+.page-head.apps-head h1 { font-size: 16px; }
+.page-head.apps-head p { margin-top: 2px; font-size: 13px; }
 .topbar .sync { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--hover); }
 .topbar .sync.off { color: var(--bad); background: var(--bad-soft); }
 .status-dot.down { background: var(--bad-dot, var(--bad)); }
@@ -223,6 +228,10 @@ svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
 .card-head > .i { color: var(--muted); }
 .card-head .sub { color: var(--muted); font-size: 12px; }
 .card-head .end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* What the card is for: one quiet line under its title. */
+.card-head:has(> .what) { flex-wrap: wrap; row-gap: 3px; }
+.card-head:has(> .what) > .end { margin-block: -6px; }
+.card-head .what { order: 10; flex-basis: 100%; margin: 0; font-size: 12.5px; font-weight: 400; line-height: 1.45; color: var(--muted); }
 .card-body { padding: 4px 18px 14px; }
 .count {
   display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px;
@@ -388,6 +397,12 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 .tgroup summary .nm { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tgroup summary .pill { flex: none; }
 .tgroup summary .n { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* The app's kind gives way first when the row is short. */
+.tgroup summary .nm { flex: 0 0 auto; max-width: 50%; }
+.tgroup summary .kind { flex: 0 1 auto; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .tgroup summary .kind { display: none; } }
+.tgroup summary .open-app { flex: none; width: 26px; height: 26px; margin: -4px -8px -4px -4px; color: var(--muted); }
+.tgroup summary .open-app:hover { color: var(--ink); }
 .tgroup .items { padding: 0 18px 10px 44px; }
 .tgroup .items .rows > :first-child { padding-top: 2px; }
 .task.brief { min-height: 0; padding: 9px 0; }
@@ -408,6 +423,11 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 .line { display: flex; align-items: center; gap: 12px; padding: 11px 0; min-height: 50px; }
 .line .grow { flex: 1; min-width: 0; }
 .line.has-more { flex-wrap: wrap; row-gap: 6px; }
+/* Two buttons and a long note (GitHub on a phone): the buttons go under the
+   words instead of squeezing them to a word a line. */
+.line:has(> .row) { flex-wrap: wrap; row-gap: 8px; }
+.line:has(> .row) > .grow { min-width: 10em; }
+.line > .row { margin-left: auto; }
 .line-more { flex-basis: 100%; padding-left: 44px; display: grid; gap: 4px; }
 .line .name { font-weight: 550; }
 /* Accounts: services grouped by what they're for, and a key's mode under its name. */
@@ -507,6 +527,8 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 }
 /* Each tab's page fades up when it opens; refreshes patch it in place. */
 .tab-panel { animation: rise var(--mid) var(--ease) backwards; }
+/* What the open tab is for, in one line under the tab row. */
+.tab-panel > .tab-what { margin: -6px 2px -6px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 
 .roadmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; padding: 16px 18px 18px; }
 .step {
@@ -643,6 +665,7 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .ev .bul.bad { background: var(--bad-dot); }
 .ev .msg { flex: 1; min-width: 0; color: var(--ink-2); }
 .ev .msg b { font-weight: 550; color: var(--ink); }
+.ev .ev-app .avatar.xs { display: inline-flex; vertical-align: -2px; margin-right: 5px; }
 .ev time { font-size: 12px; color: var(--faint); white-space: nowrap; }
 
 .empty { padding: 60px 24px; text-align: center; color: var(--muted); }
