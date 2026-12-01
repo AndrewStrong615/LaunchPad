@@ -6,8 +6,8 @@ const page = (body) => `<!doctype html><html><head><meta charset="utf-8"><title>
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // Stripe's newer hosted Checkout: the whole form in a Stripe Elements frame,
-// payment methods listed with Card folded, Link's opt-in ticked (it would ask
-// for a phone number). The form posts to the top window, as Stripe's does.
+// payment methods listed with Card folded, Link's opt-in ticking itself once
+// the card is in (paying with it ticked asks for a phone number). The form posts to the top window, as Stripe's does.
 const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method="post" action="/c/pay/${id}" target="_top">
   <input id="linkAuthentication-emailInput" name="email" value="${esc(email)}">
   <div data-testid="payment-accordion-wrapper" id="methods"${showMs ? ' hidden' : ''}>
@@ -15,7 +15,9 @@ const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method
     <div id="card" hidden>
       <input id="payment-numberInput" name="number" autocomplete="cc-number"><input id="payment-expiryInput" name="expiry">
       <input id="payment-cvcInput" name="cvc"><input id="payment-nameInput" name="name"><input id="payment-postalCodeInput" name="postalCode">
-      <label><input type="checkbox" id="payment-linkOptInInput" name="linkOptIn" checked> Save my information for faster checkout</label>
+      <label><input type="checkbox" id="payment-linkOptInInput" name="linkOptIn"> Save my information for faster checkout</label>
+      <input id="payment-linkMobilePhoneInput" name="linkMobilePhone">
+      <div role="alert" id="frame-error"></div>
     </div>
     <div role="button" tabindex="0">Cash App Pay</div>
     <div role="button" tabindex="0">Klarna</div>
@@ -23,6 +25,15 @@ const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method
   <button type="submit" data-testid="payment-form-submit-button">Subscribe</button></form>
   <script>
     setTimeout(() => { document.getElementById('methods').hidden = false; }, ${Number(showMs) || 0});
+    // Like Stripe: Link's box ticks itself a moment after the card number goes in,
+    // and paying with it ticked and no phone number stays on the page with an error.
+    document.getElementById('payment-numberInput').addEventListener('input', () => setTimeout(() => { document.getElementById('payment-linkOptInInput').checked = true; }, 300), { once: true });
+    document.querySelector('form').addEventListener('submit', (e) => {
+      if (document.getElementById('payment-linkOptInInput').checked && !document.getElementById('payment-linkMobilePhoneInput').value) {
+        e.preventDefault();
+        document.getElementById('frame-error').textContent = 'Your phone number is incomplete.';
+      }
+    });
     setTimeout(() => document.getElementById('pick-card').addEventListener('click', (e) => { document.getElementById('card').hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true'); }), ${Number(slowMs) || 0});
   </script>`;
 
