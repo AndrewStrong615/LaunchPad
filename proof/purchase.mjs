@@ -79,9 +79,15 @@ async function payWithTestCard(page, email) {
     // Several payment methods are turned on: pick Card.
     const pick = form.locator('[data-testid="card-accordion-item-button"], button:has-text("Card")')
       .or(form.getByRole('button', { name: /^Card\b/ }))
-      .or(form.getByRole('radio', { name: /^Card\b/ }));
-    if (await visible(pick, 3000)) await pick.first().click();
-    if (!(await visible(card, 8000))) throw new Error('Stripe Checkout showed no card form');
+      .or(form.getByRole('radio', { name: /^Card\b/ }))
+      .or(form.getByText('Card', { exact: true }));
+    const found = await visible(pick, 3000);
+    if (found) await pick.first().click().catch(() => {});
+    if (!(await visible(card, 8000))) {
+      // Say what the browser saw, so a change on Stripe's side is quick to place.
+      const where = form === page.mainFrame() ? 'on the page' : `in ${new URL(form.url()).host}'s frame`;
+      throw new Error(`Stripe Checkout showed no card form (payment form ${where}; ${found ? 'picked Card, but no card number field appeared' : 'found no Card option to pick'})`);
+    }
   }
   const emailField = form.locator(FIELD.email).first();
   if (await emailField.isEditable({ timeout: 1000 }).catch(() => false)) {
