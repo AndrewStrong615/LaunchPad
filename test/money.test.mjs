@@ -114,6 +114,36 @@ test('the bakery webhook: logs a failed order, tells Stripe OK, and waits on the
   assert.match(by['pay-hook-calls'].detail, /doesn't check the answer from the service at POS_URL/);
 });
 
+test('a best-effort analytics call that reports to Sentry doesn’t fail the retry check', () => {
+  const hook = (tried) => makeApp({
+    'package.json': { name: 'habits', dependencies: { ...NEXT, '@sentry/nextjs': '9', 'posthog-node': '5' } },
+    'app/api/stripe/webhook/route.js': `import * as Sentry from '@sentry/nextjs';
+import { trackServer } from '@/lib/analytics-server';
+export async function POST(req) {
+  const event = stripe.webhooks.constructEvent(await req.text(), req.headers.get('stripe-signature'), process.env.STRIPE_WEBHOOK_SECRET);
+  try {
+    const { error } = await admin.from('subscriptions').upsert({ id: 1 });
+    if (error) throw error;
+  } catch (e) {
+    Sentry.captureException(e);
+    return Response.json({ error: 'failed' }, { status: 500 });
+  }
+  try {
+    ${tried}
+  } catch (e) {
+    Sentry.captureException(e);
+  }
+  return Response.json({ received: true });
+}`,
+  });
+  let by = scan(hook("await trackServer(userId, 'upgraded_to_pro', { plan: 'pro' }, sub.id);"));
+  assert.equal(by['pay-hook-retry'].ok, true, by['pay-hook-retry'].detail);
+  // The same catch around real work still carries on.
+  by = scan(hook("await admin.from('profiles').update({ pro: true }); await trackServer(userId, 'upgraded_to_pro');"));
+  assert.equal(by['pay-hook-retry'].ok, false);
+  assert.match(by['pay-hook-retry'].detail, /route\.js:14 catches the error and carries on/);
+});
+
 test('a webhook that fails loudly, reports to Sentry and gives the POS 5 seconds passes', () => {
   const dir = makeApp({
     'package.json': { name: 'good', dependencies: { ...NEXT, '@sentry/nextjs': '9' } },
