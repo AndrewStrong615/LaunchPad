@@ -8,9 +8,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // Stripe's newer hosted Checkout: the whole form in a Stripe Elements frame,
 // payment methods listed with Card folded, Link's opt-in ticked (it would ask
 // for a phone number). The form posts to the top window, as Stripe's does.
-const FRAME_FORM = (id, email, slowMs = 0) => `<form method="post" action="/c/pay/${id}" target="_top">
+const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method="post" action="/c/pay/${id}" target="_top">
   <input id="linkAuthentication-emailInput" name="email" value="${esc(email)}">
-  <div data-testid="payment-accordion-wrapper">
+  <div data-testid="payment-accordion-wrapper" id="methods"${showMs ? ' hidden' : ''}>
     <div role="button" tabindex="0" id="pick-card">Card <span>Visa Mastercard</span></div>
     <div id="card" hidden>
       <input id="payment-numberInput" name="number" autocomplete="cc-number"><input id="payment-expiryInput" name="expiry">
@@ -21,14 +21,18 @@ const FRAME_FORM = (id, email, slowMs = 0) => `<form method="post" action="/c/pa
     <div role="button" tabindex="0">Klarna</div>
   </div>
   <button type="submit" data-testid="payment-form-submit-button">Subscribe</button></form>
-  <script>setTimeout(() => document.getElementById('pick-card').addEventListener('click', () => { document.getElementById('card').hidden = false; }), ${Number(slowMs) || 0});</script>`;
+  <script>
+    setTimeout(() => { document.getElementById('methods').hidden = false; }, ${Number(showMs) || 0});
+    setTimeout(() => document.getElementById('pick-card').addEventListener('click', () => { document.getElementById('card').hidden = false; }), ${Number(slowMs) || 0});
+  </script>`;
 
 // opts: { upgrade: true, live: false, unlock: true, lock: true, webhookMs: 1200,
-//         layout: 'page' | 'frame', slowMs: 0 }. 'frame' is Stripe's newer Checkout: the form
+//         layout: 'page' | 'frame', showMs: 0, slowMs: 0 }. 'frame' is Stripe's newer Checkout: the form
 // in a frame, several payment methods with Card folded, and Link's opt-in on.
-// slowMs: Card only opens once the frame's script is ready, that long after it shows.
+// showMs: the payment methods show that long after the Subscribe button.
+// slowMs: Card only opens once the frame's script is ready, that long after it loads.
 export async function startFakeApp(opts = {}) {
-  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, layout: 'page', slowMs: 0, ...opts };
+  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, layout: 'page', showMs: 0, slowMs: 0, ...opts };
   const users = new Map(); // email → { pro }
   const sessions = new Map(); // cs id → { email, paid }
   let port;
@@ -50,7 +54,7 @@ export async function startFakeApp(opts = {}) {
       const id = url.pathname.split('/')[3];
       const s = sessions.get(id);
       if (!s) return res.writeHead(404).end();
-      if (url.pathname.startsWith('/c/form/')) return html(FRAME_FORM(id, s.email, o.slowMs));
+      if (url.pathname.startsWith('/c/form/')) return html(FRAME_FORM(id, s.email, o));
       if (req.method === 'POST') {
         if ((form.get('cardNumber') || form.get('number')) !== '4242 4242 4242 4242') return html('<div role="alert">Your card was declined.</div>');
         if (form.get('linkOptIn')) return html('<div role="alert">Enter a mobile number to save your details with Link.</div>');

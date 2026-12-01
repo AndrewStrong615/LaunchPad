@@ -81,15 +81,19 @@ async function payWithTestCard(page, email) {
       .or(form.getByRole('button', { name: /^Card\b/ }))
       .or(form.getByRole('radio', { name: /^Card\b/ }))
       .or(form.getByText('Card', { exact: true }));
-    const found = await visible(pick, 5000);
-    // Stripe draws the list before its script listens, and on a slow machine
-    // the first click can land before it does: click Card until it opens.
-    const end = Date.now() + 25000;
-    while (found && Date.now() < end && !(await card.first().isVisible().catch(() => false))) {
-      await pick.first().click({ timeout: 5000 }).catch(() => {});
-      await visible(card, 3000);
+    // Stripe draws the form in stages, and its script may not listen yet when
+    // Card shows; on a slow machine each can take seconds. Keep at it: click
+    // Card whenever it's there, until the card fields open.
+    let found = false;
+    const end = Date.now() + 40000;
+    while (Date.now() < end && !(await card.first().isVisible().catch(() => false))) {
+      if (await pick.first().isVisible().catch(() => false)) {
+        found = true;
+        await pick.first().click({ timeout: 5000 }).catch(() => {});
+      }
+      await visible(card, 2500);
     }
-    if (!(await visible(card, 2000))) {
+    if (!(await visible(card, 1000))) {
       // Say what the browser saw, so a change on Stripe's side is quick to place.
       const where = form === page.mainFrame() ? 'on the page' : `in ${new URL(form.url()).host}'s frame`;
       throw new Error(`Stripe Checkout showed no card form (payment form ${where}; ${found ? 'picked Card, but no card number field appeared' : 'found no Card option to pick'})`);
