@@ -237,6 +237,7 @@ test('a secret a workflow only uses when it is set (Slack in the uptime check) i
   const fetch = async (url) => (String(url).includes('/actions/secrets') ? Response.json({ secrets: [{ name: 'VERCEL_TOKEN' }] }) : String(url).includes('organization-secrets') ? Response.json({ secrets: [] }) : new Response('', { status: 404 }));
   let [r] = await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, repo: 'me/focus', files: walk(dir), only: ['ci-secrets'], fetch });
   assert.equal(r.ok, true, r.detail);
+  assert.equal(r.detail, 'no keys in the repo; the 1 secret the workflows need is set in GitHub, and SLACK_WEBHOOK_URL is optional and not set');
   // A secret used without a guard still has to be set.
   const fetch2 = async (url) => (String(url).includes('/actions/secrets') ? Response.json({ secrets: [] }) : String(url).includes('organization-secrets') ? Response.json({ secrets: [] }) : new Response('', { status: 404 }));
   [r] = await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, repo: 'me/focus', files: walk(dir), only: ['ci-secrets'], fetch: fetch2 });
