@@ -71,6 +71,22 @@ async function checkoutForm(page, timeout) {
   }
 }
 
+// Saving the card to Link asks for a phone number, so keep it off. Stripe
+// may draw (and tick) the box a moment after the card is in: wait up to
+// `wait` ms for it to show, and untick it if it's ticked.
+async function linkOff(form, wait = 0) {
+  const link = form.locator(FIELD.link).first();
+  const end = Date.now() + wait;
+  for (;;) {
+    if (await link.isChecked({ timeout: 500 }).catch(() => false)) {
+      await link.uncheck({ timeout: 3000 }).catch(() => link.click({ force: true, timeout: 3000 }).catch(() => {}));
+      return;
+    }
+    if (Date.now() >= end || ((await link.count().catch(() => 0)) && wait === 0)) return;
+    await sleep(500);
+  }
+}
+
 // The frame where the card number field shows, if any.
 async function cardFrame(page) {
   for (const f of page.frames()) if (await f.locator(FIELD.number).first().isVisible().catch(() => false)) return f;
@@ -132,10 +148,7 @@ async function payWithTestCard(page, email) {
   if (await name.isVisible().catch(() => false)) await name.fill('Liftoff Test');
   const zip = form.locator(FIELD.zip).first();
   if (await zip.isVisible().catch(() => false)) await zip.fill('10001');
-  const link = form.locator(FIELD.link).first();
-  if (await link.isChecked({ timeout: 500 }).catch(() => false)) {
-    await link.uncheck().catch(() => link.click({ force: true }).catch(() => {}));
-  }
+  await linkOff(form, 6000);
   return form;
 }
 
@@ -226,16 +239,29 @@ export async function runPurchase(opts) {
     } catch (e) {
       throw new Stop('checkout', `Couldn't fill Stripe Checkout: ${e.message.split('\n')[0]}`);
     }
+    await linkOff(form);
     const filled = await shoot();
     await form.locator(FIELD.submit).first().click();
 
-    // 4. Back in the app, the webhook unlocks Pro.
-    try {
-      await page.waitForURL((u) => !onCheckout(u), { timeout: T.back, waitUntil: 'commit' });
-    } catch {
-      const said = async (f) => (f ? f.locator(FIELD.error).allInnerTexts().catch(() => []) : []);
-      const text = [...(await said(page.mainFrame())), ...(form === page.mainFrame() ? [] : await said(form))].join(' ').trim();
-      throw new Stop('checkout', `Stripe Checkout didn't send the buyer back to the app within ${T.back / 1000} seconds${text ? `: ${text.slice(0, 200)}` : ''}`);
+    // 4. Back in the app, the webhook unlocks Pro. If Checkout stays put
+    // asking for a phone number (Link got ticked after all), untick it and
+    // pay once more.
+    const said = async (f) => (f ? f.locator(FIELD.error).allInnerTexts().catch(() => []) : []);
+    const errors = async () => [...(await said(page.mainFrame())), ...(form === page.mainFrame() ? [] : await said(form))].join(' ').trim();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await page.waitForURL((u) => !onCheckout(u), { timeout: attempt === 1 ? Math.min(T.back, 20000) : T.back, waitUntil: 'commit' });
+        break;
+      } catch {
+        const text = await errors();
+        if (attempt === 1 && /phone|mobile/i.test(text)) {
+          await linkOff(form, 3000);
+          await form.locator(FIELD.submit).first().click().catch(() => {});
+          continue;
+        }
+        if (attempt === 1 && !text) continue;
+        throw new Stop('checkout', `Stripe Checkout didn't send the buyer back to the app within ${T.back / 1000} seconds${text ? `: ${text.slice(0, 200)}` : ''}`);
+      }
     }
     steps.push({ name: 'checkout', ok: true, detail: `Paid ${short(sessionId)} with the 4242 test card`, shot: filled });
     report();
