@@ -86,6 +86,25 @@ test('a purchase run signs up, pays, sees Pro, waits for the cancel, and sees Pr
   }
 });
 
+test('Stripe’s newer Checkout: the form in a frame, Card folded, Link’s opt-in on', async () => {
+  const app = await startFakeApp({ layout: 'frame' });
+  try {
+    const email = 'liftoff+t3@example.com';
+    const out = await runPurchase({
+      chromium, url: app.url, email, password: 'Lf-test-pass-9!', allowPrivate: true, checkoutHost: app.checkoutHost, timeouts: FAST,
+      onWait: async () => {
+        app.lock(email);
+        return { cancelled: true };
+      },
+    });
+    assert.equal(out.ok, true, out.detail);
+    assert.equal(app.sessions.get(out.sessionId).paid, true);
+    assert.match(out.steps[2].detail, /Paid cs_test_.* with the 4242 test card/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a purchase run stops at the first broken step and says why', async () => {
   const opts = (app, extra = {}) => ({ chromium, url: app.url, email: 'liftoff+t2@example.com', password: 'Lf-test-pass-9!', allowPrivate: true, checkoutHost: app.checkoutHost, timeouts: FAST, onWait: async () => ({ cancelled: true }), ...extra });
 
