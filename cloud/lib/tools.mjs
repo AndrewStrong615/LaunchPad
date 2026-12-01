@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  addDeploy, addTask, liveAddressChanged, recordChange, setAudience, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
+  addDeploy, addTask, liveAddressChanged, removeTask, recordChange, setAudience, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
 } from '../../lib/state.mjs';
 import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
@@ -12,7 +12,7 @@ import { nextAction } from '../../lib/advice.mjs';
 import { renderScaffold, SCAFFOLDS } from '../../lib/scaffold.mjs';
 import { applyVerify, canProve, dropHandTicks } from '../../lib/verify.mjs';
 import { collectPulse, recordPulse } from '../../lib/pulse.mjs';
-import { ACCOUNT_HOSTS, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
+import { ACCOUNT_HOSTS, PLAIN_ENV, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
 import { SCHEMES, callCustom, customEnv, listCustomServices, readDocs } from './custom.mjs';
 import { githubToken } from './importer.mjs';
 import { isRefusal, noteRefusal } from './github-auth.mjs';
@@ -229,7 +229,7 @@ export function planFor(state, accounts, envPlan, custom = accounts.filter((a) =
       };
     }),
     canRunNow: summary.nextSteps,
-    openTasks: state.tasks.filter((t) => !t.done).map((t) => ({ title: t.title, blocksRelease: t.blocksRelease || undefined, leadTime: t.leadTime })),
+    openTasks: state.tasks.filter((t) => !t.done).map((t) => ({ id: t.key ? undefined : t.id, title: t.title, blocksRelease: t.blocksRelease || undefined, leadTime: t.leadTime })),
     settings: state.config || {},
     preScan: (state.lastScan?.findings || []).filter((f) => !f.ok).map((f) => ({ id: f.id, detail: f.detail })),
     keys: { inSandbox: envPlan.vaulted.map((v) => v.name), plain: Object.keys(envPlan.plain), signingForCI: envPlan.signing },
@@ -430,6 +430,24 @@ const HANDLERS = {
   },
 
   liftoff_task(ctx, run, input) {
+    // A task that no longer applies: the user chose otherwise (no custom
+    // domain, say), or it got done another way. Liftoff's own tasks (with a
+    // key) follow the plan and can't be dropped.
+    const drop = str(input.drop, 40);
+    if (drop) {
+      const reason = str(input.reason, 300);
+      if (!reason) throw new Error('Say why the task no longer applies (reason).');
+      let gone;
+      ctx.store.updateApp(run.uid, run.slug, (s) => {
+        const task = s.tasks.find((t) => !t.done && t.id === drop);
+        if (!task) throw new Error(`No open task "${drop}". liftoff_plan's openTasks lists them with their ids.`);
+        if (task.key) throw new Error('That task is one of Liftoff’s own: it closes when its step or account is done.');
+        removeTask(s, task.id);
+        s.log.push({ at: new Date().toISOString(), msg: `Dropped the task "${task.title}": ${reason}` });
+        gone = task.title;
+      });
+      return { dropped: gone };
+    }
     const title = str(input.title, 300);
     if (!title) throw new Error('title is required');
     let url = str(input.url, 500) || undefined;
@@ -561,12 +579,38 @@ const HANDLERS = {
 const AI_CREDIT = /^[ \t]*(?:co-authored-by:.*\b(?:claude|anthropic)\b.*|[^\n]*\bgenerated (?:with|by) \[?claude\b.*)$\n?/gim;
 export const dropAiCredit = (text) => String(text ?? '').replace(AI_CREDIT, '').replace(/\n{3,}/g, '\n\n').trim();
 
+// A key from a one-click connection whose access Liftoff renews (Vercel,
+// Sentry, Supabase): the token rotates, so a copy kept elsewhere (a GitHub
+// secret) stops working within hours. A plain value (VERCEL_TEAM_ID) doesn't
+// expire. Returns { id, label, page }, or null.
+const CI_TOKEN_PAGE = {
+  vercel: 'Vercel: Account Settings → Tokens (https://vercel.com/account/tokens), scoped to the team',
+  sentry: 'Sentry: Settings → Auth Tokens, an organization token (https://sentry.io/orgredirect/organizations/:orgslug/settings/auth-tokens/)',
+  supabase: 'Supabase: Account → Access Tokens (https://supabase.com/dashboard/account/tokens)',
+};
+export function renewingKey(store, uid, from) {
+  if (PLAIN_ENV.has(from)) return null;
+  const accounts = store.getSecrets(uid).accounts || {};
+  for (const [id, rec] of Object.entries(accounts)) {
+    if (rec?.source !== 'oauth' || !rec.values?.[from]) continue;
+    if (rec.oauth?.expiresAt || rec.oauth?.refresh || id === 'vercel') return { id, label: CI_TOKEN_PAGE[id] ? id[0].toUpperCase() + id.slice(1) : id, page: CI_TOKEN_PAGE[id] || null };
+  }
+  return null;
+}
+
 // Tools that wait on the user before they run (see runs.mjs).
 // Each returns what to ask the user, or null when this call needs no yes.
 export const NEEDS_APPROVAL = {
   github_set_secret(ctx, run, input) {
+    // Refused without asking (see the handler): a renewing token can't be copied.
+    if (renewingKey(ctx.store, run.uid, str(input.from, 100))) return null;
     const state = ctx.store.loadApp(run.uid, run.slug);
     return `Copy your ${str(input.from, 80)} into the GitHub Actions secret ${str(input.name, 100)} on ${state.source?.fullName || 'the repo'}`;
+  },
+  vercel_set_env(ctx, run, input) {
+    const targets = envTargets(input.targets);
+    const project = str(input.project, 100) || ctx.store.loadApp(run.uid, run.slug)?.config?.['vercel.project'];
+    return `Copy your ${str(input.from, 80)} into the environment variable ${str(input.name, 100)} on ${project ? `the Vercel project ${project}` : 'the app’s Vercel project'} (${targets.join(' and ')})`;
   },
   // Deleting something in one of the user's own services waits for their yes.
   liftoff_call(ctx, run, input) {
@@ -582,6 +626,10 @@ HANDLERS.github_set_secret = async (ctx, run, input) => {
   const name = str(input.name, 100);
   if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || name.startsWith('GITHUB_')) throw new Error('Secret names are upper-case letters, digits and underscores, and cannot start with GITHUB_.');
   const from = str(input.from, 100);
+  const renewing = renewingKey(ctx.store, run.uid, from);
+  if (renewing) {
+    throw new Error(`${from} comes from the one-click ${renewing.label} connection, whose token Liftoff renews, so a copy in GitHub would stop working within hours and CI would fail. Add a task asking the user to create a long-lived token for CI${renewing.page ? ` (${renewing.page})` : ''} and save it as the Actions secret ${name} in the repo's settings, then carry on.`);
+  }
   // A built-in account's key, or the key of one of the user's own services.
   const value = userEnv(ctx.store, run.uid)[from] || customEnv(ctx.store, run.uid)[from];
   if (!value) throw new Error(`${from} is not connected. Add a task asking the user to connect it.`);
@@ -597,6 +645,63 @@ HANDLERS.github_set_secret = async (ctx, run, input) => {
   const key = ctx.keylog ? keysOf(ctx.store, run.uid).find((k) => k.name === from) : null;
   if (key) ctx.keylog.add(run.uid, [{ account: key.account, name: key.name, hosts: ['api.github.com'] }], { use: 'github-secret', app: run.slug, run: run.id, by: 'run', detail: `the GitHub Actions secret ${name} on ${state.source.fullName}` });
   return `Set ${name} on ${state.source.fullName}.`;
+};
+
+// Where a Vercel variable goes: production and preview unless asked otherwise.
+function envTargets(v) {
+  const want = (Array.isArray(v) ? v : String(v || '').split(/[ ,]+/)).map((x) => String(x).toLowerCase()).filter((x) => ['production', 'preview'].includes(x));
+  return want.length ? [...new Set(want)] : ['production', 'preview'];
+}
+
+// Copy one of the user's connected keys into the app's Vercel project as a
+// sensitive environment variable. The real value goes from this server
+// straight to Vercel: the sandbox only has a placeholder, which Vercel would
+// store as is.
+HANDLERS.vercel_set_env = async (ctx, run, input) => {
+  const state = ctx.store.loadApp(run.uid, run.slug);
+  const name = str(input.name, 100);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /^VERCEL_/.test(name)) throw new Error('Variable names are letters, digits and underscores, and cannot start with VERCEL_.');
+  const from = str(input.from, 100);
+  const env = userEnv(ctx.store, run.uid);
+  const value = env[from] || customEnv(ctx.store, run.uid)[from];
+  if (!value) throw new Error(`${from} is not connected. Add a task asking the user to connect it.`);
+  if (!env.VERCEL_TOKEN) throw new Error('Vercel is not connected. Add a task asking the user to connect it on the Accounts page.');
+  const targets = envTargets(input.targets);
+  const team = env.VERCEL_TEAM_ID ? `teamId=${encodeURIComponent(env.VERCEL_TEAM_ID)}` : '';
+  const auth = { authorization: `Bearer ${env.VERCEL_TOKEN}` };
+  const keys = ctx.keylog?.track(run.uid);
+  const fetch = keys?.fetch || ctx.safeFetch;
+  let project = str(input.project, 100) || state.config?.['vercel.project'];
+  let res;
+  try {
+    // No project named: the one serving the live address, the one named
+    // after the app or its repo, or the only one (as the hosting checks do).
+    if (!project) {
+      const list = await fetch(`https://api.vercel.com/v9/projects?limit=100${team ? `&${team}` : ''}`, { headers: auth }).then((r) => (r.ok ? r.json() : {})).then((j) => j.projects || []).catch(() => []);
+      const live = [state.liveUrl, ...(state.deploys || []).map((d) => d.url)].map((u) => { try { return new URL(u).hostname; } catch { return null; } }).filter(Boolean);
+      const names = [run.slug, state.source?.fullName?.split('/').pop()].filter(Boolean);
+      const domains = (p) => [...(p.targets?.production?.alias || []), ...(p.alias || []).map((a) => a?.domain || a), `${p.name}.vercel.app`];
+      const match = list.find((p) => domains(p).some((d) => live.includes(d))) || list.find((p) => names.includes(p.name)) || (list.length === 1 ? list[0] : null);
+      if (!match) throw new Error("Liftoff can't tell which Vercel project this app is. Pass project (its name or id), or save it with liftoff_set vercel.project.");
+      project = match.name;
+    }
+    res = await fetch(`https://api.vercel.com/v10/projects/${encodeURIComponent(project)}/env?upsert=true${team ? `&${team}` : ''}`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ key: name, value, type: 'sensitive', target: targets }),
+    });
+  } finally {
+    keys?.done({ use: 'call', app: run.slug, run: run.id, by: 'run', detail: `Set ${name} on Vercel` });
+  }
+  if (!res.ok) {
+    const why = await res.json().then((j) => j?.error?.message || '').catch(() => '');
+    throw new Error(`Vercel answered ${res.status}${why ? `: ${clip(why, 200)}` : ''}.`);
+  }
+  ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at: new Date().toISOString(), msg: `Set ${name} on Vercel (${targets.join(' and ')})` }));
+  // The key now also lives in the Vercel project: that's in the key-use log.
+  const key = ctx.keylog ? keysOf(ctx.store, run.uid).find((k) => k.name === from) : null;
+  if (key) ctx.keylog.add(run.uid, [{ account: key.account, name: key.name, hosts: ['api.vercel.com'] }], { use: 'vercel-env', app: run.slug, run: run.id, by: 'run', detail: `the Vercel variable ${name} on ${project}` });
+  return `Set ${name} on Vercel project ${project} for ${targets.join(' and ')}. Redeploy for it to take effect.`;
 };
 
 export async function runTool(ctx, run, name, input = {}) {
@@ -635,7 +740,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_skill': return `Read the ${i.name} skill`;
     case 'liftoff_template': return `Got the ${i.kind} template`;
     case 'liftoff_step': return `${i.step} → ${i.status}${i.note ? `: ${i.note}` : ''}`;
-    case 'liftoff_task': return `Added a task for you: ${i.title}`;
+    case 'liftoff_task': return i.drop ? `Dropped a task that no longer applies${i.reason ? `: ${clip(String(i.reason), 200)}` : ''}` : `Added a task for you: ${i.title}`;
     case 'liftoff_checklist': return 'Read the readiness checklist';
     case 'liftoff_profile': return i.audience && !i.feature ? `Marked the app as ${i.audience === 'personal' ? 'just for you' : 'for other people'}` : `Marked the app as ${i.on === false ? 'not ' : ''}${{ payments: 'taking payments', accounts: 'signing people in', database: 'saving data on a server', email: 'sending email', ai: 'using AI models', uploads: 'taking uploads', community: 'showing what people post' }[i.feature] || i.feature}`;
     case 'liftoff_check': return `${i.done === false ? 'Unticked' : 'Ticked'} ${i.item}`;
@@ -647,6 +752,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_verify': return `Verified ${Array.isArray(i.only) && i.only.length ? i.only.join(', ') : 'the checklist'} against the live services`;
     case 'open_pull_request': return `Opened a pull request from ${i.branch}`;
     case 'github_set_secret': return `Set GitHub secret ${i.name}`;
+    case 'vercel_set_env': return `Set ${i.name} on Vercel`;
     case 'ask_user': return `Asked: ${i.question}`;
     case 'bash': return clip(String(i.command || ''), 300);
     case 'read': case 'write': case 'edit': return `${name} ${i.file_path || i.path || ''}`.trim();
