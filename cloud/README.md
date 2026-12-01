@@ -275,6 +275,13 @@ Each one is skippable: a click anywhere, Esc, or it closes by itself after a few
 
 Smaller touches: numbers count up when a page or tab opens, a new app slides into the sidebar, a status that turns good pops, icons in buttons move on hover, a working button shows a moving line, and *Copy* ticks green.
 
+## Many people at once
+
+One small server serves everyone, so two things keep it quick:
+
+- **Pages refresh only when they need to.** An open page refreshes every 15 seconds when nothing is running, every 4 seconds while a run, purchase test or pull request check is going (2 seconds on a run you're watching), and once a minute after 5 minutes with nobody touching it. A tab in the background doesn't refresh at all, and catches up as soon as it's back. Each refresh sends back the tag (ETag) of what it has, and the server answers `304` with no body when nothing changed. The apps list goes further: the page says which apps it has (each app's `rev`), and only the apps that changed come back in full.
+- **Reading code runs beside the server, not in it.** Unpacking an import, reading and scanning the code, Verify's checks, zipping a copy for a run and pull request checks run on a worker thread (`lib/workers.mjs`, jobs in `lib/code-worker.mjs`), so a big app's import doesn't hold up everyone else's pages. Verify's requests still go out from the server's own thread, through the safe fetch and the key-use log. A job that runs past `LIFTOFF_WORKER_MINUTES` or a thread that needs more than `LIFTOFF_WORKER_MEMORY_MB` fails that job, not the server. A rescan saves only if nothing else changed the app while its code was read; otherwise it reads again into the newer state.
+
 ## Run it locally
 
 ```
@@ -287,7 +294,7 @@ Open `http://localhost:8787` (not 127.0.0.1: the address must match `PUBLIC_URL`
 
 ```
 ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
-npm test                                      # 151 tests, no network needed
+npm test                                      # 258 tests, no network needed
 ```
 
 ## Deploy on Render
@@ -329,6 +336,9 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_TOKENS_PER_USD` | Tokens shown for each dollar of model spend (default 100, so one token is one cent). |
 | `LIFTOFF_MAX_ACTIVE_RUNS` | Runs one person can have going at once (default 3). |
 | `LIFTOFF_MAX_UPLOAD_MB`, `LIFTOFF_MAX_SOURCE_MB`, `LIFTOFF_MAX_SOURCE_FILES` | Limits for uploads and unpacked code (50 MB, 200 MB, 40,000 files). |
+| `LIFTOFF_WORKERS` | Worker threads for reading code (default 1, up to 8). `0` reads code on the server's own thread. See [Many people at once](#many-people-at-once). |
+| `LIFTOFF_WORKER_MINUTES` | How long one code job may run before it's stopped (default 5). |
+| `LIFTOFF_WORKER_MEMORY_MB` | Memory for each worker thread's own data (default 256). A job that needs more fails instead of taking the server down. |
 | `LIFTOFF_EXTRA_HOSTS` | More hosts the sandbox may reach, comma-separated. |
 | `LIFTOFF_PROOF_URL` | Where Liftoff's test browser listens (`host:port` on Render's private network). Unset turns the purchase test off. |
 | `LIFTOFF_PROOF_SECRET` | 32+ random characters, the same on the test browser. Signs every request to it. |
@@ -433,6 +443,7 @@ cloud/
     brand.mjs         what people see: the assistant's name and tokens
     provision.mjs     creates/updates the agent and environment
     importer.mjs      GitHub and zip import, scans
+    workers.mjs       worker threads for reading code; code-worker.mjs has the jobs
     accounts.mjs      per-user accounts and the Anthropic vault
     key-check.mjs     asks each service whether a key works when it's connected
     custom.mjs        services the user adds themselves: their keys, docs and API calls

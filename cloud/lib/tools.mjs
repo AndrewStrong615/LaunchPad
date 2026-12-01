@@ -10,9 +10,8 @@ import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
 import { nextAction } from '../../lib/advice.mjs';
 import { renderScaffold, SCAFFOLDS } from '../../lib/scaffold.mjs';
-import { applyVerify, canProve, dropHandTicks, runVerify } from '../../lib/verify.mjs';
+import { applyVerify, canProve, dropHandTicks } from '../../lib/verify.mjs';
 import { collectPulse, recordPulse } from '../../lib/pulse.mjs';
-import { walk } from '../../lib/scan.mjs';
 import { ACCOUNT_HOSTS, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
 import { SCHEMES, callCustom, customEnv, listCustomServices, readDocs } from './custom.mjs';
 import { githubToken } from './importer.mjs';
@@ -22,6 +21,7 @@ import { ROOT, SKILLS } from './agent.mjs';
 import { HttpError } from './http.mjs';
 import { MAX_LESSONS, lessonFrom } from './playbook.mjs';
 import { namesOf } from './records.mjs';
+import { workersOf } from './workers.mjs';
 
 // Items the server can prove are ticked only by verify or the pre-scan. Which
 // ones it can prove depends on the services the app uses (canProve): an item
@@ -307,21 +307,24 @@ export async function verifyApp(ctx, uid, slug, only = null, { by = 'you', run =
   const env = userEnv(ctx.store, uid);
   const gh = githubToken(ctx.store, uid);
   if (gh) env.GITHUB_TOKEN = gh;
-  const results = await runVerify(snap, {
-    failedTest: failedPurchaseTest(snap),
-    ...extra,
-    env,
-    files: walk(snap.root),
-    only,
-    fetch: keys?.fetch || ctx.safeFetch,
-    repo: snap.config?.['github.repo'] || null,
-    uses: usesFor(ctx.store, uid, snap),
-    names: customNames(ctx.store, uid),
-    modes: accountModes(ctx.store, uid),
-    watching: watchingFor(ctx, uid, snap),
-    // Lemon Squeezy and PayPal: Liftoff's copies of their events (lib/copies.mjs).
-    copies: ctx.copies ? ctx.copies.logFor(uid, snap) : undefined,
-  }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
+  // The checks read the code on a worker thread (lib/workers.mjs); their
+  // requests still go out from here, through the key-use log.
+  const results = await workersOf(ctx).run('verify', {
+    state: snap,
+    opts: {
+      failedTest: failedPurchaseTest(snap),
+      ...extra,
+      env,
+      only,
+      repo: snap.config?.['github.repo'] || null,
+      uses: usesFor(ctx.store, uid, snap),
+      names: customNames(ctx.store, uid),
+      modes: accountModes(ctx.store, uid),
+      watching: watchingFor(ctx, uid, snap),
+      // Lemon Squeezy and PayPal: Liftoff's copies of their events (lib/copies.mjs).
+      copies: ctx.copies ? ctx.copies.logFor(uid, snap) : undefined,
+    },
+  }, { fetch: keys?.fetch || ctx.safeFetch }).finally(() => keys?.done({ use: 'verify', app: slug, run, by }));
   if (!only || only.includes('mon-uptime')) {
     const i = results.findIndex((r) => r.id === 'mon-uptime');
     const watched = uptimeWatch(ctx, uid, snap, results[i]);

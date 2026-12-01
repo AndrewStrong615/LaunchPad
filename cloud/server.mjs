@@ -29,6 +29,7 @@ import { Help } from './lib/help.mjs';
 import { Guard } from './lib/guard.mjs';
 import { SignIn } from './lib/signin.mjs';
 import { createApp } from './lib/app.mjs';
+import { CodeWorkers } from './lib/workers.mjs';
 import { provision } from './lib/provision.mjs';
 import { modelFor } from './lib/agent.mjs';
 import { toTokens, tokenWord } from './lib/brand.mjs';
@@ -52,6 +53,8 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
     github: new GitHub(config, fetch || globalThis.fetch),
     safeFetch: safeFetch || createSafeFetch({ allowPrivate: config.allowPrivateFetch }),
     anthropic: client || null,
+    // Threads for reading code (lib/workers.mjs).
+    workers: new CodeWorkers(config.workers),
   };
   ctx.records = new Records(ctx);
   ctx.playbook = new Playbook(ctx);
@@ -110,6 +113,7 @@ export async function startCloud(config = loadConfig(), deps = {}) {
     await ctx.checkups.stop();
     await ctx.done.stop();
     await ctx.runs.close();
+    await ctx.workers.close();
   };
   return { server, ctx, stop, resumed, url: `http://localhost:${server.address().port}` };
 }

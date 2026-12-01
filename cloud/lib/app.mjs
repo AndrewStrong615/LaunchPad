@@ -15,7 +15,7 @@ import { VERIFIABLE } from '../../lib/verify.mjs';
 import { CODE_CHECKS } from '../../lib/checks-code.mjs';
 import { CODE_READ } from '../../lib/checks-security.mjs';
 import { ASSETS } from '../../lib/server.mjs';
-import { HttpError, SAME_ORIGIN_FRAME, cookie, parseCookies, readJson, readRaw, redirect, send } from './http.mjs';
+import { HttpError, SAME_ORIGIN_FRAME, cookie, hasTag, headers as httpHeaders, parseCookies, readJson, readRaw, redirect, send, sendTagged, tagOf } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
 import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
 import { cleanCustomService, listCustomServices, removeCustomService, saveCustomService, testCustomKey } from './custom.mjs';
@@ -232,6 +232,24 @@ export function createApp(ctx) {
         done: ctx.done.view(uid, state),
       },
     };
+  }
+
+  // The apps list. Each app's answer has its own tag (`rev`), and the whole
+  // list a tag made of those. A page that says which apps it has
+  // (x-liftoff-have: their revs) gets those as just { slug, rev, same: true }
+  // and only the apps that changed in full; with nothing changed, 304. A
+  // caller that doesn't say gets the plain list, as before.
+  function sendApps(req, res, views) {
+    const texts = views.map((v) => JSON.stringify(v));
+    const revs = texts.map(tagOf);
+    const etag = `"${tagOf(revs.join(','))}"`;
+    const have = req.headers['x-liftoff-have'];
+    if (have === undefined || hasTag(req, etag)) return sendTagged(req, res, `[${texts.join(',')}]`, etag);
+    const known = new Set(String(have).split(',').map((s) => s.trim()).filter(Boolean));
+    // Each view is a JSON object, so its rev goes in before the closing brace.
+    const body = views.map((v, i) => (known.has(revs[i]) ? JSON.stringify({ slug: v.slug, rev: revs[i], same: true }) : `${texts[i].slice(0, -1)},"rev":${JSON.stringify(revs[i])}}`));
+    res.writeHead(200, httpHeaders('application/json; charset=utf-8', { etag }));
+    res.end(`[${body.join(',')}]`);
   }
 
   // Verify runs at import, as it does on Rescan, so the first screen shows
@@ -604,7 +622,9 @@ export function createApp(ctx) {
     const uid = user.id;
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent).slice(1);
     const M = req.method;
-    const ok = (body) => send(res, 200, body);
+    // A GET answer carries its tag, so a background refresh that finds
+    // nothing new gets 304 (lib/http.mjs sendTagged).
+    const ok = (body) => (M === 'GET' ? sendTagged(req, res, body) : send(res, 200, body));
 
     if (parts[0] === 'me' && parts.length === 1 && M === 'GET') {
       // Whether this person can start runs: the server, then Liftoff's AI limits (lib/guard.mjs).
@@ -844,7 +864,7 @@ export function createApp(ctx) {
         const type = String(req.headers['content-type'] || '');
         if (!/^application\/(zip|x-zip-compressed|octet-stream)/.test(type)) throw new HttpError(415, 'Upload a .zip file');
         const buffer = await readRaw(req, config.maxUploadBytes);
-        const state = importFromZip(ctx, uid, buffer, url.searchParams.get('name') || 'app.zip');
+        const state = await importFromZip(ctx, uid, buffer, url.searchParams.get('name') || 'app.zip');
         return ok(view(uid, await verifyImported(uid, state)));
       }
     }
@@ -852,7 +872,7 @@ export function createApp(ctx) {
     if (parts[0] === 'apps') {
       if (parts.length === 1 && M === 'GET') {
         const accounts = accountsOf(uid);
-        return ok(store.listApps(uid).map((slug) => store.loadApp(uid, slug)).filter(Boolean).map((s) => view(uid, s, accounts)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))));
+        return sendApps(req, res, store.listApps(uid).map((slug) => store.loadApp(uid, slug)).filter(Boolean).map((s) => view(uid, s, accounts)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))));
       }
       const slug = parts[1];
       const state = appOf(uid, slug);

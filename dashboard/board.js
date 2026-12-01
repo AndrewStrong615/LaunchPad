@@ -183,6 +183,58 @@ async function api(path, opts = {}) {
   return body;
 }
 
+// A background refresh asks only for what changed. Each answer's tag (ETag)
+// goes back with the next ask, and the server answers 304, with no body,
+// when nothing did. Returns { body, same }; `merge` turns a new answer into
+// what the page keeps. A server without tags (the plugin's own Flight Board)
+// just answers in full.
+const fresh = new Map();
+async function poll(path, { headers = {}, merge = (b) => b } = {}) {
+  const last = fresh.get(path);
+  let res;
+  try {
+    res = await fetch(path, { cache: 'no-store', headers: { ...headers, ...(last ? { 'if-none-match': last.etag } : {}) } });
+  } catch {
+    setOffline(true);
+    throw new Error(OFFLINE);
+  }
+  setOffline(false);
+  if (res.status === 304 && last) return { body: last.body, same: true };
+  if (res.status === 401 && HOOKS.unauthorized) return { body: hook('unauthorized'), same: false };
+  const raw = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(raw.error || res.statusText);
+    if (raw.action) err.action = raw.action;
+    throw err;
+  }
+  const body = merge(raw);
+  const etag = res.headers.get('etag');
+  if (etag && body) fresh.set(path, { etag, body });
+  else fresh.delete(path);
+  return { body, same: false };
+}
+
+// The apps list: the server is told which apps the page has (each app's
+// `rev`) and sends only the ones that changed in full; the others come as
+// { slug, rev, same: true } and keep what the page has.
+async function pollApps() {
+  const known = new Map(state.apps.filter((a) => a.rev).map((a) => [a.rev, a]));
+  let lost = false;
+  const merge = (list) => {
+    if (!Array.isArray(list)) return list;
+    const out = list.map((a) => (a?.same ? known.get(a.rev) : a));
+    lost = !out.every(Boolean);
+    return lost ? null : out;
+  };
+  const r = await poll('/api/apps', { headers: { 'x-liftoff-have': [...known.keys()].join(',') }, merge });
+  // An app the page lost track of: ask for the whole list.
+  if (lost) {
+    known.clear();
+    return poll('/api/apps', { headers: { 'x-liftoff-have': '' }, merge });
+  }
+  return r;
+}
+
 // ---------- helpers ----------
 const PALETTE = ['#57534e', '#10b981', '#f97316', '#db2777', '#3b82f6', '#ca8a04', '#0d9488', '#e11d48'];
 function colorFor(slug) { let n = 0; for (const c of slug) n = (n * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[n % PALETTE.length]; }
@@ -1404,10 +1456,10 @@ function repaint() {
 
 async function refresh(force) {
   try {
-    const [apps, accounts] = await Promise.all([api('/api/apps'), api('/api/accounts'), hook('load')]);
-    if (!apps || !accounts) return;
-    state.apps = apps;
-    state.accounts = accounts;
+    const [apps, accounts] = await Promise.all([pollApps(), poll('/api/accounts'), hook('load')]);
+    if (!apps.body || !accounts.body) return;
+    state.apps = apps.body;
+    state.accounts = accounts.body;
     state.lastSync = Date.now();
   } catch (err) {
     if (force) toast(err.message, { bad: true });
@@ -1451,12 +1503,50 @@ function start() {
   });
   render();
   refresh(true);
-  const tick = async () => {
-    await refresh();
-    setTimeout(tick, hook('pollMs') || 4000);
-  };
-  setTimeout(tick, hook('pollMs') || 4000);
+  backgroundRefreshes();
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+// Background refreshes, every hook('pollMs') ms (4 s by default): none while
+// the tab is hidden, one as soon as it's back, and one right away when
+// someone comes back to a page that sat untouched. The host can refresh less
+// often when nothing is running, or nobody has touched the page for a while
+// (`idleMs`, since the last click, key or scroll).
+function backgroundRefreshes() {
+  let timer = null;
+  let going = false;
+  let touchedAt = Date.now();
+  const every = () => hook('pollMs', { idleMs: Date.now() - touchedAt }) || 4000;
+  const later = () => {
+    clearTimeout(timer);
+    timer = document.hidden ? null : setTimeout(now, every());
+  };
+  const now = async () => {
+    clearTimeout(timer);
+    timer = null;
+    if (document.hidden || going) return;
+    going = true;
+    try {
+      await refresh();
+    } finally {
+      going = false;
+    }
+    later();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(timer);
+      timer = null;
+    } else if (Date.now() - (state.lastSync || 0) >= every()) now();
+    else later();
+  });
+  const touched = () => {
+    const quiet = Date.now() - touchedAt;
+    touchedAt = Date.now();
+    if (quiet > 60_000 && !document.hidden && Date.now() - (state.lastSync || 0) > 4000) now();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, touched, { passive: true, capture: true });
+  later();
+}
+
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, poll, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

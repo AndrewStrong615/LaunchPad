@@ -226,6 +226,17 @@ export class Store {
     return state;
   }
 
+  // The saved state as it is on disk, or null: to tell whether anything
+  // changed it while its code was being read (lib/importer.mjs).
+  rawApp(uid, slug) {
+    if (!isSlug(slug)) return null;
+    try {
+      return fs.readFileSync(path.join(this.appDir(uid, slug), 'state.json'), 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
   // touch: false keeps updatedAt, for a change the person didn't make.
   saveApp(uid, state, { touch = true } = {}) {
     if (touch || !state.updatedAt) state.updatedAt = new Date().toISOString();
