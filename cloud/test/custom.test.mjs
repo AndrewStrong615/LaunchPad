@@ -305,3 +305,129 @@ test('github_set_secret copies the key of a service of your own straight to GitH
     await t.stop();
   }
 });
+
+// From the 30 November 2026 Habit Hub run: a Vercel token copied into a GitHub
+// secret from the one-click connection stopped working within hours, and the
+// Stripe key the app needed on Vercel had no way there but a placeholder.
+async function withVercel(t, { grant = 'oauth' } = {}) {
+  const me = await signIn(t.base);
+  const zip = zipDirectory(path.join(FIXTURES, 'next-saas'));
+  const slug = (await me.call('POST', '/api/import/zip?name=invoicely.zip', zip, { 'content-type': 'application/zip' })).body.slug;
+  await me.post('/api/accounts/custom', CREEM);
+  const uid = JSON.parse(fs.readFileSync(path.join(t.dataDir, 'dev-user.json'), 'utf8')).uid;
+  t.ctx.store.updateApp(uid, slug, (s) => {
+    s.source = { type: 'github', owner: 'acme', repo: 'shop', fullName: 'acme/shop', ref: 'main' };
+    s.liveUrl = 'https://shop-acme.vercel.app';
+  });
+  const secrets = t.ctx.store.getSecrets(uid);
+  secrets.github = t.ctx.store.encrypt('gho_test');
+  secrets.accounts.vercel = {
+    connectedAt: new Date().toISOString(),
+    source: grant,
+    values: { VERCEL_TOKEN: t.ctx.store.encrypt('vca_oauth_token'), VERCEL_TEAM_ID: t.ctx.store.encrypt('team_123') },
+    ...(grant === 'oauth' ? { oauth: { refresh: null, expiresAt: null, scope: null } } : {}),
+  };
+  t.ctx.store.saveSecrets(uid, secrets);
+  return { uid, slug, run: { uid, slug, id: 'r_test' } };
+}
+
+test('a token from a one-click connection is not copied into GitHub, where it would expire', async () => {
+  const t = await startTest({ safeFetch: fakeNet().fetch });
+  try {
+    const { run } = await withVercel(t);
+    const set = [];
+    const ctx = { ...t.ctx, github: { setActionsSecret: async (token, owner, repo, name, value) => set.push({ name, value }) } };
+    assert.equal(NEEDS_APPROVAL.github_set_secret(ctx, run, { name: 'VERCEL_TOKEN', from: 'VERCEL_TOKEN' }), null, 'refused without asking the user');
+    const out = await runTool(ctx, run, 'github_set_secret', { name: 'VERCEL_TOKEN', from: 'VERCEL_TOKEN' });
+    assert.equal(out.isError, true);
+    assert.match(out.text, /one-click Vercel connection.*stop working within hours.*vercel\.com\/account\/tokens/s);
+    // The team id isn't a token: it still goes, after the user's yes.
+    assert.match(NEEDS_APPROVAL.github_set_secret(ctx, run, { name: 'VERCEL_ORG_ID', from: 'VERCEL_TEAM_ID' }), /Copy your VERCEL_TEAM_ID/);
+    assert.equal((await runTool(ctx, run, 'github_set_secret', { name: 'VERCEL_ORG_ID', from: 'VERCEL_TEAM_ID' })).isError, false);
+    assert.deepEqual(set, [{ name: 'VERCEL_ORG_ID', value: 'team_123' }]);
+  } finally {
+    await t.stop();
+  }
+});
+
+test('a token the user pasted still goes to GitHub', async () => {
+  const t = await startTest({ safeFetch: fakeNet().fetch });
+  try {
+    const { run } = await withVercel(t, { grant: 'pasted' });
+    const set = [];
+    const ctx = { ...t.ctx, github: { setActionsSecret: async (token, owner, repo, name, value) => set.push({ name, value }) } };
+    assert.match(NEEDS_APPROVAL.github_set_secret(ctx, run, { name: 'VERCEL_TOKEN', from: 'VERCEL_TOKEN' }), /Copy your VERCEL_TOKEN/);
+    assert.equal((await runTool(ctx, run, 'github_set_secret', { name: 'VERCEL_TOKEN', from: 'VERCEL_TOKEN' })).isError, false);
+    assert.deepEqual(set, [{ name: 'VERCEL_TOKEN', value: 'vca_oauth_token' }]);
+  } finally {
+    await t.stop();
+  }
+});
+
+test('vercel_set_env copies a connected key straight to the app’s Vercel project, after a yes', async () => {
+  const calls = [];
+  const net = fakeNet();
+  const fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    if (u.host !== 'api.vercel.com') return net.fetch(url, opts);
+    calls.push({ method: opts.method || 'GET', path: u.pathname, query: u.search, auth: opts.headers?.authorization, body: opts.body ? JSON.parse(opts.body) : null });
+    const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (u.pathname === '/v9/projects') return json(200, { projects: [{ id: 'prj_other', name: 'other' }, { id: 'prj_shop', name: 'shop-acme', alias: [] }] });
+    if (u.pathname === '/v10/projects/shop-acme/env') return json(201, { created: {} });
+    if (u.pathname === '/v10/projects/nope/env') return json(404, { error: { message: 'Project not found' } });
+    return json(404, {});
+  };
+  const t = await startTest({ safeFetch: fetch });
+  try {
+    const { run } = await withVercel(t);
+    const ctx = t.ctx;
+    assert.match(NEEDS_APPROVAL.vercel_set_env(ctx, run, { name: 'CREEM_API_KEY', from: 'CREEM_API_KEY', targets: ['production'] }), /Copy your CREEM_API_KEY into the environment variable CREEM_API_KEY on the app’s Vercel project \(production\)/);
+    const out = await runTool(ctx, run, 'vercel_set_env', { name: 'CREEM_API_KEY', from: 'CREEM_API_KEY', targets: ['production'] });
+    assert.equal(out.isError, false, out.text);
+    assert.match(out.text, /Set CREEM_API_KEY on Vercel project shop-acme for production/);
+    assert.doesNotMatch(out.text, new RegExp(KEY));
+    const put = calls.find((c) => c.method === 'POST');
+    assert.equal(put.path, '/v10/projects/shop-acme/env', 'found by the live address');
+    assert.match(put.query, /upsert=true/);
+    assert.match(put.query, /teamId=team_123/);
+    assert.equal(put.auth, 'Bearer vca_oauth_token');
+    assert.deepEqual(put.body, { key: 'CREEM_API_KEY', value: KEY, type: 'sensitive', target: ['production'] }, 'the real value, never a placeholder');
+
+    // Vercel's own words come back when it refuses.
+    const bad = await runTool(ctx, run, 'vercel_set_env', { name: 'CREEM_API_KEY', from: 'CREEM_API_KEY', project: 'nope' });
+    assert.equal(bad.isError, true);
+    assert.match(bad.text, /Vercel answered 404: Project not found/);
+    // Not a connected key, or a name Vercel keeps for itself.
+    assert.match((await runTool(ctx, run, 'vercel_set_env', { name: 'X', from: 'NOPE_KEY' })).text, /NOPE_KEY is not connected/);
+    assert.match((await runTool(ctx, run, 'vercel_set_env', { name: 'VERCEL_URL', from: 'CREEM_API_KEY' })).text, /cannot start with VERCEL_/);
+    // The key-use log says where the key went.
+    const uses = ctx.keylog.view(run.uid).entries.map((e) => e.said);
+    assert.ok(uses.some((s) => /Copied into the Vercel variable CREEM_API_KEY on shop-acme/.test(s)), uses.join(' | '));
+  } finally {
+    await t.stop();
+  }
+});
+
+test('Pilot drops a task it added once it no longer applies, but not Liftoff’s own', async () => {
+  const t = await startTest({ safeFetch: fakeNet().fetch });
+  try {
+    const { uid, slug, run } = await withVercel(t);
+    const added = await runTool(t.ctx, run, 'liftoff_task', { title: 'Buy habithub.xyz and point it at Vercel', blocks_release: true });
+    assert.equal(added.isError, false, added.text);
+    const plan = JSON.parse((await runTool(t.ctx, run, 'liftoff_plan', {})).text);
+    const mine = plan.openTasks.find((x) => x.title.startsWith('Buy habithub'));
+    assert.ok(mine.id, 'the plan gives Pilot the id');
+    assert.match((await runTool(t.ctx, run, 'liftoff_task', { drop: mine.id })).text, /Say why/);
+    const out = await runTool(t.ctx, run, 'liftoff_task', { drop: mine.id, reason: 'The user is staying on the free vercel.app address.' });
+    assert.equal(out.isError, false, out.text);
+    const state = t.ctx.store.loadApp(uid, slug);
+    assert.ok(!state.tasks.some((x) => x.title.startsWith('Buy habithub')));
+    assert.match(state.log.at(-1).msg, /Dropped the task "Buy habithub.xyz and point it at Vercel": The user is staying on the free vercel\.app address\./);
+    // Liftoff's own tasks close with their step or account.
+    t.ctx.store.updateApp(uid, slug, (s) => s.tasks.push({ id: 'k1', key: 'paperwork:tax', title: 'Fill in the tax form', done: false }));
+    assert.match((await runTool(t.ctx, run, 'liftoff_task', { drop: 'k1', reason: 'x' })).text, /one of Liftoff’s own/);
+    assert.match((await runTool(t.ctx, run, 'liftoff_task', { drop: 'nope', reason: 'x' })).text, /No open task "nope"/);
+  } finally {
+    await t.stop();
+  }
+});
