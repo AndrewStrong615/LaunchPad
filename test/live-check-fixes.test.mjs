@@ -179,3 +179,95 @@ test('a README that says it’s for my own use reads as just for you', () => {
   const a = state.summarize(s).profile.audience;
   assert.equal(a.value, 'personal', JSON.stringify(a));
 });
+
+// ---------- from taking a test app to 100 (1 December 2026) ----------
+
+const CI_YML = `name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: node --check app.js
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: npx vercel@latest deploy --prod --yes --token "\${{ secrets.VERCEL_TOKEN }}"
+`;
+const UPTIME_YML = `name: Uptime
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS https://focus.example.com/health.json
+      - name: Alert Slack
+        if: failure()
+        env:
+          SLACK_WEBHOOK_URL: \${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          [ -z "$SLACK_WEBHOOK_URL" ] && exit 0
+          curl -s -X POST "$SLACK_WEBHOOK_URL"
+`;
+const focusApp = (name) => makeApp(name, {
+  'index.html': '<!doctype html><title>Focus Timer</title><script src="app.js"></script>',
+  'app.js': 'console.log(1)\n',
+  'README.md': '# Focus Timer\n\nA timer just for my own study sessions.\n',
+  '.github/workflows/ci.yml': CI_YML,
+  '.github/workflows/liftoff-uptime.yml': UPTIME_YML,
+});
+
+test('a deploy job that runs only on main counts as deploying main', async () => {
+  const dir = focusApp('focus-deploy');
+  const s = state.initProject(dir);
+  const [r] = await runVerify(s, { env: {}, files: walk(dir), only: ['ci-deploy'], fetch: async () => new Response('', { status: 404 }) });
+  assert.equal(r.ok, true, r.detail);
+  assert.match(r.detail, /ci\.yml deploys main to production/);
+});
+
+test('a secret a workflow only uses when it is set (Slack in the uptime check) is optional', async () => {
+  const dir = focusApp('focus-secrets');
+  const s = state.initProject(dir);
+  const fetch = async (url) => (String(url).includes('/actions/secrets') ? Response.json({ secrets: [{ name: 'VERCEL_TOKEN' }] }) : String(url).includes('organization-secrets') ? Response.json({ secrets: [] }) : new Response('', { status: 404 }));
+  let [r] = await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, repo: 'me/focus', files: walk(dir), only: ['ci-secrets'], fetch });
+  assert.equal(r.ok, true, r.detail);
+  // A secret used without a guard still has to be set.
+  const fetch2 = async (url) => (String(url).includes('/actions/secrets') ? Response.json({ secrets: [] }) : String(url).includes('organization-secrets') ? Response.json({ secrets: [] }) : new Response('', { status: 404 }));
+  [r] = await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, repo: 'me/focus', files: walk(dir), only: ['ci-secrets'], fetch: fetch2 });
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /VERCEL_TOKEN/);
+  assert.doesNotMatch(r.detail, /SLACK_WEBHOOK_URL/);
+});
+
+test('a static site with no package list installs no packages', async () => {
+  const dir = focusApp('focus-deps');
+  const s = state.initProject(dir);
+  const [r] = await runVerify(s, { env: {}, files: walk(dir), only: ['sec-deps'], fetch: async () => new Response('', { status: 404 }) });
+  assert.equal(r.ok, true, r.detail);
+  assert.match(r.detail, /installs no packages/);
+});
+
+test('Sentry alerts are found on organizations without project rules (the newer alert workflows)', async () => {
+  const dir = focusApp('focus-sentry');
+  const s = { ...state.initProject(dir), config: { 'sentry.org': 'acme', 'sentry.project': 'focus' } };
+  const routes = {
+    '/api/0/projects/acme/focus/rules/': new Response('', { status: 404 }),
+    '/api/0/projects/acme/focus/': Response.json({ id: '45', slug: 'focus' }),
+    '/api/0/organizations/acme/detectors/': Response.json([{ id: '1', type: 'error', workflowIds: [] }, { id: '2', type: 'issue_stream', workflowIds: ['77'] }]),
+    '/api/0/organizations/acme/workflows/': Response.json([{ id: '77', enabled: true }, { id: '88', enabled: true }]),
+  };
+  const asked = [];
+  const fetch = async (url) => { const u = new URL(url); asked.push(u.pathname + u.search); return (routes[u.pathname] || new Response('', { status: 404 })).clone(); };
+  const by = Object.fromEntries((await runVerify(s, { env: { SENTRY_AUTH_TOKEN: 'sntrys_x' }, files: walk(dir), only: ['crash-alerts', 'mon-alerts'], fetch })).map((r) => [r.id, r]));
+  assert.equal(by['crash-alerts'].ok, true, by['crash-alerts'].detail);
+  assert.equal(by['crash-alerts'].detail, '1 alert rule', 'only the workflow on this project’s detectors');
+  assert.ok(asked.includes('/api/0/organizations/acme/detectors/?project=45'));
+  assert.equal(by['mon-alerts'].ok, true, by['mon-alerts'].detail);
+  assert.match(by['mon-alerts'].detail, /liftoff-uptime\.yml checks the site on a schedule.*Sentry has 1 alert rule/);
+});
