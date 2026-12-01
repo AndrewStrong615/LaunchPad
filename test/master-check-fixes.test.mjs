@@ -44,7 +44,7 @@ test('a static site’s uptime check asks for its page, not /api/health', async 
 });
 
 test('GitHub’s own workflows (Pages, Dependabot) aren’t the app’s tests', async () => {
-  const s = { ...newState(), root: makeApp('ci', { 'index.html': '<h1>x</h1>' }), framework: 'Static site', platforms: ['web'] };
+  const s = { ...newState(), root: makeApp('ci', { 'index.html': '<h1>x</h1>', '.github/workflows/ci.yml': 'on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n' }), framework: 'Static site', platforms: ['web'] };
   let runs = [];
   const fetch = async (url) => (String(url).includes('/actions/runs') ? new Response(JSON.stringify({ workflow_runs: runs }), { headers: { 'content-type': 'application/json' } }) : page(404));
   const check = async () => (await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, only: ['ci-tests'], fetch, repo: 'me/streak', files: [] }))[0];

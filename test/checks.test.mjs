@@ -394,14 +394,19 @@ test('the Supabase project is found on its own: the app’s Supabase URL, else t
 
 test('emails: Resend and Postmark say what was delivered; a quiet month fails', async () => {
   const dir = makeApp('mail', { 'package.json': { name: 'm', dependencies: { next: '15' } } });
-  const s = appState(dir);
+  const s = appState(dir, { liveUrl: 'https://sproutly.app' });
   const at = new Date().toISOString();
-  let by = await run(s, ['email-flows'], { env: { RESEND_API_KEY: 're_x' }, fetch: fakeFetch({ 'GET https://api.resend.com/emails': { data: [{ created_at: at, last_event: 'delivered', subject: 'Welcome to Sproutly' }, { created_at: at, last_event: 'opened', subject: 'Reset your password' }, { created_at: at, last_event: 'bounced', subject: 'Your receipt' }] } }) });
+  // Only mail from the app's own domain counts: the account also sends another app's sign-in codes.
+  let by = await run(s, ['email-flows'], { env: { RESEND_API_KEY: 're_x' }, fetch: fakeFetch({ 'GET https://api.resend.com/emails': { data: [{ created_at: at, last_event: 'delivered', subject: 'Welcome to Sproutly', from: 'Sproutly <hello@sproutly.app>' }, { created_at: at, last_event: 'opened', subject: 'Reset your password', from: 'no-reply@mail.sproutly.app' }, { created_at: at, last_event: 'bounced', subject: 'Your receipt', from: 'hello@sproutly.app' }, { created_at: at, last_event: 'delivered', subject: '123 456 is your sign-in code', from: 'Other <signin@other.app>' }] } }) });
   assert.equal(by['email-flows'].ok, true);
   assert.match(by['email-flows'].detail, /Resend delivered 2 emails in the last 30 days \(welcome and password reset\)/);
+  // On a host's shared address, the domain has to be named.
+  by = await run({ ...s, liveUrl: 'https://sproutly.vercel.app' }, ['email-flows'], { env: { RESEND_API_KEY: 're_x' }, fetch: fakeFetch({ 'GET https://api.resend.com/emails': { data: [] } }) });
+  assert.equal(by['email-flows'].ok, null);
+  assert.match(by['email-flows'].detail, /^set email\.domain/);
   by = await run(s, ['email-flows'], { env: { RESEND_API_KEY: 're_x' }, fetch: fakeFetch({ 'GET https://api.resend.com/emails': { data: [] } }) });
   assert.equal(by['email-flows'].ok, false);
-  by = await run(s, ['email-flows'], { uses: { email: 'postmark' }, env: { POSTMARK_SERVER_TOKEN: 'pm' }, fetch: fakeFetch({ 'GET https://api.postmarkapp.com/messages/outbound': { Messages: [{ ReceivedAt: at, Status: 'Sent', Subject: 'Your order' }] } }) });
+  by = await run(s, ['email-flows'], { uses: { email: 'postmark' }, env: { POSTMARK_SERVER_TOKEN: 'pm' }, fetch: fakeFetch({ 'GET https://api.postmarkapp.com/messages/outbound': { Messages: [{ ReceivedAt: at, Status: 'Sent', Subject: 'Your order', From: 'orders@sproutly.app' }] } }) });
   assert.equal(by['email-flows'].ok, true, by['email-flows'].detail);
 });
 

@@ -82,7 +82,7 @@ test('the passphrase check is the proof that only the owner can open it, and an 
 });
 
 test('Tests run before anything ships: only runs on the branch that ships count', async () => {
-  const dir = makeApp('ci-branch', { 'index.html': '<h1>x</h1>' });
+  const dir = makeApp('ci-branch', { 'index.html': '<h1>x</h1>', '.github/workflows/ci.yml': 'on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n' });
   const s = { ...state.initProject(dir), source: { type: 'github', fullName: 'me/streak', ref: 'main' } };
   let runs = [];
   const asked = [];
@@ -271,4 +271,24 @@ test('Sentry alerts are found on organizations without project rules (the newer 
   assert.ok(asked.includes('/api/0/organizations/acme/detectors/?project=45'));
   assert.equal(by['mon-alerts'].ok, true, by['mon-alerts'].detail);
   assert.match(by['mon-alerts'].detail, /liftoff-uptime\.yml checks the site on a schedule.*Sentry has 1 alert rule/);
+});
+
+test('a CI run from a workflow the repo no longer has doesn’t count, and an unused Supabase project proves nothing', async () => {
+  const dir = makeApp('ci-gone', { 'index.html': '<h1>x</h1>' });
+  const s = state.initProject(dir);
+  const fetch = async (url) => (String(url).includes('/actions/runs') ? Response.json({ workflow_runs: [{ name: 'CI', event: 'push', head_branch: 'main', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'success' }] }) : new Response('', { status: 404 }));
+  let [r] = await runVerify(s, { env: { GITHUB_TOKEN: 'gho_x' }, only: ['ci-tests'], fetch, repo: 'me/x', files: walk(dir) });
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /no CI workflow in \.github\/workflows now/);
+
+  // Supabase connected, one project in the account, but the app's code has no Supabase.
+  const app = { ...state.initProject(makeApp('no-supa', { 'package.json': { name: 'n', dependencies: { next: '15', react: '19' } } })), profile: { set: { database: true, accounts: true } } };
+  const asked = [];
+  const supaFetch = async (url) => { asked.push(String(url)); return String(url).endsWith('/v1/projects') ? Response.json([{ ref: 'someoneelse', status: 'ACTIVE_HEALTHY' }]) : Response.json([]); };
+  const by = Object.fromEntries((await runVerify(app, { env: { SUPABASE_ACCESS_TOKEN: 'sbp_x' }, only: ['sec-rls', 'sec-backup'], uses: { database: 'supabase' }, fetch: supaFetch, files: walk(app.root) })).map((x) => [x.id, x]));
+  for (const id of ['sec-rls', 'sec-backup']) {
+    assert.equal(by[id].ok, null, `${id}: ${by[id].detail}`);
+    assert.match(by[id].detail, /no Supabase in the app's code yet/);
+  }
+  assert.ok(!asked.some((u) => u.includes('someoneelse')), 'another app’s project isn’t read');
 });
