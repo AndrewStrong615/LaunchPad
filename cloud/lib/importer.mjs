@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { detectProject, slugify } from '../../lib/detect.mjs';
 import { cleanName, placeholderName } from '../../lib/identity.mjs';
-import { refreshState, shallowFiles } from '../../lib/state.mjs';
+import { refreshState, setTaskDone, shallowFiles } from '../../lib/state.mjs';
 import { applyScan, scanSecrets, storeScan, walk } from '../../lib/scan.mjs';
 import { sellsIn } from '../../lib/money.mjs';
 import { ArchiveError, codeSize } from './archive.mjs';
@@ -177,23 +177,51 @@ async function finish(ctx, uid, tmpSrc, unpacked, source, slug = null) {
 
 // `isPrivate`: what a rescan knows about the repository already. A public one
 // still downloads without a token if GitHub turns every token down.
+// Liftoff's own "Review and merge Liftoff's pull request #N" tasks: done once
+// GitHub says the pull request merged, gone once it was closed without
+// merging. Looked up whenever the code is fetched again.
+const PR_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
+const PR_TASK = /^Review and merge Liftoff's pull request #\d+$/;
+async function closedPulls(github, token, state) {
+  const open = (state?.tasks || []).filter((t) => !t.done && !t.key && PR_TASK.test(t.title) && PR_URL.test(t.url || '')).slice(0, 10);
+  const out = [];
+  for (const t of open) {
+    const [, owner, repo, n] = PR_URL.exec(t.url);
+    const pr = await github.api(token, `/repos/${owner}/${repo}/pulls/${n}`).catch(() => null);
+    if (pr?.state === 'closed') out.push({ id: t.id, number: n, merged: !!pr.merged_at });
+  }
+  return out;
+}
+export function settlePullTasks(state, closed) {
+  for (const x of closed) {
+    const t = state.tasks.find((y) => y.id === x.id && !y.done);
+    if (!t) continue;
+    if (x.merged) setTaskDone(state, t.id);
+    else state.tasks = state.tasks.filter((y) => y !== t);
+    state.log.push({ at: new Date().toISOString(), msg: `Pull request #${x.number} was ${x.merged ? 'merged: reviewing it is done' : 'closed without merging: its review task is gone'}` });
+  }
+  return state;
+}
+
 export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = 'you', isPrivate = null }) {
   const { store, github, config } = ctx;
   const parsed = parseRepoUrl(url);
   if (!parsed) throw new HttpError(400, 'Paste a GitHub repository link, like https://github.com/you/app.');
-  const { info, branch, tarball, commit } = await withGitHub(ctx, uid, async (token) => {
+  const { info, branch, tarball, commit, closed } = await withGitHub(ctx, uid, async (token) => {
     try {
       const info = await github.getRepo(token, parsed.owner, parsed.repo);
       const branch = String(ref || parsed.ref || info.default_branch || 'main').trim();
       if (!/^[\w./-]{1,200}$/.test(branch) || branch.includes('..')) throw new HttpError(400, 'That branch name looks wrong.');
       const tarball = await github.downloadTarball(token, info.owner.login, info.name, branch, config.maxSourceBytes);
       const commit = await github.latestCommit(token, info.owner.login, info.name, branch);
-      return { info, branch, tarball, commit };
+      const closed = slug ? await closedPulls(github, token, store.loadApp(uid, slug)) : [];
+      return { info, branch, tarball, commit, closed };
     } finally {
       // The key-use log (lib/keylog.mjs), when a token went with the requests.
       if (token) ctx.keylog?.github(uid, { detail: `Downloaded the code of ${parsed.owner}/${parsed.repo}`, by });
     }
   }, { anonymous: isPrivate !== true });
+  if (closed.length) store.updateApp(uid, slug, (s) => settlePullTasks(s, closed));
   const tmp = store.tmpDir();
   try {
     const src = path.join(tmp, 'src');
