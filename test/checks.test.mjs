@@ -288,13 +288,34 @@ test('Vercel proves the production env vars, previews for pull requests and depl
   assert.ok(calls.every((c) => c.url.includes('teamId=team_1')), 'every call names the team');
 
   by = await run(s, ['host-env', 'host-previews', 'ci-deploy'], { env, fetch: routes([{ key: 'STRIPE_SECRET_KEY', target: ['preview'] }], null) });
-  assert.match(by['host-env'].detail, /RESEND_API_KEY, STRIPE_SECRET_KEY \(preview only\) aren't set for production in Vercel/);
+  assert.match(by['host-env'].detail, /RESEND_API_KEY, STRIPE_SECRET_KEY \(preview only\) aren't set for production in Vercel, or they're a locked production secret Vercel hides from Liftoff/);
   assert.equal(by['host-previews'].ok, false);
   assert.equal(by['ci-deploy'].ok, false);
   assert.match(by['ci-deploy'].detail, /link the repo in Vercel/);
 
   by = await run(s, ['host-env'], { env: {} });
   assert.equal(by['host-env'].detail, 'Vercel not connected');
+});
+
+test('a variable the build fills in (next.config env, Vite define) is not one the host needs', async () => {
+  const dir = makeApp('built', {
+    'package.json': { name: 'built', dependencies: { next: '15' } },
+    'next.config.mjs': "export default {\n  env: { NEXT_PUBLIC_APP_VERSION: (process.env.GITHUB_SHA || 'dev').slice(0, 7), 'BUILD_DAY': String(Date.now()) },\n};\n",
+    'vite.config.ts': "export default { define: { 'import.meta.env.VITE_BUILT_AT': JSON.stringify(Date.now()) } };\n",
+    'app/form.jsx': 'export const v = process.env.NEXT_PUBLIC_APP_VERSION; export const d = process.env.BUILD_DAY; export const b = import.meta.env.VITE_BUILT_AT;',
+    'lib/stripe.js': 'export const key = process.env.STRIPE_SECRET_KEY;',
+  });
+  const s = appState(dir, { liveUrl: 'https://built.vercel.app' });
+  const by = await run(s, ['host-env'], {
+    env: { VERCEL_TOKEN: 'vercel_x' },
+    fetch: fakeFetch({
+      'GET https://api.vercel.com/v9/projects?': { projects: [{ id: 'prj_1', name: 'built' }] },
+      'GET https://api.vercel.com/v9/projects/prj_1': { id: 'prj_1', name: 'built' },
+      'GET https://api.vercel.com/v10/projects/prj_1/env': { envs: [{ key: 'STRIPE_SECRET_KEY', target: ['production'] }] },
+    }),
+  });
+  assert.equal(by['host-env'].ok, true, by['host-env'].detail);
+  assert.match(by['host-env'].detail, /all 1 variable the app needs/);
 });
 
 test('Netlify: the site serving the live address, its variables and deploy previews', async () => {

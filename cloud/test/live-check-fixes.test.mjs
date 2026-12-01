@@ -53,6 +53,9 @@ function fakeGitHub(scope) {
     if (p === '/repos/acme/shop') return json(200, { owner: { login: 'acme' }, name: 'shop', full_name: 'acme/shop', html_url: 'https://github.com/acme/shop', default_branch: 'main', private: false });
     if (p === '/repos/acme/shop/tarball/main') return new Response(tarGz(treeEntries(path.join(FIXTURES, 'next-saas'), 'acme-shop-abc123')), { status: 200 });
     if (p === '/repos/acme/shop/commits/main') return json(200, { sha: 'abc123' });
+    if (p === '/repos/acme/shop/pulls/3') return json(200, { number: 3, state: 'closed', merged_at: '2026-12-01T02:00:00Z' });
+    if (p === '/repos/acme/shop/pulls/4') return json(200, { number: 4, state: 'closed', merged_at: null });
+    if (p === '/repos/acme/shop/pulls/5') return json(200, { number: 5, state: 'open', merged_at: null });
     return json(404, { message: `fake github: no route ${opts.method || 'GET'} ${p}` });
   };
 }
@@ -108,4 +111,24 @@ test('HEAD gets the same answer as GET, without a body', async (t) => {
     assert.equal(head.status, get.status, p);
     assert.equal(await head.text(), '', `${p}: no body`);
   }
+});
+
+test('a merged pull request’s review task closes when the code is fetched again', async (t) => {
+  const srv = await startTest({ fetch: fakeGitHub('repo,workflow,read:user'), env: { GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' } });
+  t.after(() => srv.stop());
+  const me = await gitHubSignIn(srv);
+  const slug = (await me.call('POST', '/api/import/github', { url: 'https://github.com/acme/shop' })).body.slug;
+  const add = (n) => ({ id: `pr${n}`, title: `Review and merge Liftoff's pull request #${n}`, url: `https://github.com/acme/shop/pull/${n}`, owner: 'you', done: false, blocksRelease: false });
+  const owner = srv.ctx.store.findUserByGithubId(42).id;
+  srv.ctx.store.updateApp(owner, slug, (s) => s.tasks.push(add(3), add(4), add(5), { ...add(6), title: 'Merge the follow-up pull request', url: 'https://github.com/acme/shop/pull/3' }));
+  const r = await me.call('POST', `/api/apps/${slug}/rescan`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const app = (await me.call('GET', `/api/apps/${slug}`)).body;
+  const task = (id) => app.tasks.find((x) => x.id === id);
+  assert.equal(task('pr3').done, true, 'merged: done');
+  assert.equal(task('pr4'), undefined, 'closed without merging: gone');
+  assert.equal(task('pr5').done, false, 'still open');
+  assert.equal(task('pr6').done, false, 'a task Pilot wrote is its own to drop');
+  assert.ok(app.log.some((l) => /Pull request #3 was merged/.test(l.msg)));
+  assert.ok(app.log.some((l) => /Pull request #4 was closed without merging/.test(l.msg)));
 });
