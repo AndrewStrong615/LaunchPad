@@ -87,7 +87,8 @@ export function assess(state, { now = Date.now(), stripeConnected = false, uses 
   const required = new Set(requiredChecks(state, { stripeConnected, uses }));
   const checks = checklistFor(state.platforms || [], featuresOf(state)).map((c) => {
     const cur = state.checklist?.[c.id] || { done: false };
-    const status = statusOf({ id: c.id, ...cur }, now, canProve(state, c.id, { uses, stripeConnected, browser }));
+    const provable = canProve(state, c.id, { uses, stripeConnected, browser });
+    const status = statusOf({ id: c.id, ...cur }, now, provable);
     const ticked = status === 'proven' || status === 'stale' || status === 'reported';
     return {
       id: c.id,
@@ -95,6 +96,8 @@ export function assess(state, { now = Date.now(), stripeConnected = false, uses 
       category: c.category,
       required: required.has(c.id),
       status,
+      // Liftoff has no way to check it (your AI spend caps, Liftoff's own rules).
+      ownerOnly: !provable,
       by: cur.done ? cur.by || null : null,
       at: ticked ? cur.at || null : cur.verify?.at || null,
       // What the check found. A later skip keeps an earlier proof but says
@@ -104,8 +107,12 @@ export function assess(state, { now = Date.now(), stripeConnected = false, uses 
   });
   const count = (s) => checks.filter((c) => c.status === s).length;
   const counts = { proven: count('proven'), reported: count('reported'), failed: count('failed'), unproven: count('unproven') + count('stale'), open: count('open'), total: checks.length };
-  // Proven counts fully, reported half, everything else nothing.
-  const score = checks.length ? Math.round((100 * (counts.proven + counts.reported / 2)) / checks.length) : 0;
+  // Proven counts fully, reported half, everything else nothing. A check
+  // only the owner can confirm (Liftoff has no way to check it) counts fully
+  // once they tick it, so an app where everything is done can reach 100.
+  const confirmed = checks.filter((c) => c.status === 'reported' && c.ownerOnly).length;
+  counts.confirmed = confirmed;
+  const score = checks.length ? Math.round((100 * (counts.proven + confirmed + (counts.reported - confirmed) / 2)) / checks.length) : 0;
 
   // missing goes into the report; why says what the check found, for the
   // owner's eyes only (a failure's details never go on the public page).
@@ -422,7 +429,7 @@ ${section('Proven by Liftoff', "Each of these was checked from Liftoff's own ser
 ${purchase}
 ${section("Didn't pass", null, failed)}
 ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed ? 1 : 0) + unnamed })}
-${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them.`, reported)}
+${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them, except the few it has no way to check, which count in full.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
 <footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. A passing check means Liftoff found no problem where it looked. It isn't a full security audit. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
 ${embed ? '' : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`}
