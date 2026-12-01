@@ -98,3 +98,14 @@ test('signing in with the workflow permission settles Pilot’s to-do about it',
   const app = (await me.call('GET', `/api/apps/${slug}`)).body;
   assert.match(app.log.at(-1).msg, /workflow permission now: 2 to-dos are done/);
 });
+
+test('HEAD gets the same answer as GET, without a body', async (t) => {
+  const srv = await startTest();
+  t.after(() => srv.stop());
+  for (const p of ['/login', '/privacy', '/board.js']) {
+    const get = await fetch(`${srv.base}${p}`, { redirect: 'manual' });
+    const head = await fetch(`${srv.base}${p}`, { method: 'HEAD', redirect: 'manual' });
+    assert.equal(head.status, get.status, p);
+    assert.equal(await head.text(), '', `${p}: no body`);
+  }
+});

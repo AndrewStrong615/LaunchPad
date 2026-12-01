@@ -1148,7 +1148,7 @@ function ownChecksCard(app) {
   return h('section', { class: 'card', key: 'own-checks' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Your own checklist'), h('span', { class: 'count' }, `${app.ownDone}/${app.ownTotal}`)),
     h('div', { class: 'list-note small', key: 'note' }, h('span', { class: 'box', 'aria-hidden': 'true' }),
-      'Your notes. Liftoff can’t check these, so they don’t count toward readiness.'),
+      'Your notes. Liftoff can’t check these, so they don’t count toward release readiness. Ticked, they count in full in the launch score.'),
     checkCats(app, list, (cat) => `${app.slug}:own:${cat}`));
 }
 
