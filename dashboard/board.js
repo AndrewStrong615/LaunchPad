@@ -444,6 +444,8 @@ function appCard(a) {
         h('span', {}, 'Release readiness'), h('span', {}, `${pct(a)}%`)),
       h('div', { style: { marginTop: '6px' } }, meter(a))),
     h('div', { class: 'bottom' },
+      // On a phone the bars fold away and this says how ready it is instead.
+      h('span', { class: 'ready-sm' }, `${pct(a)}% ready`),
       a.blockingTasks ? h('span', { class: 'flag' }, icon('flag'), `${a.blockingTasks} blocking`) : h('span', {}, a.readyForRelease ? 'Nothing blocking' : 'No blockers'),
       h('span', {}, `${toDo(a)} left`),
       h('span', { class: 'go' }, 'Open', icon('arrow'))));
@@ -510,8 +512,8 @@ function accountRows(accounts, { grouped = false } = {}) {
       more.length ? h('div', { class: 'line-more' }, more) : null);
   };
   const list = accounts.filter(Boolean);
-  if (!grouped || !list.some((a) => a.category)) return h('div', { class: 'rows' }, list.map(row));
-  return h('div', { class: 'rows' }, ACCOUNT_GROUPS.map(([id, label]) => {
+  if (!grouped || !list.some((a) => a.category)) return h('div', { class: 'rows acct-rows' }, list.map(row));
+  return h('div', { class: 'rows acct-rows' }, ACCOUNT_GROUPS.map(([id, label]) => {
     const mine = list.filter((a) => (a.category || 'other') === id);
     return mine.length ? [h('div', { class: 'group-head', key: `g-${id}` }, label), mine.map(row)] : null;
   }));
@@ -520,6 +522,18 @@ function accountRows(accounts, { grouped = false } = {}) {
 function renderAccounts() {
   const connected = state.accounts.filter((a) => a.connected);
   const rest = state.accounts.filter((a) => !a.connected);
+  // What your apps use comes first; every other service folds under one line.
+  const used = new Set(state.apps.flatMap((a) => (a.accounts || []).filter(Boolean).map((x) => x.id)));
+  const groupOf = (a) => ACCOUNT_GROUPS.findIndex(([id]) => id === (a.category || 'other'));
+  const needed = rest.filter((a) => used.has(a.id)).sort((x, y) => groupOf(x) - groupOf(y));
+  const others = rest.filter((a) => !used.has(a.id));
+  const split = needed.length && others.length;
+  const notConnected = !rest.length ? h('div', { class: 'empty-row' }, icon('checkCircle'), 'Everything is connected.')
+    : !split ? accountRows(rest, { grouped: true })
+    : [h('div', { class: 'group-head', key: 'used' }, 'Your apps use'), accountRows(needed),
+      h('details', { class: 'more-services', key: 'more-services', open: !!state.open['more-services'], ontoggle: (e) => { state.open['more-services'] = e.target.open; } },
+        h('summary', {}, icon('chevron', 'chev'), `More services`, h('span', { class: 'count' }, others.length)),
+        accountRows(others, { grouped: true }))];
   return [
     h('div', { class: 'page-head' }, h('div', {},
       h('h1', {}, 'Accounts'),
@@ -528,7 +542,7 @@ function renderAccounts() {
       h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h2', {}, 'Not connected'), h('span', { class: 'count' }, rest.length),
           h('span', { class: 'end sub' }, HOOKS.accountAction ? 'Keys are stored encrypted' : 'Connect copies the command')),
-        h('div', { class: 'card-body' }, rest.length ? accountRows(rest, { grouped: true }) : h('div', { class: 'empty-row' }, icon('checkCircle'), 'Everything is connected.'))),
+        h('div', { class: 'card-body' }, notConnected)),
       h('div', { class: 'stack' },
         h('section', { class: 'card' },
           h('div', { class: 'card-head' }, h('h2', {}, 'Connected'), h('span', { class: 'count' }, connected.length)),
@@ -648,14 +662,17 @@ function needsAcross(apps) {
     .sort((x, y) => y.app.blockingTasks - x.app.blockingTasks);
   const total = groups.reduce((n, g) => n + g.list.length, 0);
   const top = groups.length === 1 ? 5 : 2;
+  // With many apps, the first few (blockers first) are open and the rest fold
+  // to one line each, so the list doesn't run down the page.
+  const OPEN_APPS = 3;
   return h('section', { class: 'card needs-all', key: 'needs-all' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, total),
       h('span', { class: 'end sub' }, groups.length > 1 ? 'Next few for each app' : 'Most urgent first')),
-    groups.length ? groups.map(({ app, list }) => {
+    groups.length ? groups.map(({ app, list }, i) => {
       const fold = `todo:${app.slug}`;
       const more = `todo-more:${app.slug}`;
       const shown = state.open[more] ? list : list.slice(0, top);
-      return h('details', { class: 'tgroup', key: `tg-${app.slug}`, open: state.open[fold] !== false, ontoggle: (e) => { state.open[fold] = e.target.open; } },
+      return h('details', { class: 'tgroup', key: `tg-${app.slug}`, open: fold in state.open ? state.open[fold] : i < OPEN_APPS, ontoggle: (e) => { state.open[fold] = e.target.open; } },
         h('summary', {}, icon('chevron', 'chev'), avatar(app, 'xs'), h('span', { class: 'nm', title: app.name }, app.name),
           app.blockingTasks ? h('span', { class: 'pill bad sm' }, `${app.blockingTasks} blocking`) : null,
           h('span', { class: 'n' }, plural(list.length, 'to-do'))),
@@ -1148,17 +1165,26 @@ const splitChecks = (app) => app.checklist.some((c) => 'proves' in c);
 // A check Liftoff proves counts when Liftoff ticked it; the others when ticked.
 const counted = (c) => (!c.proves ? !!c.done : c.done && (c.by === 'verified' || c.by === 'auto'));
 
-// Checks by category, each a fold with a meter. Open what needs a look: a
-// category with a failing check, or else the first one that isn't complete.
+// Checks by category, each a fold with a meter. Only one opens by itself:
+// the first category with a failing check, or else the first that isn't
+// complete. The rest stay one line each, with a cross where something failed.
+// Inside, what didn't pass comes first, then what waits; what passed folds
+// under one line (a complete category shows it all).
 function checkCats(app, list, keyOf) {
   const cats = [...new Set(list.map((c) => c.category))];
   const failing = new Set(list.filter((c) => c.verify?.ok === false).map((c) => c.category));
-  const firstOpen = cats.find((cat) => list.some((c) => c.category === cat && !counted(c)));
+  const lead = cats.find((cat) => failing.has(cat)) || cats.find((cat) => list.some((c) => c.category === cat && !counted(c)));
+  // Checks Liftoff proves "passed"; ones you tick (your own checklist) are "done".
+  const word = list.some((c) => c.proves) ? 'passed' : 'done';
   return cats.map((cat) => {
     const items = list.filter((c) => c.category === cat);
-    const done = items.filter(counted).length;
+    const passed = items.filter(counted);
+    const left = items.filter((c) => !counted(c)).sort((a, b) => (b.verify?.ok === false) - (a.verify?.ok === false));
+    const done = passed.length;
     const key = keyOf(cat);
-    const isOpen = key in state.open ? state.open[key] : failing.size ? failing.has(cat) : cat === firstOpen;
+    const isOpen = key in state.open ? state.open[key] : cat === lead;
+    const passedKey = `${key}:passed`;
+    const fold = left.length && passed.length;
     return h('details', { class: 'cat', key: `cat-${cat}`, open: isOpen, ontoggle: (e) => { state.open[key] = e.target.open; } },
       h('summary', {}, icon('chevron', 'chev'), h('span', { class: 'nm' }, cat),
         failing.has(cat) ? h('span', { class: 'cat-bad', title: 'Something here didn’t pass' }, icon('x')) : null,
@@ -1166,7 +1192,10 @@ function checkCats(app, list, keyOf) {
         h('span', { class: 'frac' + (done === items.length ? ' full' : '') }, done === items.length ? 'Complete' : `${done} of ${items.length}`)),
       h('div', { class: 'items' },
         cat === 'Security and safety' && splitChecks(app) ? h('div', { class: 'cat-note small', key: 'limits' }, 'A pass means Liftoff found no problem where it looked. It isn’t a full security audit.') : null,
-        items.map((c) => checkRow(app, c))));
+        fold ? left.map((c) => checkRow(app, c)) : items.map((c) => checkRow(app, c)),
+        fold ? h('button', { class: 'linkish more-btn passed-btn', type: 'button', key: 'passed', 'aria-expanded': state.open[passedKey] ? 'true' : 'false', onclick: () => { state.open[passedKey] = !state.open[passedKey]; render(); } },
+          icon(state.open[passedKey] ? 'chevron' : 'check', state.open[passedKey] ? 'chev up' : ''), state.open[passedKey] ? `Hide ${word}` : `${done} ${word}`) : null,
+        fold && state.open[passedKey] ? passed.map((c) => checkRow(app, c)) : null));
   });
 }
 
@@ -1548,5 +1577,5 @@ function backgroundRefreshes() {
   later();
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, poll, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, poll, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, moreButton, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

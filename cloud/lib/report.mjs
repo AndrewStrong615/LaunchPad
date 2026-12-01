@@ -349,10 +349,16 @@ const TICK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19
 const CROSS = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const DOT = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/></svg>';
 
+// A list shows its first few rows (required ones first); the rest fold under
+// "Show N more", so a long report doesn't run on. No script: a <details>.
+const ROWS_SHOWN = 5;
 function section(title, intro, rows, { folded = false, count = rows.length } = {}) {
   if (!rows.length) return '';
   const head = `${esc(title)} <span class="n">${count}</span>`;
-  const list = `${intro ? `<p class="intro">${esc(intro)}</p>` : ''}<ul class="checks">${rows.join('')}</ul>`;
+  const cut = !folded && rows.length > ROWS_SHOWN + 1;
+  const first = cut ? rows.slice(0, ROWS_SHOWN) : rows;
+  const rest = cut ? `<details class="more"><summary><span class="show">Show ${rows.length - ROWS_SHOWN} more</span><span class="hide">Show fewer</span></summary><ul class="checks">${rows.slice(ROWS_SHOWN).join('')}</ul></details>` : '';
+  const list = `${intro ? `<p class="intro">${esc(intro)}</p>` : ''}<div class="list${cut ? ' cut' : ''}"><ul class="checks">${first.join('')}</ul>${rest}</div>`;
   return folded ? `<section><details><summary><h2>${head}</h2></summary>${list}</details></section>` : `<section><h2>${head}</h2>${list}</section>`;
 }
 
@@ -371,11 +377,13 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   const unnamed = r.checks.filter(unnamedInPublic).length;
   const checks = r.checks.filter((c) => !unnamedInPublic(c));
   const row = (c, icon, cls, note) => `<li class="${cls}">${icon}<div><div class="t">${esc(c.title)}${c.required ? ' <span class="req">Required</span>' : ''}</div>${note ? `<div class="d">${esc(note)}</div>` : ''}</div></li>`;
-  const proven = checks.filter((c) => c.status === 'proven').sort((a, b) => b.required - a.required).map((c) => row(c, TICK, 'ok', [c.detail, c.at && `checked ${day(c.at)}`].filter(Boolean).join(' · ')));
-  const failed = checks.filter((c) => c.status === 'failed').map((c) => row(c, CROSS, 'bad', `didn’t pass on ${day(c.at) || day(r.createdAt)}`));
-  const unproven = checks.filter((c) => c.status === 'unproven' || c.status === 'stale').sort((a, b) => b.required - a.required).map((c) => row(c, DOT, 'none', c.status === 'stale' ? `last proven ${day(c.at)}` : c.required ? 'not proven yet' : null));
+  // The report's own date is at the top, so a row only says its date when it differs.
+  const onDay = (iso) => (iso && day(iso) !== day(r.createdAt) ? day(iso) : null);
+  const proven = checks.filter((c) => c.status === 'proven').sort((a, b) => b.required - a.required).map((c) => row(c, TICK, 'ok', [c.detail, onDay(c.at) && `checked ${onDay(c.at)}`].filter(Boolean).join(' · ')));
+  const failed = checks.filter((c) => c.status === 'failed').sort((a, b) => b.required - a.required).map((c) => row(c, CROSS, 'bad', onDay(c.at) && `didn’t pass on ${onDay(c.at)}`));
+  const unproven = checks.filter((c) => c.status === 'unproven' || c.status === 'stale').sort((a, b) => b.required - a.required).map((c) => row(c, DOT, 'none', c.status === 'stale' ? `last proven ${day(c.at)}` : null));
   if (unnamed) unproven.push(row({ title: `${unnamed} security check${unnamed === 1 ? '' : 's'}` }, DOT, 'none', `Not named on this page until Liftoff proves ${unnamed === 1 ? 'it' : 'them'}, so the page doesn't point at a weakness.`));
-  const reported = checks.filter((c) => c.status === 'reported').map((c) => row(c, DOT, 'rep', `${c.by === 'auto' ? 'found in the code by Liftoff’s scan' : `marked done by ${by(c.by) || 'hand'}`}${c.at ? ` on ${day(c.at)}` : ''}`));
+  const reported = checks.filter((c) => c.status === 'reported').map((c) => row(c, DOT, 'rep', `${c.by === 'auto' ? 'found in the code by Liftoff’s scan' : `marked done by ${by(c.by) || 'hand'}`}${onDay(c.at) ? ` on ${onDay(c.at)}` : ''}`));
   const open = checks.filter((c) => c.status === 'open').map((c) => row(c, DOT, 'none', null));
 
   const purchase = r.purchase ? `<section><h2>Purchase test</h2><p class="intro">Liftoff's own browser bought, cancelled and re-checked a subscription on ${esc(longDate(r.purchase.at))}${r.purchase.checkout ? ` (Stripe test checkout ${esc(r.purchase.checkout)})` : ''}. Stripe's records confirmed it.</p><ol class="steps">${r.purchase.steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}">${s.ok ? TICK : CROSS}<div><div class="t">${esc(s.label)}</div><div class="d">${esc(s.detail)}</div></div>${s.shot ? `<a class="shot" href="${esc(`/r/${r.id}/${s.shot}`)}"><img src="${esc(`/r/${r.id}/${s.shot}`)}" alt="${esc(`Screenshot: ${s.label}`)}" loading="lazy"></a>` : ''}</li>`).join('')}</ol></section>` : '';

@@ -1096,6 +1096,22 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 .connect-setup .name { display: flex; align-items: center; gap: 8px; }
 .connect-setup .copy-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
 .connect-setup code { overflow-wrap: anywhere; }
+/* An admin's setup card, folded to its head until opened. */
+.fold-card > summary { list-style: none; cursor: pointer; user-select: none; }
+.fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card:not([open]) > summary { border-bottom-color: transparent; }
+.fold-card > summary .end { display: inline-flex; align-items: center; gap: 10px; }
+.fold-card > summary .chev { width: 16px; height: 16px; color: var(--faint); transition: transform var(--mid) var(--spring); }
+.fold-card[open] > summary .chev { transform: rotate(90deg); }
+.fold-card > summary:hover h2 { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--faint); }
+/* Setup steps an admin reads once, folded under "How to set it up". */
+.setup-fold > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; color: var(--muted); cursor: pointer; user-select: none; }
+.setup-fold > summary::-webkit-details-marker { display: none; }
+.setup-fold > summary:hover { color: var(--ink); }
+.setup-fold > summary .chev { width: 13px; height: 13px; transition: transform var(--mid) var(--spring); }
+.setup-fold[open] > summary .chev { transform: rotate(90deg); }
+.setup-fold .setup-body { padding-top: 4px; }
+.legal-card .setup-fold { margin-top: 8px; }
 .connect-wait { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 16px; color: var(--ink-2); }
 
 /* Done for you (lib/done.mjs): the offer beside the Launch Pass, and its guarantee once bought */
