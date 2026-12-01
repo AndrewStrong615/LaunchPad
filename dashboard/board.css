@@ -414,6 +414,19 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 .rows > .group-head { padding: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .rows > .group-head:first-child { padding-top: 4px; }
 .rows > .group-head + .line { border-top: 0; }
+/* "Your apps use" over the services your apps need; the rest fold under "More services". */
+.card-body > .group-head { padding: 4px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.more-services { margin-top: 6px; border-top: 1px solid var(--line-2); }
+.more-services > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 14px 0 10px; font-weight: 550; cursor: pointer; user-select: none; }
+.more-services > summary::-webkit-details-marker { display: none; }
+.more-services > summary .chev { color: var(--faint); transition: transform var(--mid) var(--spring); }
+.more-services[open] > summary .chev { transform: rotate(90deg); }
+.more-services > summary:hover { color: var(--ink); }
+/* A service's buttons go under its name when the column is narrow, so the
+   words under the name never squeeze to one per line. */
+.acct-rows > .line { flex-wrap: wrap; row-gap: 8px; }
+.acct-rows > .line > .grow { flex: 1 1 160px; }
+.acct-rows > .line > .grow + * { margin-left: auto; }
 .acct-sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tile {
   width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); display: grid; place-items: center;
@@ -558,6 +571,10 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); bord
 .cat summary .frac { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; width: 64px; text-align: right; }
 .cat summary .frac.full { color: var(--good); }
 .cat .items { padding: 0 18px 12px 46px; }
+/* "3 passed" under what still needs doing: the checks that passed, folded. */
+.linkish.more-btn.passed-btn { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.passed-btn .i { width: 14px; height: 14px; color: var(--good-dot); }
+.passed-btn .i.chev { color: var(--faint); transform: rotate(-90deg); }
 /* Smooth open and close where the browser can animate to auto heights. */
 details::details-content { block-size: 0; overflow: clip; transition: block-size var(--mid) var(--ease), content-visibility var(--mid) allow-discrete; }
 details[open]::details-content { block-size: auto; }
@@ -871,6 +888,14 @@ button.vs-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .proof-limits { margin: 8px 0 0; color: var(--muted); }
 .proof-limits b { font-weight: 600; color: var(--ink); }
 .cat-note { color: var(--muted); padding: 2px 0 6px; }
+/* App cards on a phone: one short card each (name, then how ready, what blocks
+   and what's left), so eight apps don't run down the page. */
+.app-card .bottom .ready-sm { display: none; font-weight: 550; color: var(--ink-2); }
+@media (max-width: 560px) {
+  .app-card .mid { display: none; }
+  .app-card .top { padding-bottom: 14px; }
+  .app-card .bottom .ready-sm { display: inline; }
+}
 @media (max-width: 560px) {
   .proof { margin-left: 0; }
   .proof-line { grid-template-columns: 1fr; gap: 2px; }

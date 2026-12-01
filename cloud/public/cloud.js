@@ -832,6 +832,7 @@
   // The key-use log (lib/keylog.mjs): every time Liftoff used one of your
   // keys, what for and where it went. Fetched when the Accounts page shows,
   // and again after half a minute.
+  const KEYLOG_SHOWN = 5;
   function keyLogCard() {
     const fresh = C.keylogAt && Date.now() - C.keylogAt < 30_000;
     if (!fresh && !C.keylogLoading) {
@@ -840,13 +841,13 @@
         .finally(() => { C.keylogLoading = false; C.keylogAt = Date.now(); repaint(); });
     }
     const list = C.keylog?.entries || [];
-    const shown = C.keylogAll ? list : list.slice(0, 12);
+    const shown = Board.state.open['keylog-more'] ? list : list.slice(0, KEYLOG_SHOWN);
     const byId = Object.fromEntries(state.accounts.map((a) => [a.id, a]));
     return h('section', { class: 'card keylog', key: 'key-use' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Key use'), C.keylog?.total ? h('span', { class: 'count' }, C.keylog.total) : null,
         h('span', { class: 'end sub' }, 'Last 90 days')),
       h('div', { class: 'card-body' },
-        h('p', { class: 'small own-intro' }, `Every time Liftoff used one of your keys: what for, and the only places it went. In ${ai()}’s runs the sandbox gets a placeholder, and the key itself is added only on the way to that service.`),
+        h('p', { class: 'small own-intro' }, `Each time Liftoff used one of your keys, what for, and where it went. ${ai()}’s sandbox only ever sees a placeholder.`),
         !C.keylog ? h('div', { class: 'empty-row' }, 'Loading…')
           : !list.length ? h('div', { class: 'empty-row' }, 'Nothing yet. Each use shows here, starting with the check when you connect a key.')
             : h('div', { class: 'rows' }, shown.map((e, i) => h('div', { class: 'line', key: `${e.at}-${e.account}-${e.key}-${i}` },
@@ -855,7 +856,7 @@
                 h('div', { class: 'name' }, e.label, h('code', { class: 'key-name' }, e.key)),
                 h('div', { class: 'small' }, e.said, e.count > 1 ? ` · ${e.count} times` : null, e.hosts?.length ? [' · ', h('span', { class: 'mono' }, e.hosts.join(', '))] : null)),
               h('span', { class: 'small when', title: e.count > 1 ? `${new Date(e.first).toLocaleString()} to ${new Date(e.at).toLocaleString()}` : new Date(e.at).toLocaleString() }, ago(e.at))))),
-        list.length > shown.length ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { C.keylogAll = true; repaint(); } }, `Show all ${list.length}`) : null));
+        list.length > KEYLOG_SHOWN ? Board.moreButton('keylog-more', list.length - KEYLOG_SHOWN) : null));
   }
 
   // The Accounts page's card for services Liftoff doesn't list.
@@ -1205,7 +1206,8 @@
     return h('section', { class: 'card narrow buys', key: 'purchases' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Purchases'), b.items.length ? h('span', { class: 'count' }, b.items.length) : null),
       h('div', { class: 'card-body' },
-        b.items.length ? h('div', { class: 'rows' }, b.items.map(line))
+        b.items.length ? [h('div', { class: 'rows' }, (Board.state.open['buys-more'] ? b.items : b.items.slice(0, 3)).map(line)),
+          b.items.length > 3 ? Board.moreButton('buys-more', b.items.length - 3) : null]
           : h('div', { class: 'empty-row' }, 'Nothing bought yet. A Launch Pass is paid once per app, and nothing renews unless you start Watch or Pro.'),
         h('div', { class: 'row buys-foot' },
           h('span', { class: 'small grow' }, `Runs only ever use the tokens on an app’s pass: adding tokens to a paused run never charges your card. Stripe emails a receipt for each payment too.`),
@@ -1283,16 +1285,33 @@
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
+  // An admin's server setup card: one line (its name and how far along it
+  // is) until opened, since it's read once while setting the server up.
+  function foldCard(id, cls, head, body) {
+    const key = `card:${id}`;
+    return h('details', { class: `card narrow fold-card ${cls}`, key, open: !!C.open[key], ontoggle: (e) => { C.open[key] = e.currentTarget.open; } },
+      h('summary', { class: 'card-head' }, head, h('span', { class: 'end' }, h('span', { class: 'pill sm' }, 'Admin'), icon('chevron', 'chev'))),
+      body);
+  }
+
+  // Setup steps an admin reads once: folded under one line until opened.
+  function setupFold(id, label, ...body) {
+    const key = `setup:${id}`;
+    return h('details', { class: 'setup-fold', key, open: !!C.open[key], ontoggle: (e) => { C.open[key] = e.currentTarget.open; } },
+      h('summary', { class: 'small' }, label, icon('chevron', 'chev')),
+      h('div', { class: 'setup-body' }, body));
+  }
+
   // Liftoff's own legal pages (admins only): which details still show as
   // placeholders, and the settings that fill them in.
   function legalCard(legal) {
     const missing = legal.missing || [];
-    return h('section', { class: 'card narrow legal-card' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Legal pages'), h('span', { class: 'end pill sm' }, 'Admin')),
+    return foldCard('legal', 'legal-card', [h('h2', {}, 'Legal pages'),
+      missing.length ? h('span', { class: `pill sm ${legal.payments ? 'warn' : ''}` }, `${missing.length} to fill in`) : h('span', { class: 'pill sm good' }, 'Filled in')],
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'Liftoff’s own privacy policy, terms and refund policy, linked from sign-in, checkout and every report. They’re a plain-language draft that matches what Liftoff does, not legal advice: have someone qualified read them before you take real payments.'),
+        h('p', { class: 'small' }, 'Liftoff’s privacy policy, terms and refund policy. A plain-language draft, not legal advice: have someone qualified read them before you take real payments.'),
         missing.length ? [
-          h('p', { class: `note-box ${legal.payments ? 'warn' : ''}` }, icon('pencil'), h('span', {}, `${missing.length === 1 ? 'One detail still shows' : `${missing.length} details still show`} as a placeholder. Add ${missing.length === 1 ? 'it' : 'them'} in Render, under Environment:`)),
+          h('p', { class: `note-box ${legal.payments ? 'warn' : ''}` }, icon('pencil'), h('span', {}, `${missing.length === 1 ? 'One detail still shows' : `${missing.length} details still show`} as a placeholder. Add ${missing.length === 1 ? 'it' : 'them'} in Render, under Environment.`)),
           h('ul', { class: 'legal-missing' }, missing.map((m) => h('li', { key: m.env }, h('b', { class: 'mono' }, m.env), h('span', { class: 'small' }, `${m.label}: ${m.hint}`)))),
         ] : h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, 'Every detail is filled in.')),
         h('div', { class: 'row legal-open' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))));
@@ -1303,41 +1322,37 @@
   function signinSetupCard(list) {
     const on = list.filter((x) => x.on).length;
     const copyRow = (label, value, what) => h('div', { class: 'small copy-row' }, `${label} `, h('code', { class: 'mono' }, value), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${what}`, onclick: () => Board.copy(value) }, icon('copy')));
-    return h('section', { class: 'card narrow connect-setup' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Sign-in methods'), h('span', { class: 'count' }, `${on}/${list.length}`), h('span', { class: 'end pill sm' }, 'Admin')),
+    return foldCard('signin', 'connect-setup', [h('h2', {}, 'Sign-in methods'), h('span', { class: 'count' }, `${on}/${list.length} on`)],
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'GitHub stays the main way in and is marked as recommended. These show on the sign-in page once their settings are in Render, under Environment.'),
+        h('p', { class: 'small' }, 'GitHub stays the main way in. These show on the sign-in page once their settings are in Render.'),
         h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
           h('span', { class: 'tile' }, icon(x.id === 'email' ? 'mail' : x.id === 'apple' ? 'phone' : 'globe')),
           h('div', { class: 'grow' },
             h('div', { class: 'name' }, x.label, x.on ? h('span', { class: 'pill sm good' }, 'On') : h('span', { class: 'pill sm' }, 'Not set up')),
-            x.on ? (x.id === 'email' ? h('div', { class: 'small' }, `${Board.plural(x.today || 0, 'code')} sent today.`) : null) : [
+            x.on ? (x.id === 'email' ? h('div', { class: 'small' }, `${Board.plural(x.today || 0, 'code')} sent today.`) : null) : setupFold(`signin:${x.id}`, 'How to set it up',
               h('div', { class: 'small' }, `Create ${x.kind}: `, h('a', { href: x.register, target: '_blank', rel: 'noopener' }, 'open', ' ', icon('external'))),
               x.origin ? copyRow('Origin', x.origin, `${x.label}'s origin`) : null,
               x.domain ? copyRow('Domain', x.domain, `${x.label}'s domain`) : null,
               x.callback ? copyRow(x.id === 'apple' ? 'Return URL' : 'Callback', x.callback, `${x.label}'s callback address`) : null,
               h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])),
-              h('div', { class: 'small' }, x.cost),
-            ]))))));
+              h('div', { class: 'small' }, x.cost))))))));
   }
 
   // One-click connect (admins only): which services have it, and for the
   // rest, where to register Liftoff and the callback address to give.
   function connectSetupCard(list) {
     const on = list.filter((x) => x.on).length;
-    return h('section', { class: 'card narrow connect-setup' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'One-click connect'), h('span', { class: 'count' }, `${on}/${list.length}`), h('span', { class: 'end pill sm' }, 'Admin')),
+    return foldCard('connect', 'connect-setup', [h('h2', {}, 'One-click connect'), h('span', { class: 'count' }, `${on}/${list.length} on`)],
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'People can connect these services by signing in instead of pasting a key, once Liftoff is registered with each one. Registering is free. Give the service the callback address below, then add the settings listed under it in Render, under Environment.'),
+        h('p', { class: 'small' }, 'People connect these by signing in instead of pasting a key. Register Liftoff with each one (free), give it the callback address, then add its settings in Render.'),
         h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
           Board.serviceTile({ id: x.id, label: x.label }),
           h('div', { class: 'grow' },
             h('div', { class: 'name' }, x.label, x.on ? h('span', { class: 'pill sm good' }, 'On') : h('span', { class: 'pill sm' }, 'Not set up')),
-            x.on ? null : [
+            x.on ? null : setupFold(`connect:${x.id}`, 'How to set it up',
               h('div', { class: 'small' }, `Create ${x.kind}: `, h('a', { href: x.register, target: '_blank', rel: 'noopener' }, 'open', ' ', icon('external'))),
               h('div', { class: 'small copy-row' }, 'Callback ', h('code', { class: 'mono' }, x.callback), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${x.label}'s callback address`, onclick: () => Board.copy(x.callback) }, icon('copy'))),
-              h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])),
-            ]))))));
+              h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])))))))));
   }
 
   // ---------- run records (admins only) ----------
@@ -1376,11 +1391,16 @@
   }
 
   // cols: [{ label, cell(row), num }]
+  // A long table shows its first rows (most used first) and folds the rest.
+  const REC_ROWS = 8;
   function recTable(label, cols, rows) {
-    return h('div', { class: 'table-scroll', role: 'region', 'aria-label': label, tabindex: '0' },
+    const key = `rec:${label}`;
+    const shown = rows.length > REC_ROWS + 2 && !Board.state.open[key] ? rows.slice(0, REC_ROWS) : rows;
+    return [h('div', { class: 'table-scroll', role: 'region', 'aria-label': label, tabindex: '0' },
       h('table', { class: 'rec-table' },
         h('thead', {}, h('tr', {}, cols.map((c) => h('th', { scope: 'col', class: c.num ? 'num' : '' }, c.label)))),
-        h('tbody', {}, rows.map((r) => h('tr', {}, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.cell(r))))))));
+        h('tbody', {}, shown.map((r) => h('tr', {}, cols.map((c) => h('td', { class: c.num ? 'num' : '' }, c.cell(r)))))))),
+    rows.length > REC_ROWS + 2 ? Board.moreButton(key, rows.length - REC_ROWS) : null];
   }
 
   function recCard(title, count, body, sub) {
@@ -1626,11 +1646,13 @@
       ? h('div', { class: 'rows' }, r.errors.map((e) => h('div', { class: 'line' }, h('div', { class: 'grow small mono' }, e.text), h('span', { class: 'count' }, e.n))))
       : h('p', { class: 'small' }, 'None so far.'));
 
-    const recent = recCard('Latest runs', null, h('div', { class: 'rows' }, r.recent.map((x) => h('div', { class: 'line' },
+    const recentShown = Board.state.open['rec:recent'] ? r.recent : r.recent.slice(0, 5);
+    const recent = recCard('Latest runs', null, [h('div', { class: 'rows' }, recentShown.map((x) => h('div', { class: 'line' },
       h('div', { class: 'grow' },
         h('div', { class: 'name' }, x.steps.length ? x.steps.map((st) => st.label).join(', ') : 'No step changed'),
         h('div', { class: 'small' }, [x.stack, x.model, ago(x.at), usd(x.cost), x.minutes != null ? (x.minutes < 1 ? 'under a minute' : `${Math.round(x.minutes)} min`) : null, x.errors ? Board.plural(x.errors, 'error') : null].filter(Boolean).join(' · '))),
-      h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))));
+      h('span', { class: 'pill sm ' + (RUN_TONE[x.outcome] || '') }, OUTCOME_WORD[x.outcome] || x.outcome)))),
+      r.recent.length > 5 ? Board.moreButton('rec:recent', r.recent.length - 5) : null]);
 
     return [head, guardCard(r.guard), stats, resultsCard(r.results), checkupsCard(r.checkups), doneCard(r.done), helpCard(r.help), playbookCard(r.playbook), costs, byStack, bySteps, h('div', { class: 'rec-grid' }, failures, errors), byModel, recent];
   }
@@ -3178,11 +3200,12 @@
     if (!past.length) return null;
     return h('section', { class: 'card history' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Earlier runs'), h('span', { class: 'count' }, past.length)),
-      h('div', { class: 'card-body rows' }, past.slice(0, 10).map((r) => h('div', { class: 'line', key: r.id, role: 'button', tabindex: '0', onclick: () => openRun(app.slug, r.id), onkeydown: (e) => { if (e.key === 'Enter') openRun(app.slug, r.id); } },
+      h('div', { class: 'card-body' }, h('div', { class: 'rows' }, (Board.state.open['runs-more'] ? past.slice(0, 10) : past.slice(0, 5)).map((r) => h('div', { class: 'line', key: r.id, role: 'button', tabindex: '0', onclick: () => openRun(app.slug, r.id), onkeydown: (e) => { if (e.key === 'Enter') openRun(app.slug, r.id); } },
         h('div', { class: 'grow' }, h('div', { class: 'name' }, runTitle(app, r)),
           h('div', { class: 'small' }, `${ago(r.createdAt)} · ${tok(r.tokens)}`)),
         r.pr ? h('span', { class: 'pill sm' }, `PR #${r.pr.number}`) : null,
-        runPill(r.status, true)))));
+        runPill(r.status, true)))),
+        past.length > 5 ? Board.moreButton('runs-more', Math.min(past.length, 10) - 5) : null));
   }
 
   // ---------- hooks ----------
