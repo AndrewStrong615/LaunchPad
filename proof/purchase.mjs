@@ -79,9 +79,15 @@ async function payWithTestCard(page, email) {
     // Several payment methods are turned on: pick Card.
     const pick = form.locator('[data-testid="card-accordion-item-button"], button:has-text("Card")')
       .or(form.getByRole('button', { name: /^Card\b/ }))
-      .or(form.getByRole('radio', { name: /^Card\b/ }));
-    if (await visible(pick, 3000)) await pick.first().click();
-    if (!(await visible(card, 8000))) throw new Error('Stripe Checkout showed no card form');
+      .or(form.getByRole('radio', { name: /^Card\b/ }))
+      .or(form.getByText('Card', { exact: true }));
+    const found = await visible(pick, 3000);
+    if (found) await pick.first().click().catch(() => {});
+    if (!(await visible(card, 8000))) {
+      // Say what the browser saw, so a change on Stripe's side is quick to place.
+      const where = form === page.mainFrame() ? 'on the page' : `in ${new URL(form.url()).host}'s frame`;
+      throw new Error(`Stripe Checkout showed no card form (payment form ${where}; ${found ? 'picked Card, but no card number field appeared' : 'found no Card option to pick'})`);
+    }
   }
   const emailField = form.locator(FIELD.email).first();
   if (await emailField.isEditable({ timeout: 1000 }).catch(() => false)) {
@@ -164,10 +170,12 @@ export async function runPurchase(opts) {
     const popup = page.context().waitForEvent('page', { timeout: T.checkout }).catch(() => null);
     await page.getByTestId('upgrade-button').first().click();
     const reached = await Promise.race([
-      page.waitForURL(onCheckout, { timeout: T.checkout }).then(() => page, () => null),
+      // The address is enough: Checkout's own load event can take longer than
+      // the timeout (wallet and captcha frames), and the form is waited for next.
+      page.waitForURL(onCheckout, { timeout: T.checkout, waitUntil: 'commit' }).then(() => page, () => null),
       popup.then(async (p) => {
         if (!p) return null;
-        await p.waitForURL(onCheckout, { timeout: T.checkout }).catch(() => {});
+        await p.waitForURL(onCheckout, { timeout: T.checkout, waitUntil: 'commit' }).catch(() => {});
         return onCheckout(p.url()) ? p : null;
       }),
     ]);
@@ -188,7 +196,7 @@ export async function runPurchase(opts) {
 
     // 4. Back in the app, the webhook unlocks Pro.
     try {
-      await page.waitForURL((u) => !onCheckout(u), { timeout: T.back });
+      await page.waitForURL((u) => !onCheckout(u), { timeout: T.back, waitUntil: 'commit' });
     } catch {
       const said = async (f) => (f ? f.locator(FIELD.error).allInnerTexts().catch(() => []) : []);
       const text = [...(await said(page.mainFrame())), ...(form === page.mainFrame() ? [] : await said(form))].join(' ').trim();
