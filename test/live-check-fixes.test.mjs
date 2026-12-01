@@ -173,3 +173,9 @@ test('a static site with no build step needs no source maps: crash reports point
   [r] = await runVerify(sb, { env: {}, files: walk(built), only: ['crash-sourcemaps'], fetch: async () => new Response('', { status: 404 }) });
   assert.equal(r.ok, false);
 });
+
+test('a README that says it’s for my own use reads as just for you', () => {
+  const s = state.initProject(makeApp('focus-timer', { 'index.html': '<!doctype html><title>Focus Timer</title><p>A timer I use for my own study sessions.</p>', 'README.md': '# Focus Timer\n\nA small timer, just for my own study sessions.\n' }));
+  const a = state.summarize(s).profile.audience;
+  assert.equal(a.value, 'personal', JSON.stringify(a));
+});
