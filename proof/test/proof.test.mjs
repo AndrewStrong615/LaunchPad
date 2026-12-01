@@ -89,7 +89,8 @@ test('a purchase run signs up, pays, sees Pro, waits for the cancel, and sees Pr
 test('Stripe’s newer Checkout: the form in a frame, Card folded, Link ticking itself late, slow to wake', async () => {
   // As on a slow machine: the methods show 9 seconds after Subscribe, and Card
   // only opens 12 seconds in, once the frame's script listens.
-  const app = await startFakeApp({ layout: 'frame', showMs: 9000, slowMs: 12000 });
+  // The app reads the plan in the browser after the page loads, as most do.
+  const app = await startFakeApp({ layout: 'frame', showMs: 9000, slowMs: 12000, clientPlan: true });
   try {
     const email = 'liftoff+t3@example.com';
     const out = await runPurchase({
@@ -102,6 +103,7 @@ test('Stripe’s newer Checkout: the form in a frame, Card folded, Link ticking 
     assert.equal(out.ok, true, out.detail);
     assert.equal(app.sessions.get(out.sessionId).paid, true);
     assert.match(out.steps[2].detail, /Paid cs_test_.* with the 4242 test card/);
+    assert.deepEqual(out.steps.map((x) => x.name), ['open', 'sign-up', 'checkout', 'pro', 'cancel', 'locked'], 'Pro unlocks and locks again, read in the browser');
   } finally {
     await app.close();
   }

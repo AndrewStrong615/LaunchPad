@@ -23,15 +23,20 @@ const WALLETS = /^https:\/\/(pay\.google\.com|b\.stripecdn\.com\/stripethirdpart
 const short = (id) => `${id.slice(0, 8)}…${id.slice(-4)}`;
 const CHECKOUT_ID = /\/(cs_(?:test|live)_[A-Za-z0-9]+)/;
 
-// The webhook updates the plan on its own time, so reload until Pro shows (or goes).
+// The webhook updates the plan on its own time, so reload until Pro shows
+// (or goes). Most apps read the plan in the browser after the page loads,
+// so each load gets a few seconds to show it before the next reload. Pro
+// going is seen as the free plan's Upgrade button back with no Pro badge,
+// never as a badge that just hasn't loaded yet.
 async function waitForPro(page, active, timeout) {
   const end = Date.now() + timeout;
   const t0 = Date.now();
+  const sign = page.getByTestId(active ? 'pro-active' : 'upgrade-button');
   for (let i = 0; ; i++) {
-    const n = await page.getByTestId('pro-active').count().catch(() => -1);
-    if ((n > 0) === active && n >= 0) return Math.round((Date.now() - t0) / 1000);
+    if (await visible(sign, [3000, 4000, 5000, 6000][Math.min(i, 3)])) {
+      if (active || !(await page.getByTestId('pro-active').count().catch(() => 1))) return Math.round((Date.now() - t0) / 1000);
+    }
     if (Date.now() > end) return null;
-    await sleep([1000, 2000, 3000, 5000][Math.min(i, 3)]);
     await page.reload({ waitUntil: 'load', timeout: TIMEOUTS.page }).catch(() => {});
   }
 }
@@ -283,7 +288,10 @@ export async function runPurchase(opts) {
 
     // 6. Pro locks again.
     const locked = await waitForPro(page, false, T.pro);
-    if (locked === null) throw new Stop('locked', `The subscription was cancelled, but data-testid="pro-active" was still there after ${T.pro / 1000} seconds. Check that customer.subscription.deleted removes Pro.`);
+    if (locked === null) {
+      const still = await page.getByTestId('pro-active').count().catch(() => 0);
+      throw new Stop('locked', `The subscription was cancelled, but after ${T.pro / 1000} seconds ${still ? 'data-testid="pro-active" was still there' : 'the free plan\'s data-testid="upgrade-button" hadn\'t come back'}. Check that customer.subscription.deleted removes Pro.`);
+    }
     await done('locked', `Pro locked again ${locked ? `${locked} s after cancelling` : 'right away'}`);
     return { ok: true, steps, sessionId, detail: 'Bought, Pro unlocked, cancelled, Pro locked again', blocked: guard.blocked };
   } catch (e) {

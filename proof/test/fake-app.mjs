@@ -38,12 +38,13 @@ const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method
   </script>`;
 
 // opts: { upgrade: true, live: false, unlock: true, lock: true, webhookMs: 1200,
-//         layout: 'page' | 'frame', showMs: 0, slowMs: 0 }. 'frame' is Stripe's newer Checkout: the form
+//         layout: 'page' | 'frame', showMs: 0, slowMs: 0, clientPlan: false }.
+// clientPlan: the app page reads the plan in the browser, 1.5 s after it loads. 'frame' is Stripe's newer Checkout: the form
 // in a frame, several payment methods with Card folded, and Link's opt-in on.
 // showMs: the payment methods show that long after the Subscribe button.
 // slowMs: Card only opens once the frame's script is ready, that long after it loads.
 export async function startFakeApp(opts = {}) {
-  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, layout: 'page', showMs: 0, slowMs: 0, ...opts };
+  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, layout: 'page', showMs: 0, slowMs: 0, clientPlan: false, ...opts };
   const users = new Map(); // email → { pro }
   const sessions = new Map(); // cs id → { email, paid }
   let port;
@@ -90,11 +91,23 @@ export async function startFakeApp(opts = {}) {
       sessions.set(id, { email, paid: false });
       return go(`${checkout()}/c/pay/${id}`);
     }
+    if (url.pathname === '/plan') {
+      const u = email && users.get(email);
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ pro: !!u?.pro, upgrade: !!(o.upgrade && u && !u.pro) }));
+    }
     if (url.pathname === '/' || url.pathname === '/success') {
       const u = email && users.get(email);
       if (!u) {
         return html(`<form method="post" action="/signup"><input data-testid="signup-email" name="email">
           <input data-testid="signup-password" name="password" type="password"><button data-testid="signup-submit">Sign up</button></form>`);
+      }
+      if (o.clientPlan) {
+        return html(`<p>Hi ${esc(email)}</p><div id="plan"></div><script>
+          setTimeout(async () => {
+            const p = await (await fetch('/plan')).json();
+            document.getElementById('plan').innerHTML = p.pro ? '<p data-testid="pro-active">Pro</p>' : p.upgrade ? '<form method="post" action="/upgrade"><button data-testid="upgrade-button">Upgrade</button></form>' : '';
+          }, 1500);
+        </script>`);
       }
       return html(`<p>Hi ${esc(email)}</p>${u.pro ? '<p data-testid="pro-active">Pro</p>' : ''}
         ${o.upgrade && !u.pro ? '<form method="post" action="/upgrade"><button data-testid="upgrade-button">Upgrade</button></form>' : ''}`);
