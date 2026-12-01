@@ -19,6 +19,7 @@ class Stop extends Error {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WALLETS = /^https:\/\/(pay\.google\.com|b\.stripecdn\.com\/stripethirdparty-srv\/[^?#]*\/(ApplePay|AmazonPay|GooglePay)[^/]*\.html)/;
 const short = (id) => `${id.slice(0, 8)}…${id.slice(-4)}`;
 const CHECKOUT_ID = /\/(cs_(?:test|live)_[A-Za-z0-9]+)/;
 
@@ -70,33 +71,54 @@ async function checkoutForm(page, timeout) {
   }
 }
 
+// The frame where the card number field shows, if any.
+async function cardFrame(page) {
+  for (const f of page.frames()) if (await f.locator(FIELD.number).first().isVisible().catch(() => false)) return f;
+  return null;
+}
+
 // Fill Stripe's hosted Checkout with the 4242 card. Returns the frame the form is in.
 async function payWithTestCard(page, email) {
-  const form = await checkoutForm(page, 20000);
+  let form = await checkoutForm(page, 20000);
   if (!form) throw new Error('Stripe Checkout showed no payment form');
-  const card = form.locator(FIELD.number);
+  let card = form.locator(FIELD.number);
   if (!(await visible(card, 3000))) {
-    // Several payment methods are turned on: pick Card.
-    const pick = form.locator('[data-testid="card-accordion-item-button"], button:has-text("Card")')
+    // Several payment methods are turned on: pick Card. Stripe draws the form
+    // in stages, its script may not listen yet when Card shows, and on a slow
+    // machine each takes seconds. So: click Card while it's folded, give it
+    // time to open, and look for the card fields in every frame.
+    const toggle = form.locator('[role=button][data-value="card"], [data-testid="card-accordion-item-button"]');
+    const pick = toggle
+      .or(form.locator('button:has-text("Card")'))
       .or(form.getByRole('button', { name: /^Card\b/ }))
       .or(form.getByRole('radio', { name: /^Card\b/ }))
       .or(form.getByText('Card', { exact: true }));
-    // Stripe draws the form in stages, and its script may not listen yet when
-    // Card shows; on a slow machine each can take seconds. Keep at it: click
-    // Card whenever it's there, until the card fields open.
-    let found = false;
-    const end = Date.now() + 40000;
-    while (Date.now() < end && !(await card.first().isVisible().catch(() => false))) {
-      if (await pick.first().isVisible().catch(() => false)) {
-        found = true;
-        await pick.first().click({ timeout: 5000 }).catch(() => {});
+    let clicks = 0;
+    let lastClick = 0;
+    let open = null;
+    const end = Date.now() + 45000;
+    for (;;) {
+      const there = await cardFrame(page);
+      if (there) {
+        form = there;
+        card = form.locator(FIELD.number);
+        break;
       }
-      await visible(card, 2500);
-    }
-    if (!(await visible(card, 1000))) {
-      // Say what the browser saw, so a change on Stripe's side is quick to place.
-      const where = form === page.mainFrame() ? 'on the page' : `in ${new URL(form.url()).host}'s frame`;
-      throw new Error(`Stripe Checkout showed no card form (payment form ${where}; ${found ? 'picked Card, but no card number field appeared' : 'found no Card option to pick'})`);
+      if (Date.now() > end) {
+        // Say what the browser saw, so a change on Stripe's side is quick to place.
+        const where = form === page.mainFrame() ? 'on the page' : `in ${new URL(form.url()).host}'s frame`;
+        let fields = 0;
+        for (const f of page.frames()) fields += await f.locator(FIELD.number).count().catch(() => 0);
+        const state = clicks ? `clicked Card ${clicks} time${clicks === 1 ? '' : 's'}; it shows as ${open === 'true' ? 'open' : open === 'false' ? 'closed' : 'neither open nor closed'}; ${fields ? `${fields} card number field${fields === 1 ? '' : 's'} on the page, none visible` : 'no card number field on the page'}` : 'found no Card option to pick';
+        throw new Error(`Stripe Checkout showed no card form (payment form ${where}; ${state})`);
+      }
+      open = await toggle.first().getAttribute('aria-expanded', { timeout: 500 }).catch(() => null);
+      if (open !== 'true' && Date.now() - lastClick > 6000 && (await pick.first().isVisible().catch(() => false))) {
+        await pick.first().click({ timeout: 5000 }).catch(() => {});
+        clicks++;
+        lastClick = Date.now();
+      }
+      await sleep(1000);
     }
   }
   const emailField = form.locator(FIELD.email).first();
@@ -151,6 +173,9 @@ export async function runPurchase(opts) {
     signal?.addEventListener('abort', () => browser?.close().catch(() => {}), { once: true });
     const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, viewport: { width: 1280, height: 800 }, locale: 'en-US' });
     context.setDefaultTimeout(T.page);
+    // The test pays by card: Checkout's wallet buttons (Google Pay, Apple
+    // Pay, Amazon Pay) are frames it never uses, and heavy on a small machine.
+    await context.route(WALLETS, (r) => r.abort()).catch(() => {});
     page = await context.newPage();
 
     // 1. Open the app.
