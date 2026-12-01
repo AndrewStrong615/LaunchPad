@@ -1175,7 +1175,7 @@ export function createApp(ctx) {
       if (m[2]) return send(res, 200, badgeSvg(badgeNow(ctx, ref.uid, state)), 'image/svg+xml; charset=utf-8', { ...PUBLIC_CACHE, 'cross-origin-resource-policy': 'cross-origin' });
       // A click from the app's site: count each visitor once every 10 minutes, not crawlers.
       try {
-        if (BOT.test(String(req.headers['user-agent'] || ''))) throw new Error('bot');
+        if (req.wasHead || BOT.test(String(req.headers['user-agent'] || ''))) throw new Error('not a visit');
         limit(`click:${m[1]}:${clientOf(req)}`, 1, 600000);
         limit(`clicks:${m[1]}`, 500, 3600000);
         countClick(ctx, ref.uid, ref.slug);
@@ -1188,6 +1188,13 @@ export function createApp(ctx) {
   // ---------- the handler ----------
 
   return async function handle(req, res) {
+    // HEAD is GET without the body (uptime monitors and link checkers use
+    // it). Node already leaves the body out of this response, decided when
+    // it was made, so the request is routed as a GET.
+    if (req.method === 'HEAD') {
+      req.method = 'GET';
+      req.wasHead = true;
+    }
     const origin = originOf();
     // "//" would read as an address with no host and throw outside the try
     // below, leaving the request open: extra slashes at the start are one.
