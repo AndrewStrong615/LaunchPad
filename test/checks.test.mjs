@@ -431,6 +431,25 @@ test('emails: Resend and Postmark say what was delivered; a quiet month fails', 
   assert.equal(by['email-flows'].ok, true, by['email-flows'].detail);
 });
 
+test('ana-events says when the code never sends the event it waits for', async () => {
+  const files = (upgrade) => ({
+    'package.json': { name: 'e', dependencies: { next: '15', stripe: '17', 'posthog-js': '1' } },
+    'app/api/checkout/route.ts': "await stripe.checkout.sessions.create({ mode: 'subscription' });\n",
+    'app/signup/page.tsx': "track('signed_up');\n",
+    ...(upgrade ? { 'app/app/page.tsx': 'posthog.capture("upgraded_to_pro", { plan: "pro" });\n' } : {}),
+  });
+  const env = { POSTHOG_PERSONAL_API_KEY: 'phx_x' };
+  const seen = (names) => fakeFetch({ 'GET https://us.posthog.com/api/projects/1/event_definitions/?limit=200': { results: names.map((name) => ({ name })) } });
+  const state = (dir) => appState(dir, { liveUrl: 'https://e.app', auth: 'supabase', config: { 'posthog.project': '1' }, profile: { features: { accounts: true, payments: true } } });
+  let by = await run(state(makeApp('events-unsent', files(false))), ['ana-events'], { env, fetch: seen(['signed_up']) });
+  assert.equal(by['ana-events'].ok, false);
+  assert.match(by['ana-events'].detail, /the code never sends upgraded_to_pro: track upgraded_to_pro when someone's Pro first unlocks/);
+  by = await run(state(makeApp('events-sent', files(true))), ['ana-events'], { env, fetch: seen(['signed_up']) });
+  assert.match(by['ana-events'].detail, /^PostHog has never seen upgraded_to_pro$/, 'in the code: it just hasn’t happened yet');
+  by = await run(state(makeApp('events-both', files(true))), ['ana-events'], { env, fetch: seen(['signed_up', 'upgraded_to_pro']) });
+  assert.equal(by['ana-events'].ok, true, by['ana-events'].detail);
+});
+
 test('Stripe’s billing portal, alerts, PostHog events and Sentry rules', async () => {
   const dir = makeApp('portal', {
     'package.json': { name: 'p', dependencies: { next: '15', stripe: '17', '@sentry/nextjs': '9' } },
