@@ -159,3 +159,17 @@ test('a Service details value the server turns down stays marked, with why, next
   assert.match(card, /value: C\.svcErr\[errKey\(k\)\] \? C\.svcErr\[errKey\(k\)\]\.value : app\.config\[k\] \|\| ''/);
   assert.match(card, /value\.trim\(\) \? `Saved \$\{k\}` : `Cleared \$\{k\}`/);
 });
+
+test('a static site with no build step needs no source maps: crash reports point at its own lines', async () => {
+  const plain = makeApp('plain-static', { 'index.html': '<!doctype html><title>Mini</title><script src="app.js"></script>', 'app.js': 'console.log(1)\n' });
+  const s = state.initProject(plain);
+  assert.equal(s.framework, 'Static site');
+  let [r] = await runVerify(s, { env: {}, files: walk(plain), only: ['crash-sourcemaps'], fetch: async () => new Response('', { status: 404 }) });
+  assert.equal(r.ok, true, r.detail);
+  assert.match(r.detail, /nothing is bundled or minified/);
+  // One that builds with Vite still needs them uploaded.
+  const built = makeApp('vite-static', { 'index.html': '<!doctype html><title>Mini</title>', 'package.json': { name: 'v', scripts: { build: 'vite build' } }, 'vite.config.js': 'export default {}\n' });
+  const sb = { ...state.initProject(built), framework: 'Static site' };
+  [r] = await runVerify(sb, { env: {}, files: walk(built), only: ['crash-sourcemaps'], fetch: async () => new Response('', { status: 404 }) });
+  assert.equal(r.ok, false);
+});

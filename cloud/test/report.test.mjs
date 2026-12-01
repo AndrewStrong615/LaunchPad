@@ -369,3 +369,22 @@ test("Liftoff's purchase test goes in the report, screenshots and all", async ()
     await t.stop();
   }
 });
+
+test('a score of 100 is reachable: a check only the owner can confirm counts in full once ticked', async () => {
+  const { checklistFor } = await import('../../lib/catalog.mjs');
+  const { featuresOf } = await import('../../lib/profile.mjs');
+  const a0 = app({ framework: 'Static site', liveUrl: 'https://mini.vercel.app', integrations: { vercel: true }, profile: { audience: 'personal', set: {} } });
+  const ids = checklistFor(a0.platforms, featuresOf(a0)).map((c) => c.id);
+  assert.ok(ids.includes('sec-confirm'), 'every app has the check Liftoff has no way to prove');
+  // Everything proven, and sec-confirm ticked by the owner.
+  const all = Object.fromEntries(ids.map((id) => [id, id === 'sec-confirm' ? { done: true, by: 'you', at: daysAgo(1) } : proven()]));
+  const a = assess({ ...a0, checklist: all }, { now: NOW, uses: { hosting: 'vercel' } });
+  assert.equal(statusOf(a, 'sec-confirm').status, 'reported');
+  assert.equal(statusOf(a, 'sec-confirm').ownerOnly, true);
+  assert.equal(a.counts.confirmed, 1);
+  assert.equal(a.score, 100);
+  // A check Liftoff could prove, ticked by hand, still counts half.
+  const hand = assess({ ...a0, checklist: { ...all, 'ci-tests': { done: true, by: 'you', at: daysAgo(1) } } }, { now: NOW, uses: { hosting: 'vercel' } });
+  assert.equal(statusOf(hand, 'ci-tests').ownerOnly, false);
+  assert.ok(hand.score < 100, String(hand.score));
+});

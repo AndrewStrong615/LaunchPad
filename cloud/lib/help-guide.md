@@ -92,6 +92,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 - *Make the report* (Report tab) runs every check again and saves a dated page anyone with the link can open.
 - It says **Launch certified** only when the app is a web app and every required check was proven by Liftoff in the last 30 days: the live site answers, HTTPS with redirects, `/privacy` and `/terms` load, no secret keys in the code, and for apps that sell through Stripe, the webhook rejects unsigned requests and the purchase test passed; for Supabase apps that save data, row-level security is on. Ticking by hand doesn't count.
+- **The score** (out of 100): each check Liftoff proved counts in full, a check ticked by hand or by {assistant} counts half, and failing or open checks count nothing. A few checks Liftoff has no way to check (like your AI spend caps, or that Liftoff asks before money, DNS or store actions) count in full once you tick them, so an app with everything done reaches 100.
 - The report never shows why a check failed; you see that on the Checks tab.
 - **The badge**: the card gives code to paste into your site. It shows "launch certified" while that's true, otherwise "launch report". While the app is watched, it follows the daily checks.
 - You can take a report down; its link stops working.
