@@ -11,7 +11,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method="post" action="/c/pay/${id}" target="_top">
   <input id="linkAuthentication-emailInput" name="email" value="${esc(email)}">
   <div data-testid="payment-accordion-wrapper" id="methods"${showMs ? ' hidden' : ''}>
-    <div role="button" tabindex="0" id="pick-card">Card <span>Visa Mastercard</span></div>
+    <div role="button" tabindex="0" id="pick-card" data-value="card" aria-expanded="false">Card <span>Visa Mastercard</span></div>
     <div id="card" hidden>
       <input id="payment-numberInput" name="number" autocomplete="cc-number"><input id="payment-expiryInput" name="expiry">
       <input id="payment-cvcInput" name="cvc"><input id="payment-nameInput" name="name"><input id="payment-postalCodeInput" name="postalCode">
@@ -23,7 +23,7 @@ const FRAME_FORM = (id, email, { showMs = 0, slowMs = 0 } = {}) => `<form method
   <button type="submit" data-testid="payment-form-submit-button">Subscribe</button></form>
   <script>
     setTimeout(() => { document.getElementById('methods').hidden = false; }, ${Number(showMs) || 0});
-    setTimeout(() => document.getElementById('pick-card').addEventListener('click', () => { document.getElementById('card').hidden = false; }), ${Number(slowMs) || 0});
+    setTimeout(() => document.getElementById('pick-card').addEventListener('click', (e) => { document.getElementById('card').hidden = false; e.currentTarget.setAttribute('aria-expanded', 'true'); }), ${Number(slowMs) || 0});
   </script>`;
 
 // opts: { upgrade: true, live: false, unlock: true, lock: true, webhookMs: 1200,
