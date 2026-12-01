@@ -39,27 +39,66 @@ async function visible(locator, timeout) {
   return locator.first().waitFor({ state: 'visible', timeout }).then(() => true, () => false);
 }
 
-// Fill Stripe's hosted Checkout page. Field ids are Stripe's own.
-async function payWithTestCard(page, email) {
-  const card = page.locator('#cardNumber');
-  if (!(await visible(card, 8000))) {
-    // Checkout shows a payment method list when the account has several turned on.
-    const pick = page.locator('[data-testid="card-accordion-item-button"], button:has-text("Card")');
-    if (await visible(pick, 2000)) await pick.first().click();
-    if (!(await visible(card, 8000))) throw new Error("Stripe Checkout showed no card form");
+// Stripe's hosted Checkout comes in two builds. The older one has the card
+// fields on the page itself (#cardNumber); the newer one draws the whole form
+// in a Stripe Elements frame (#payment-numberInput). Either may list several
+// payment methods first, with Card folded. Field ids are Stripe's own.
+const FIELD = {
+  number: '#cardNumber, #payment-numberInput',
+  expiry: '#cardExpiry, #payment-expiryInput',
+  cvc: '#cardCvc, #payment-cvcInput',
+  name: '#billingName, #payment-nameInput',
+  zip: '#billingPostalCode, #payment-postalCodeInput',
+  email: '#email, #linkAuthentication-emailInput',
+  // Saving the card to Link would ask for a phone number.
+  link: '#enableStripePass, #payment-linkOptInInput',
+  submit: '[data-testid="hosted-payment-submit-button"], [data-testid="payment-form-submit-button"], .SubmitButton, button[type=submit]',
+  error: '[role=alert], .FieldError, .Notice, .p-FieldError',
+};
+const FORM = [FIELD.number, '[data-testid="payment-accordion-wrapper"]', '[data-testid="card-accordion-item-button"]', '[data-testid="hosted-payment-submit-button"]', '[data-testid="payment-form-submit-button"]'].join(', ');
+
+// The frame that holds Checkout's payment form: the page itself, or Stripe's
+// Elements frame inside it.
+async function checkoutForm(page, timeout) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    for (const f of page.frames()) {
+      if (await f.locator(FORM).first().isVisible().catch(() => false)) return f;
+    }
+    if (Date.now() > end) return null;
+    await sleep(250);
   }
-  const emailField = page.locator('#email');
-  if (await emailField.isEditable({ timeout: 1000 }).catch(() => false)) await emailField.fill(email);
-  await card.fill('4242 4242 4242 4242');
-  await page.locator('#cardExpiry').fill('12 / 34');
-  await page.locator('#cardCvc').fill('123');
-  const name = page.locator('#billingName');
+}
+
+// Fill Stripe's hosted Checkout with the 4242 card. Returns the frame the form is in.
+async function payWithTestCard(page, email) {
+  const form = await checkoutForm(page, 20000);
+  if (!form) throw new Error('Stripe Checkout showed no payment form');
+  const card = form.locator(FIELD.number);
+  if (!(await visible(card, 3000))) {
+    // Several payment methods are turned on: pick Card.
+    const pick = form.locator('[data-testid="card-accordion-item-button"], button:has-text("Card")')
+      .or(form.getByRole('button', { name: /^Card\b/ }))
+      .or(form.getByRole('radio', { name: /^Card\b/ }));
+    if (await visible(pick, 3000)) await pick.first().click();
+    if (!(await visible(card, 8000))) throw new Error('Stripe Checkout showed no card form');
+  }
+  const emailField = form.locator(FIELD.email).first();
+  if (await emailField.isEditable({ timeout: 1000 }).catch(() => false)) {
+    if (!(await emailField.inputValue().catch(() => ''))) await emailField.fill(email);
+  }
+  await card.first().fill('4242 4242 4242 4242');
+  await form.locator(FIELD.expiry).first().fill('12 / 34');
+  await form.locator(FIELD.cvc).first().fill('123');
+  const name = form.locator(FIELD.name).first();
   if (await name.isVisible().catch(() => false)) await name.fill('Liftoff Test');
-  const zip = page.locator('#billingPostalCode');
+  const zip = form.locator(FIELD.zip).first();
   if (await zip.isVisible().catch(() => false)) await zip.fill('10001');
-  // Don't sign the test user up for Link (it would ask for a phone number).
-  const link = page.locator('#enableStripePass');
-  if (await link.isChecked({ timeout: 500 }).catch(() => false)) await link.uncheck().catch(() => {});
+  const link = form.locator(FIELD.link).first();
+  if (await link.isChecked({ timeout: 500 }).catch(() => false)) {
+    await link.uncheck().catch(() => link.click({ force: true }).catch(() => {}));
+  }
+  return form;
 }
 
 // opts: { chromium, url, email, password, allowPrivate, checkoutHost, timeouts,
@@ -138,19 +177,21 @@ export async function runPurchase(opts) {
     if (!m) throw new Stop('checkout', `Couldn't read the Checkout Session id from ${page.url()}`);
     sessionId = m[1];
     if (sessionId.startsWith('cs_live_')) throw new Stop('checkout', 'Upgrade opened a LIVE Stripe Checkout. Liftoff never pays for real: point preview.url at a deploy that uses Stripe test keys.', { refused: true });
+    let form;
     try {
-      await payWithTestCard(page, email);
+      form = await payWithTestCard(page, email);
     } catch (e) {
       throw new Stop('checkout', `Couldn't fill Stripe Checkout: ${e.message.split('\n')[0]}`);
     }
     const filled = await shoot();
-    await page.locator('[data-testid="hosted-payment-submit-button"], .SubmitButton, button[type=submit]').first().click();
+    await form.locator(FIELD.submit).first().click();
 
     // 4. Back in the app, the webhook unlocks Pro.
     try {
       await page.waitForURL((u) => !onCheckout(u), { timeout: T.back });
     } catch {
-      const text = (await page.locator('[role=alert], .FieldError, .Notice').allInnerTexts().catch(() => [])).join(' ').trim();
+      const said = async (f) => (f ? f.locator(FIELD.error).allInnerTexts().catch(() => []) : []);
+      const text = [...(await said(page.mainFrame())), ...(form === page.mainFrame() ? [] : await said(form))].join(' ').trim();
       throw new Stop('checkout', `Stripe Checkout didn't send the buyer back to the app within ${T.back / 1000} seconds${text ? `: ${text.slice(0, 200)}` : ''}`);
     }
     steps.push({ name: 'checkout', ok: true, detail: `Paid ${short(sessionId)} with the 4242 test card`, shot: filled });

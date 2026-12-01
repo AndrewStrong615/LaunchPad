@@ -5,9 +5,28 @@ import http from 'node:http';
 const page = (body) => `<!doctype html><html><head><meta charset="utf-8"><title>Shop</title></head><body>${body}</body></html>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// opts: { upgrade: true, live: false, unlock: true, lock: true, webhookMs: 1200 }
+// Stripe's newer hosted Checkout: the whole form in a Stripe Elements frame,
+// payment methods listed with Card folded, Link's opt-in ticked (it would ask
+// for a phone number). The form posts to the top window, as Stripe's does.
+const FRAME_FORM = (id, email) => `<form method="post" action="/c/pay/${id}" target="_top">
+  <input id="linkAuthentication-emailInput" name="email" value="${esc(email)}">
+  <div data-testid="payment-accordion-wrapper">
+    <div role="button" tabindex="0" id="pick-card" onclick="document.getElementById('card').hidden = false">Card <span>Visa Mastercard</span></div>
+    <div id="card" hidden>
+      <input id="payment-numberInput" name="number" autocomplete="cc-number"><input id="payment-expiryInput" name="expiry">
+      <input id="payment-cvcInput" name="cvc"><input id="payment-nameInput" name="name"><input id="payment-postalCodeInput" name="postalCode">
+      <label><input type="checkbox" id="payment-linkOptInInput" name="linkOptIn" checked> Save my information for faster checkout</label>
+    </div>
+    <div role="button" tabindex="0">Cash App Pay</div>
+    <div role="button" tabindex="0">Klarna</div>
+  </div>
+  <button type="submit" data-testid="payment-form-submit-button">Subscribe</button></form>`;
+
+// opts: { upgrade: true, live: false, unlock: true, lock: true, webhookMs: 1200,
+//         layout: 'page' | 'frame' }. 'frame' is Stripe's newer Checkout: the form
+// in a frame, several payment methods with Card folded, and Link's opt-in on.
 export async function startFakeApp(opts = {}) {
-  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, ...opts };
+  const o = { upgrade: true, live: false, unlock: true, webhookMs: 1200, layout: 'page', ...opts };
   const users = new Map(); // email → { pro }
   const sessions = new Map(); // cs id → { email, paid }
   let port;
@@ -29,12 +48,15 @@ export async function startFakeApp(opts = {}) {
       const id = url.pathname.split('/')[3];
       const s = sessions.get(id);
       if (!s) return res.writeHead(404).end();
+      if (url.pathname.startsWith('/c/form/')) return html(FRAME_FORM(id, s.email));
       if (req.method === 'POST') {
-        if (form.get('cardNumber') !== '4242 4242 4242 4242') return html('<div role="alert">Your card was declined.</div>');
+        if ((form.get('cardNumber') || form.get('number')) !== '4242 4242 4242 4242') return html('<div role="alert">Your card was declined.</div>');
+        if (form.get('linkOptIn')) return html('<div role="alert">Enter a mobile number to save your details with Link.</div>');
         s.paid = true;
         if (o.unlock) setTimeout(() => { users.get(s.email).pro = true; }, o.webhookMs);
         return go(`${app()}/success?session_id=${id}`);
       }
+      if (o.layout === 'frame') return html(`<h1>Subscribe to Pro</h1><iframe src="/c/form/${id}" width="600" height="600" title="Secure payment input frame"></iframe>`);
       return html(`<form method="post"><input id="email" name="email" value="${esc(s.email)}" readonly>
         <input id="cardNumber" name="cardNumber"><input id="cardExpiry" name="cardExpiry"><input id="cardCvc" name="cardCvc">
         <input id="billingName" name="billingName"><input id="billingPostalCode" name="billingPostalCode">
