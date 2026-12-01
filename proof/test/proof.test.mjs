@@ -86,8 +86,9 @@ test('a purchase run signs up, pays, sees Pro, waits for the cancel, and sees Pr
   }
 });
 
-test('Stripe’s newer Checkout: the form in a frame, Card folded, Link’s opt-in on', async () => {
-  const app = await startFakeApp({ layout: 'frame' });
+test('Stripe’s newer Checkout: the form in a frame, Card folded, Link’s opt-in on, slow to wake', async () => {
+  // Card only opens 2.5 seconds after the list shows, as on a slow machine.
+  const app = await startFakeApp({ layout: 'frame', slowMs: 2500 });
   try {
     const email = 'liftoff+t3@example.com';
     const out = await runPurchase({
