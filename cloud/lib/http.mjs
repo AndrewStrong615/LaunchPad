@@ -1,4 +1,5 @@
 // Small HTTP helpers: responses with security headers, bodies with size limits, cookies.
+import crypto from 'node:crypto';
 
 const CSP_PARTS = [
   "default-src 'self'",
@@ -43,6 +44,28 @@ export function send(res, status, body, type = 'application/json; charset=utf-8'
   if (res.headersSent) return;
   res.writeHead(status, headers(type, extra));
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
+}
+
+// An answer's tag (its ETag, without the quotes): the same answer, the same tag.
+export const tagOf = (text) => crypto.createHash('sha1').update(text).digest('base64url').slice(0, 20);
+
+// Whether the page already has the answer tagged `etag` (If-None-Match, which
+// a proxy that compresses the answer may have turned into a weak W/"…" tag).
+export const hasTag = (req, etag) => String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
+
+// A GET answer with its tag. The pages' background refreshes send back the
+// tag they have, and get 304 and no body when nothing changed, so a refresh
+// that finds nothing new costs a few bytes instead of the whole answer.
+export function sendTagged(req, res, body, etag = null) {
+  if (res.headersSent) return;
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const tag = etag || `"${tagOf(text)}"`;
+  if (hasTag(req, tag)) {
+    res.writeHead(304, { etag: tag, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    return res.end();
+  }
+  res.writeHead(200, headers('application/json; charset=utf-8', { etag: tag }));
+  res.end(text);
 }
 
 export function redirect(res, location, extra = {}) {

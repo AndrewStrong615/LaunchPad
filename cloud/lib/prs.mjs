@@ -17,11 +17,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CHECKLIST } from '../../lib/catalog.mjs';
 import { scanSecrets, storeScan } from '../../lib/scan.mjs';
-import { extractTarGz } from './archive.mjs';
 import { HttpError } from './http.mjs';
 import { githubToken } from './importer.mjs';
 import { noteRefusal } from './github-auth.mjs';
 import { readJson, writeJson } from './store.mjs';
+import { owned } from './code-worker.mjs';
+import { workersOf } from './workers.mjs';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -227,20 +228,21 @@ export class PullChecks {
     const tmp = ctx.store.tmpDir();
     try {
       const tarball = await ctx.github.downloadTarball(token, owner, repo, sha, ctx.config.maxSourceBytes);
-      const dir = path.join(tmp, 'src');
-      extractTarGz(tarball, dir, { maxBytes: ctx.config.maxSourceBytes, maxFiles: ctx.config.maxSourceFiles });
       const changed = new Set();
       for (let page = 1; page <= FILE_PAGES; page++) {
         const files = await ctx.github.api(token, `/repos/${enc(owner)}/${enc(repo)}/pulls/${enc(pr.number)}/files?per_page=100&page=${page}`);
         for (const f of Array.isArray(files) ? files : []) if (f.status !== 'removed' && f.filename) changed.add(String(f.filename));
         if (!Array.isArray(files) || files.length < 100) break;
       }
-      entry.problems = problemsIn(state, dir, changed);
+      // Unpacked and read on a worker thread (lib/workers.mjs).
+      const limits = { maxBytes: ctx.config.maxSourceBytes, maxFiles: ctx.config.maxSourceFiles };
+      const data = owned(tarball);
+      entry.problems = await workersOf(ctx).run('pr', { tarball: data, dir: path.join(tmp, 'src'), limits, state, changed: [...changed] }, { transfer: [data.buffer] });
       entry.result = entry.problems.length ? 'problems' : 'ok';
     } catch (e) {
       entry.detail = clip(`Couldn’t check this pull request: ${e.message}`, 300);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
     }
     if (entry.result === 'error') await status('error', 'Liftoff couldn’t check this pull request. It tries again on the next commit.');
     else await status(entry.problems.length ? 'failure' : 'success', statusText(entry.problems));

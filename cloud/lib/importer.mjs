@@ -8,25 +8,15 @@ import { cleanName, placeholderName } from '../../lib/identity.mjs';
 import { refreshState, shallowFiles } from '../../lib/state.mjs';
 import { applyScan, scanSecrets, storeScan, walk } from '../../lib/scan.mjs';
 import { sellsIn } from '../../lib/money.mjs';
-import { extractTarGz, extractZip, ArchiveError, codeSize } from './archive.mjs';
+import { ArchiveError, codeSize } from './archive.mjs';
 import { parseRepoUrl } from './github.mjs';
 import { HttpError } from './http.mjs';
 import { withGitHub } from './github-auth.mjs';
+import { owned } from './code-worker.mjs';
+import { workersOf } from './workers.mjs';
 
 // The token Liftoff uses for GitHub (lib/github-auth.mjs), here for the many callers that import it from this file.
 export { githubToken } from './github-auth.mjs';
-
-function countFiles(dir) {
-  let n = 0;
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(path.join(d, e.name));
-      else n++;
-    }
-  };
-  walk(dir);
-  return n;
-}
 
 // Scans that run on the imported copy: App Store pre-scan and secrets in code.
 export function scanSource(state) {
@@ -74,49 +64,115 @@ export function applyIdentity(state, detected) {
   return state;
 }
 
+// Imports and rescans in progress, by `${uid}/${slug}`: one at a time per
+// app, and a new app's name is taken from the moment its code is unpacked.
+const busy = new Map();
+// GitHub imports in progress, by `${uid}/${owner/repo}` (lowercase): a second
+// import of the same repository joins the first app instead of making another.
+const fetching = new Map();
+
+function oneAtATime(uid, slug, fn) {
+  const key = `${uid}/${slug}`;
+  const before = busy.get(key) || Promise.resolve();
+  const mine = before.catch(() => {}).then(fn);
+  const tail = mine.catch(() => {});
+  busy.set(key, tail);
+  tail.then(() => {
+    if (busy.get(key) === tail) busy.delete(key);
+  });
+  return mine;
+}
+
 function uniqueSlug(store, uid, base) {
   const taken = new Set(store.listApps(uid));
+  for (const key of busy.keys()) if (key.startsWith(`${uid}/`)) taken.add(key.slice(uid.length + 1));
   let slug = slugify(base).slice(0, 50) || 'app';
   if (!taken.has(slug)) return slug;
   for (let i = 2; ; i++) if (!taken.has(`${slug}-${i}`)) return `${slug}-${i}`;
 }
 
 function sameGithubApp(store, uid, fullName) {
+  const pending = fetching.get(`${uid}/${fullName.toLowerCase()}`);
+  if (pending) return pending;
   return store.listApps(uid).find((slug) => {
     const s = store.loadApp(uid, slug);
     return s?.source?.type === 'github' && s.source.fullName.toLowerCase() === fullName.toLowerCase();
   });
 }
 
+// Everything reading the code at `root` does to the app's state (or a new
+// one): what detection finds, the steps and checks that fit, its own name
+// and logo, and the scans. `source`, for a new copy of the code: where it
+// came from. A plain function of plain data, so it runs on a worker thread
+// (lib/code-worker.mjs).
+export function readApp(existing, root, slug, source = null) {
+  const detected = detectProject(root);
+  const state = refreshState(existing, detected, shallowFiles(root));
+  state.root = root;
+  state.size = codeSize(root);
+  state.slug = slug;
+  if (source) {
+    if (source.type === 'github') state.config['github.repo'] ||= source.fullName;
+    state.source = { ...source, importedAt: new Date().toISOString() };
+  }
+  applyIdentity(state, detected);
+  scanSource(state);
+  const where = source?.type === 'github' ? `${source.fullName}@${source.ref}` : source?.filename;
+  state.log.push({ at: new Date().toISOString(), msg: source ? `${existing ? 'Rescanned' : 'Imported'} ${where}: ${state.framework}, ${state.platforms.join(', ')}` : 'Rescanned the uploaded code' });
+  return state;
+}
+
+// Read the app's code on a worker thread and save what it found. The save
+// waits for nothing else to have changed the app meanwhile (a tick, an
+// answer, a run's step): if something did, the code is read again into the
+// newer state. After three tries it's read here, where nothing can come between.
+async function readAndSave(ctx, uid, slug, source = null) {
+  const { store } = ctx;
+  const root = store.sourceDir(uid, slug);
+  for (let tries = 0; tries < 3; tries++) {
+    const before = store.rawApp(uid, slug);
+    const state = await workersOf(ctx).run('read', { state: before ? JSON.parse(before) : null, root, slug, source });
+    if (store.rawApp(uid, slug) === before) return store.saveApp(uid, state);
+  }
+  return store.saveApp(uid, readApp(store.loadApp(uid, slug), root, slug, source));
+}
+
+// Unpack the code on a worker thread into a new folder: how many files, and
+// the name detection gives the app.
+async function unpack(ctx, kind, bytes, dest) {
+  const { config } = ctx;
+  const data = owned(bytes);
+  try {
+    return await workersOf(ctx).run('unpack', { kind, bytes: data, dest, limits: { maxBytes: config.maxSourceBytes, maxFiles: config.maxSourceFiles } }, { transfer: [data.buffer] });
+  } catch (e) {
+    if (e instanceof ArchiveError) throw new HttpError(400, e.message);
+    throw e;
+  }
+}
+
 // Move freshly unpacked code into place and build or refresh the app's state.
-function finish(store, uid, tmpSrc, source, slug = null) {
-  if (!fs.existsSync(tmpSrc) || countFiles(tmpSrc) === 0) throw new HttpError(400, 'No files found. Leave node_modules and build output out, but include the app itself.');
-  const first = detectProject(tmpSrc);
+async function finish(ctx, uid, tmpSrc, unpacked, source, slug = null) {
+  const { store } = ctx;
+  if (!unpacked.files) throw new HttpError(400, 'No files found. Leave node_modules and build output out, but include the app itself.');
   // With no package name to go on, detection names the app after its folder
   // ("src"); a starter's name ("my-app") says no more.
   const fallbackName = source.repo || String(source.filename || 'app').replace(/\.zip$/i, '');
-  slug ||= (source.type === 'github' && sameGithubApp(store, uid, source.fullName)) || uniqueSlug(store, uid, placeholderName(first.slug) ? fallbackName : first.slug);
-  const dest = store.sourceDir(uid, slug);
-  fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-  const old = fs.existsSync(dest) ? `${dest}.old-${Date.now()}` : null;
-  if (old) fs.renameSync(dest, old);
-  fs.renameSync(tmpSrc, dest);
-  if (old) fs.rmSync(old, { recursive: true, force: true });
-
-  const existing = store.loadApp(uid, slug);
-  const detected = detectProject(dest);
-  const state = refreshState(existing, detected, shallowFiles(dest));
-  state.root = dest;
-  state.size = codeSize(dest);
-  state.slug = slug;
-  if (source.type === 'github') state.config['github.repo'] ||= source.fullName;
-  state.source = { ...source, importedAt: new Date().toISOString() };
-  applyIdentity(state, detected);
-  scanSource(state);
-  const where = source.type === 'github' ? `${source.fullName}@${source.ref}` : source.filename;
-  state.log.push({ at: new Date().toISOString(), msg: `${existing ? 'Rescanned' : 'Imported'} ${where}: ${state.framework}, ${state.platforms.join(', ')}` });
-  store.saveApp(uid, state);
-  return state;
+  slug ||= (source.type === 'github' && sameGithubApp(store, uid, source.fullName)) || uniqueSlug(store, uid, placeholderName(unpacked.slug) ? fallbackName : unpacked.slug);
+  const repoKey = source.type === 'github' ? `${uid}/${source.fullName.toLowerCase()}` : null;
+  if (repoKey && !fetching.has(repoKey)) fetching.set(repoKey, slug);
+  try {
+    return await oneAtATime(uid, slug, async () => {
+      const dest = store.sourceDir(uid, slug);
+      fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
+      const old = fs.existsSync(dest) ? `${dest}.old-${Date.now()}` : null;
+      if (old) fs.renameSync(dest, old);
+      fs.renameSync(tmpSrc, dest);
+      if (old) await fs.promises.rm(old, { recursive: true, force: true }).catch(() => {});
+      return readAndSave(ctx, uid, slug, source);
+    });
+  } finally {
+    if (repoKey && fetching.get(repoKey) === slug) fetching.delete(repoKey);
+  }
 }
 
 // `isPrivate`: what a rescan knows about the repository already. A public one
@@ -140,8 +196,9 @@ export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = '
   }, { anonymous: isPrivate !== true });
   const tmp = store.tmpDir();
   try {
-    extractTarGz(tarball, path.join(tmp, 'src'), { maxBytes: config.maxSourceBytes, maxFiles: config.maxSourceFiles });
-    return finish(store, uid, path.join(tmp, 'src'), {
+    const src = path.join(tmp, 'src');
+    const unpacked = await unpack(ctx, 'tar', tarball, src);
+    return await finish(ctx, uid, src, unpacked, {
       type: 'github',
       owner: info.owner.login,
       repo: info.name,
@@ -152,25 +209,20 @@ export async function importFromGitHub(ctx, uid, { url, ref, slug = null, by = '
       private: !!info.private,
       commit,
     }, slug);
-  } catch (e) {
-    if (e instanceof ArchiveError) throw new HttpError(400, e.message);
-    throw e;
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-export function importFromZip({ store, config }, uid, buffer, filename, slug = null) {
-  const tmp = store.tmpDir();
+export async function importFromZip(ctx, uid, buffer, filename, slug = null) {
+  const tmp = ctx.store.tmpDir();
   try {
     const name = String(filename || 'app.zip').replace(/[^\w .()-]/g, '').slice(0, 120) || 'app.zip';
-    const { bytes } = extractZip(buffer, path.join(tmp, 'src'), { maxBytes: config.maxSourceBytes, maxFiles: config.maxSourceFiles });
-    return finish(store, uid, path.join(tmp, 'src'), { type: 'upload', filename: name, bytes }, slug);
-  } catch (e) {
-    if (e instanceof ArchiveError) throw new HttpError(400, e.message);
-    throw e;
+    const src = path.join(tmp, 'src');
+    const unpacked = await unpack(ctx, 'zip', buffer, src);
+    return await finish(ctx, uid, src, unpacked, { type: 'upload', filename: name, bytes: unpacked.bytes }, slug);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -179,13 +231,5 @@ export async function rescan(ctx, uid, slug, { by = 'you' } = {}) {
   const state = ctx.store.loadApp(uid, slug);
   if (!state) throw new HttpError(404, 'No such app');
   if (state.source?.type === 'github') return importFromGitHub(ctx, uid, { url: state.source.fullName, ref: state.source.ref, slug, by, isPrivate: state.source.private });
-  const detected = detectProject(state.root);
-  refreshState(state, detected, shallowFiles(state.root));
-  applyIdentity(state, detected);
-  state.root = ctx.store.sourceDir(uid, slug);
-  state.size = codeSize(state.root);
-  state.slug = slug;
-  scanSource(state);
-  state.log.push({ at: new Date().toISOString(), msg: 'Rescanned the uploaded code' });
-  return ctx.store.saveApp(uid, state);
+  return oneAtATime(uid, slug, () => readAndSave(ctx, uid, slug));
 }

@@ -13,7 +13,7 @@ import { DEFAULT_TOKENS_PER_USD, aiProblem, fromTokens, isAiError, scrubAi, scru
 import { sandboxEnvPlan, syncVault } from './accounts.mjs';
 import { githubToken } from './importer.mjs';
 import { githubProblem, refusalReply } from './github-auth.mjs';
-import { zipDirectory } from './archive.mjs';
+import { workersOf } from './workers.mjs';
 import { approvalText, describeTool, NEEDS_APPROVAL, runTool } from './tools.mjs';
 import { listCustomServices } from './custom.mjs';
 import { learnedLine } from './playbook.mjs';
@@ -263,7 +263,8 @@ export class RunManager {
         mount_path: '/workspace/app',
       });
     } else {
-      const zip = zipDirectory(state.root, { prefix: '' });
+      // Zipped on a worker thread (lib/workers.mjs): a big app takes a while.
+      const zip = Buffer.from(await workersOf(this.ctx).run('zip', { root: state.root }));
       const { toFile } = await import('@anthropic-ai/sdk');
       const file = await client.beta.files.upload({ file: await toFile(zip, 'app.zip', { type: 'application/zip' }) });
       run.uploadFileId = file.id;

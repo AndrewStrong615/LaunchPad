@@ -3187,12 +3187,24 @@
 
   // ---------- hooks ----------
 
+  // Something on the server is going for this app: a run, the purchase
+  // test, or a pull request check. The page refreshes more often meanwhile.
+  const working = (a) => LIVE.has(a.cloud?.run?.status) || ['queued', 'running'].includes(a.cloud?.proof?.latest?.status) || !!a.cloud?.prs?.running;
+
   Board.configure({
     brand: 'Liftoff Cloud',
     unauthorized: () => { location.href = '/login'; },
-    pollMs: () => (state.view === 'run' && C.run && LIVE.has(C.run.status) ? 2000 : 4000),
+    // How often the page refreshes in the background (board.js): every 2 s
+    // on a run that's going, 4 s while anything runs, 15 s when nothing
+    // does, and once a minute after 5 minutes with nobody at the page.
+    // Hidden tabs don't refresh at all.
+    pollMs: ({ idleMs = 0 } = {}) => {
+      if (state.view === 'run' && C.run && LIVE.has(C.run.status)) return 2000;
+      if ((C.run && LIVE.has(C.run.status)) || state.apps.some(working)) return 4000;
+      return idleMs > 5 * 60_000 ? 60_000 : 15_000;
+    },
     load: async () => {
-      const me = api('/api/me').then((m) => {
+      const me = Board.poll('/api/me').then(({ body: m }) => {
         if (!m) return;
         C.me = m;
         // Your saved theme follows you to a new browser, once per page load.

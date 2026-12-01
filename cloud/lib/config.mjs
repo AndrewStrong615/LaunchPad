@@ -111,6 +111,17 @@ export function loadConfig(env = process.env) {
     maxUploadBytes: Number(env.LIFTOFF_MAX_UPLOAD_MB || 50) * MB,
     maxSourceBytes: Number(env.LIFTOFF_MAX_SOURCE_MB || 200) * MB,
     maxSourceFiles: Number(env.LIFTOFF_MAX_SOURCE_FILES || 40000),
+    // Reading code (imports, rescans, Verify, zips for runs, pull request
+    // checks) runs on worker threads, so a big app doesn't hold up every
+    // other page (lib/workers.mjs). LIFTOFF_WORKERS=0 does it on the
+    // server's own thread. A job stops after LIFTOFF_WORKER_MINUTES, and a
+    // thread that needs more than LIFTOFF_WORKER_MEMORY_MB fails its job
+    // instead of taking the server down.
+    workers: {
+      size: Math.min(Math.max(Math.floor(Number(env.LIFTOFF_WORKERS ?? 1)), 0), 8) || 0,
+      timeoutMs: positive(env.LIFTOFF_WORKER_MINUTES, 5) * 60_000,
+      memoryMb: positive(env.LIFTOFF_WORKER_MEMORY_MB, 256),
+    },
     // Only for tests and local development: lets verify and Pulse reach private addresses.
     allowPrivateFetch: env.LIFTOFF_ALLOW_PRIVATE_FETCH === '1' && !production,
     // Ask each service whether a key works when it's connected (one read-only
