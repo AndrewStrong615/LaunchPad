@@ -170,6 +170,15 @@ test('a route that opens a record by its id must check it’s the person’s own
 
   const none = await run(appState(makeApp({ 'package.json': { name: 'x', dependencies: { next: '15' } }, 'app/page.tsx': 'export default () => <h1>Hi</h1>;\n' })), ['sec-owner']);
   assert.equal(none['sec-owner'].ok, null);
+
+  // No route of its own: the pages read Supabase as the person, so row-level security decides.
+  const direct = await run(appState(makeApp({
+    'package.json': { name: 'habits', dependencies: { next: '15', '@supabase/ssr': '0.6', '@supabase/supabase-js': '2' } },
+    'lib/supabase/client.js': "import { createBrowserClient } from '@supabase/ssr';\nexport const createClient = () => createBrowserClient(url, anon);\n",
+    'app/app/page.jsx': "const { data } = await supabase.from('habits').select('id, name');\n",
+  })), ['sec-owner']);
+  assert.equal(direct['sec-owner'].ok, true, direct['sec-owner'].detail);
+  assert.match(direct['sec-owner'].detail, /no server route opens a record by an id; the app reads Supabase as the signed-in person \(lib\/supabase\/client\.js\), so row-level security decides/);
 });
 
 // ---------- rate limits ----------
