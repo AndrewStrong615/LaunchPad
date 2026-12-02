@@ -77,6 +77,7 @@ export const CUSTOM_TOOLS = [
     feature: str('What the app does', { enum: ['payments', 'accounts', 'database', 'email', 'ai', 'uploads', 'community'] }),
     on: { type: 'boolean', description: 'True if the app does it, false if it does not' },
     audience: str("Who it's for: personal (just the user, or a few people they know) or customers (other people)", { enum: ['personal', 'customers'] }),
+    web: { type: 'boolean', description: "For a phone app that can also build for the web (liftoff_plan's profile has alsoOnWeb): true if it launches on the web too, which adds the deploy step and the website checks" },
   }, [])),
   tool('liftoff_lesson', "Note what got you past a problem, for later launches of this app and of apps like it: a check that failed and now passes, a step that got stuck, an error you had to work around. Liftoff keeps it on its server, scrubbed, and marks it as working once liftoff_verify proves the check (or the step is done). Write it for someone launching a different app: name files by their usual paths and settings by their names, but leave out this app's name, links, values and keys.", obj({
     about: str('The step id (from liftoff_plan) or checklist id (from liftoff_checklist) the problem was in'),

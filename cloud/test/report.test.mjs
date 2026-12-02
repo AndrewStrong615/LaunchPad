@@ -83,10 +83,31 @@ test('certified only when every required check was proven by Liftoff in the last
   assert.match(f.missing[0], /didn’t pass$/);
   assert.doesNotMatch(f.missing.join('\n'), /src\/pay\.js/, 'the reason stays private');
 
-  // Only web apps, for now.
-  const ios = assess({ ...app({ platforms: ['ios'] }), checklist: allProven() }, { now: NOW });
-  assert.equal(ios.certified, false);
-  assert.match(ios.missing[0], /certifies web apps for now/);
+  // Web and iPhone apps, for now: a Google Play app can't be certified yet.
+  const android = assess({ ...app({ platforms: ['android'], liveUrl: null }), checklist: allProven(['sec-keys']) }, { now: NOW });
+  assert.equal(android.certified, false);
+  assert.match(android.missing[0], /certifies web and iPhone apps for now/);
+});
+
+test('an iPhone app is certified on its App Store checks, not a website', () => {
+  const IOS = ['sec-keys', 'ios-purpose', 'ios-manifest', 'ios-privacy-url', 'beta-ios'];
+  const phone = app({ framework: 'Swift', platforms: ['ios'], liveUrl: null });
+  assert.deepEqual(requiredChecks(phone), IOS);
+  // Sign-in brings account deletion and Sign in with Apple; selling brings Restore Purchases.
+  const full = app({ framework: 'Swift', platforms: ['ios'], liveUrl: null, profile: { set: { accounts: true, payments: true } } });
+  assert.deepEqual(requiredChecks(full), ['sec-keys', 'ios-purpose', 'ios-manifest', 'ios-delete', 'auth-apple', 'pay-restore', 'ios-privacy-url', 'beta-ios']);
+  // An app just for its owner isn't asked for what only matters to customers.
+  assert.deepEqual(requiredChecks({ ...full, profile: { set: { accounts: true, payments: true }, audience: 'personal' } }), ['sec-keys', 'ios-purpose', 'ios-manifest', 'pay-restore', 'beta-ios']);
+  // On the web too: both sets.
+  assert.deepEqual(requiredChecks(app({ platforms: ['ios', 'web'] })), [...BASE, 'ios-purpose', 'ios-manifest', 'ios-privacy-url', 'beta-ios']);
+
+  const a = assess({ ...phone, checklist: allProven(IOS) }, { now: NOW });
+  assert.equal(a.certified, true, a.missing.join('; '));
+  assert.ok(!a.checks.some((c) => c.id === 'host-deploy'), 'no website checks');
+  // The TestFlight build not proven yet: not certified, and it says which.
+  const b = assess({ ...phone, checklist: allProven(IOS.filter((id) => id !== 'beta-ios')) }, { now: NOW });
+  assert.equal(b.certified, false);
+  assert.deepEqual(b.missing, ['TestFlight build uploaded: not proven by Liftoff yet']);
 });
 
 test("a check that isn't required can fail without blocking, but it costs score", () => {

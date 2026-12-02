@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  addDeploy, addTask, liveAddressChanged, removeTask, recordChange, setAudience, setCheck, setConfig, setFeature, setStep, summarize, CONFIG_KEYS,
+  addDeploy, addTask, liveAddressChanged, removeTask, recordChange, setAudience, setCheck, setConfig, setFeature, setStep, setWeb, summarize, CONFIG_KEYS,
 } from '../../lib/state.mjs';
 import { FEATURE_IDS, featuresOf } from '../../lib/profile.mjs';
 import { CHECKLIST, STEPS, accountsForStep, checklistFor } from '../../lib/catalog.mjs';
@@ -212,6 +212,8 @@ export function planFor(state, accounts, envPlan, custom = accounts.filter((a) =
       does: summary.profile.features.filter((f) => f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'code' ? 'the code' : f.source === 'launch' ? 'launch progress' : 'a guess from the code' })),
       doesNot: summary.profile.features.filter((f) => !f.on).map((f) => ({ id: f.id, label: f.label, from: f.source === 'you' ? 'the user' : f.source === 'suggest' ? 'nothing in the code; Liftoff suggests it, left out until the user says yes' : f.source === 'maybe' ? 'nothing in the code; left out until the user says the app needs it' : 'nothing in the code' })),
       confirmedByUser: !!summary.profile.confirmedAt,
+      // A phone app that can also build for the web: launched there too, or not.
+      ...(summary.profile.web ? { alsoOnWeb: summary.profile.web.on, alsoOnWebFrom: summary.profile.web.source === 'you' ? 'the user' : `a guess: ${summary.profile.web.why}` } : {}),
     },
     liveUrl: state.liveUrl,
     steps: summary.steps.map((s) => {
@@ -464,16 +466,18 @@ const HANDLERS = {
   liftoff_profile(ctx, run, input) {
     const audience = input.audience === undefined ? undefined : str(input.audience, 20);
     if (audience !== undefined && !['personal', 'customers'].includes(audience)) throw new Error('audience is personal (just the user) or customers (other people)');
-    const feature = input.feature === undefined && audience ? undefined : str(input.feature, 40);
+    const feature = input.feature === undefined && (audience || input.web !== undefined) ? undefined : str(input.feature, 40);
     if (feature !== undefined && !FEATURE_IDS.includes(feature)) throw new Error(`feature is one of ${FEATURE_IDS.join(', ')}`);
     if (feature !== undefined && typeof input.on !== 'boolean') throw new Error('on is true or false');
+    if (input.web !== undefined && typeof input.web !== 'boolean') throw new Error('web is true or false');
     let steps;
     ctx.store.updateApp(run.uid, run.slug, (s) => {
       if (audience) setAudience(s, audience);
       if (feature !== undefined) setFeature(s, feature, input.on);
+      if (typeof input.web === 'boolean') setWeb(s, input.web);
       steps = summarize(s, { accounts: listUserAccounts(ctx.store, run.uid) }).steps.map((x) => `${x.id} (${x.status})`);
     });
-    return { ...(audience ? { audience } : {}), ...(feature !== undefined ? { feature, on: input.on } : {}), steps };
+    return { ...(audience ? { audience } : {}), ...(feature !== undefined ? { feature, on: input.on } : {}), ...(typeof input.web === 'boolean' ? { web: input.web } : {}), steps };
   },
 
   liftoff_checklist(ctx, run) {
@@ -742,7 +746,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_step': return `${i.step} → ${i.status}${i.note ? `: ${i.note}` : ''}`;
     case 'liftoff_task': return i.drop ? `Dropped a task that no longer applies${i.reason ? `: ${clip(String(i.reason), 200)}` : ''}` : `Added a task for you: ${i.title}`;
     case 'liftoff_checklist': return 'Read the readiness checklist';
-    case 'liftoff_profile': return i.audience && !i.feature ? `Marked the app as ${i.audience === 'personal' ? 'just for you' : 'for other people'}` : `Marked the app as ${i.on === false ? 'not ' : ''}${{ payments: 'taking payments', accounts: 'signing people in', database: 'saving data on a server', email: 'sending email', ai: 'using AI models', uploads: 'taking uploads', community: 'showing what people post' }[i.feature] || i.feature}`;
+    case 'liftoff_profile': return typeof i.web === 'boolean' && !i.feature && !i.audience ? `Marked the app as ${i.web ? '' : 'not '}on the web too` : i.audience && !i.feature ? `Marked the app as ${i.audience === 'personal' ? 'just for you' : 'for other people'}` : `Marked the app as ${i.on === false ? 'not ' : ''}${{ payments: 'taking payments', accounts: 'signing people in', database: 'saving data on a server', email: 'sending email', ai: 'using AI models', uploads: 'taking uploads', community: 'showing what people post' }[i.feature] || i.feature}`;
     case 'liftoff_check': return `${i.done === false ? 'Unticked' : 'Ticked'} ${i.item}`;
     case 'liftoff_record': return `Recorded ${i.kind} ${i.value}`;
     case 'liftoff_deploy': return `Recorded a ${i.platform} deploy${i.url ? ` at ${i.url}` : ''}`;

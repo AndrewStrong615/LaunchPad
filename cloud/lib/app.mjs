@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { acceptSuggestions, addTask, confirmProfile, removeTask, setAudience, setCheck, setConfig, setFeature, setTaskDone, summarize, CONFIG_KEYS } from '../../lib/state.mjs';
+import { acceptSuggestions, addTask, confirmProfile, removeTask, setAudience, setCheck, setConfig, setFeature, setTaskDone, setWeb, summarize, CONFIG_KEYS } from '../../lib/state.mjs';
 import { featuresOf } from '../../lib/profile.mjs';
 import { detectProject } from '../../lib/detect.mjs';
 import { logoFile, logoHeaders } from '../../lib/identity.mjs';
@@ -1003,16 +1003,20 @@ export function createApp(ctx) {
       if (rest[0] === 'profile' && rest.length === 1 && M === 'POST') {
         // What the app does (lib/profile.mjs): { feature, on: true | false | null }
         // corrects one; { audience: 'personal' | 'customers' | null } says who
-        // it's for; { confirm: true } says it's right; { accept: true } takes
+        // it's for; { web: true | false | null } says whether a phone app that
+        // can also build for the web launches there too; { confirm: true } says it's right; { accept: true } takes
         // Liftoff's suggestions for the rest and confirms. Steps, paperwork
         // and checks follow at once.
         limit(`profile:${uid}`, 60, 60000);
         const body = await readJson(req);
-        if (body.feature === undefined && body.audience === undefined && body.confirm !== true && body.accept !== true) throw new HttpError(400, 'Send { feature, on }, { audience }, { confirm: true } or { accept: true }.');
+        if (body.feature === undefined && body.audience === undefined && body.web === undefined && body.confirm !== true && body.accept !== true) throw new HttpError(400, 'Send { feature, on }, { audience }, { web }, { confirm: true } or { accept: true }.');
+        if (body.web !== undefined && body.web !== null && typeof body.web !== 'boolean') throw new HttpError(400, 'web is true, false or null.');
+        if (body.web !== undefined && !state.web) throw new HttpError(400, 'This app isn’t one that can also build for the web.');
         if (body.feature !== undefined && body.on !== undefined && body.on !== null && typeof body.on !== 'boolean') throw new HttpError(400, 'on is true, false or null.');
         if (body.audience !== undefined && body.audience !== null && !['personal', 'customers'].includes(body.audience)) throw new HttpError(400, 'audience is personal, customers or null.');
         return save((s) => {
           if (body.audience !== undefined) setAudience(s, body.audience);
+          if (body.web !== undefined) setWeb(s, body.web);
           if (body.feature !== undefined) setFeature(s, String(body.feature), body.on ?? null);
           if (body.accept === true) acceptSuggestions(s);
           if (body.confirm === true) confirmProfile(s);
