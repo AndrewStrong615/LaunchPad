@@ -125,6 +125,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **A run needs you**: open the run and answer {assistant}'s question or approval card.
 - **Runs or reports are locked**: the app needs a Launch Pass (Plan tab).
 - **"Runs open once payments are live"**: this server doesn't sell runs yet. The free scan, Verify and checks work meanwhile.
+- **Free beta**: for a limited time, runs are free for everyone, with a small share each (shown on *Start a run*). "You've used your free beta share" means that share is spent; "beta runs are used up" means today's are, and more come at midnight UTC. "The free beta ended" means it's over. The free scan, Verify and checks still work.
 - **"{assistant} has reached today's limit" or "is paused"**: Liftoff keeps a daily ceiling on its own AI. New runs wait until midnight UTC or until it's back on. Runs already going keep going.
 - **The purchase test can't start**: check the Stripe test key on Accounts, the preview address, and that the Purchase flow test step is done.
 - **A key shows Key turned down**: the service stopped accepting it. Connect again, or add a new key.

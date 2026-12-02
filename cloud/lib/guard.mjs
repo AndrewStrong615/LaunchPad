@@ -15,12 +15,17 @@
 //   LIFTOFF_FREE_LOGINS): a daily limit per person (LIFTOFF_AI_PERSON_DAILY_USD, $30).
 // - In production, until payments are live, runs are only for admins and
 //   LIFTOFF_FREE_LOGINS: a test card buys nothing real (LIFTOFF_OPEN_RUNS=1 lifts this).
+// - The free beta (LIFTOFF_OPEN_RUNS=1): runs open to everyone until
+//   LIFTOFF_OPEN_RUNS_UNTIL, then lock again by themselves. Beta runs have
+//   tighter caps of their own: all of them together a day
+//   (LIFTOFF_OPEN_RUNS_DAILY_USD, $10) and one person in total (LIFTOFF_OPEN_RUNS_PERSON_USD, $2).
 // - A pause switch for admins, a switch per person, and LIFTOFF_AI=0 to turn it all off.
 // - New accounts per network per day (LIFTOFF_SIGNUPS_PER_NETWORK, 10).
 // Admins hear about it in their Slack or Discord channel at 80% and 100% of the day.
 //
 //   guard/settings.json      what admins switched: paused, the limits, people paused
 //   guard/<YYYY-MM-DD>.json  the day's ledger: each run that held or spent money that day (UTC)
+//   guard/beta.json          every free beta run, for each person's share in total
 import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError } from './http.mjs';
@@ -44,12 +49,37 @@ const usd = (n) => `$${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`;
 
 export const LIMITS = { dailyUsd: [1, 10000], personUsd: [1, 1000] };
 
+// When the free beta ends (LIFTOFF_OPEN_RUNS_UNTIL), as a time in ms. A date
+// alone is the beta's last day: it ends at the midnight UTC after it. A time
+// needs its zone (2026-12-15T17:00:00-08:00). Not set: null, no end. Anything
+// else: NaN, which counts as already over, so a typo closes the beta rather
+// than leaving it open.
+export function openUntil(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return null;
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (date) {
+    const t = Date.UTC(+date[1], +date[2] - 1, +date[3]);
+    return new Date(t).toISOString().slice(0, 10) === s ? t + DAY : NaN;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i.test(s)) return NaN;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+// A beta cap below $1 would turn every run away (none starts with less).
+const dollars = (v, fallback, max) => Math.min(Number(v) >= 1 ? Number(v) : fallback, max);
+
 export function guardConfig(env = {}) {
   return {
     off: env.LIFTOFF_AI === '0',
     dailyUsd: Math.min(positive(env.LIFTOFF_AI_DAILY_USD, 100), LIMITS.dailyUsd[1]),
     personUsd: Math.min(positive(env.LIFTOFF_AI_PERSON_DAILY_USD, 30), LIMITS.personUsd[1]),
     openRuns: yes(env.LIFTOFF_OPEN_RUNS),
+    // The free beta: when it ends, and its own caps in dollars.
+    openUntil: openUntil(env.LIFTOFF_OPEN_RUNS_UNTIL),
+    openDailyUsd: dollars(env.LIFTOFF_OPEN_RUNS_DAILY_USD, 10, LIMITS.dailyUsd[1]),
+    openPersonUsd: dollars(env.LIFTOFF_OPEN_RUNS_PERSON_USD, 2, LIMITS.personUsd[1]),
     // 0: no limit on new accounts.
     signupsPerNetwork: whole(env.LIFTOFF_SIGNUPS_PER_NETWORK, 10),
   };
@@ -86,6 +116,7 @@ export class Guard {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     this.settings = this.loadSettings();
     this.day = null;
+    this.betaBook = null;
     this.signups = { day: null, by: new Map(), refused: 0 };
   }
 
@@ -198,6 +229,7 @@ export class Guard {
   // lib/runs.mjs calls this each time a run is saved.
   track(run) {
     if (!run?.id || !run.uid) return;
+    if (run.beta) this.trackBeta(run);
     const d = this.today();
     const open = HOLDS.has(run.status);
     let e = d.runs[run.id];
@@ -205,13 +237,49 @@ export class Guard {
       const startedToday = this.dayOf(Date.parse(run.createdAt) || this.now()) === d.day;
       // A run from an earlier day that isn't going spends nothing today.
       if (!open && !startedToday) return;
-      e = d.runs[run.id] = { uid: run.uid, kind: kindOf(run), free: !!run.free, from: startedToday ? 0 : money(run.cost) };
+      e = d.runs[run.id] = { uid: run.uid, kind: kindOf(run), free: !!run.free, ...(run.beta ? { beta: true } : {}), from: startedToday ? 0 : money(run.cost) };
     }
     const next = { budget: money(run.budgetUsd), cost: money(run.cost), open };
     if (e.budget === next.budget && e.cost === next.cost && e.open === next.open) return;
     Object.assign(e, next);
     this.write();
     this.watchLevel(d);
+  }
+
+  // ---------- the free beta's own ledger ----------
+
+  // Every beta run, whatever day it was: what it spent, and while it's
+  // working, what it may still spend. Kept for good, so a person's share in
+  // total holds across days and restarts.
+  betaLedger() {
+    if (!this.betaBook) {
+      const saved = readJson(path.join(this.dir, 'beta.json'), null);
+      this.betaBook = { runs: saved?.runs && typeof saved.runs === 'object' ? saved.runs : {} };
+    }
+    return this.betaBook;
+  }
+
+  trackBeta(run) {
+    const b = this.betaLedger();
+    const next = { uid: run.uid, budget: money(run.budgetUsd), cost: money(run.cost), open: HOLDS.has(run.status) };
+    const e = b.runs[run.id];
+    if (e && e.uid === next.uid && e.budget === next.budget && e.cost === next.cost && e.open === next.open) return;
+    b.runs[run.id] = next;
+    try {
+      writeJson(path.join(this.dir, 'beta.json'), b);
+    } catch (err) {
+      console.error('[liftoff-cloud] AI guard:', err.message);
+    }
+  }
+
+  // What this person's beta runs took in total.
+  betaUsed(uid) {
+    return Object.values(this.betaLedger().runs).reduce((n, e) => n + (e.uid === uid ? (e.cost || 0) + heldOf(e) : 0), 0);
+  }
+
+  // What all beta runs took today.
+  betaToday(d = this.today()) {
+    return Object.values(d.runs).reduce((n, e) => n + (e.beta ? shareOf(e) : 0), 0);
   }
 
   // After a restart: runs that were going hold their budgets at once.
@@ -240,13 +308,31 @@ export class Guard {
     return !this.ctx.config.production || /^(sk|rk)_live_/.test(this.ctx.config.billing?.secretKey || '');
   }
 
-  // In production, until payments are live, runs are for admins and free logins.
+  // The free beta's end has come (LIFTOFF_OPEN_RUNS_UNTIL), or it isn't a date.
+  get betaOver() {
+    const end = this.cfg.openUntil;
+    return end !== null && end !== undefined && !(this.now() < end);
+  }
+
+  // The free beta is on: in production before payments are live,
+  // LIFTOFF_OPEN_RUNS opens runs to everyone until its end.
+  get betaOn() {
+    return !!this.ctx.config.production && !this.liveMoney && !!this.cfg.openRuns && !this.betaOver;
+  }
+
+  // In production, until payments are live, runs are for admins and free
+  // logins, unless the free beta is on.
   get lockOn() {
-    return !!this.ctx.config.production && !this.liveMoney && !this.cfg.openRuns;
+    return !!this.ctx.config.production && !this.liveMoney && !this.betaOn;
   }
 
   locked(uid, admin = this.isAdmin(uid)) {
     return this.lockOn && !admin && !this.ctx.billing?.free(uid);
+  }
+
+  // A run on the free beta: someone who's only let in because the beta is on.
+  onBeta(uid, admin = this.isAdmin(uid)) {
+    return this.betaOn && !admin && !this.ctx.billing?.free(uid);
   }
 
   // A run nobody paid for: payments are off or not live, or a free login.
@@ -267,7 +353,20 @@ export class Guard {
   }
 
   lockedWhy() {
+    if (this.cfg.openRuns && this.betaOver) {
+      const end = this.cfg.openUntil;
+      const day = Number.isFinite(end) ? ` on ${new Date(end - 1).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : '';
+      return `The free ${this.name} beta ended${day}. The free scan and checks still work.`;
+    }
     return `Runs with ${this.name} open once payments are live. The free scan and checks work now.`;
+  }
+
+  betaPersonWhy() {
+    return `You've used your free beta share of ${this.name} (${tokenWord(toTokens(this.cfg.openPersonUsd, this.ctx.config.tokensPerUsd))}). The free scan and checks still work.`;
+  }
+
+  betaFullWhy() {
+    return `Today's free ${this.name} beta runs are used up. More at midnight UTC.`;
   }
 
   fullWhy() {
@@ -287,7 +386,9 @@ export class Guard {
   // How much of `want` dollars may be spent now: trimmed to what today has
   // left, and for a free run, to what's left of the person's day. Throws when
   // less than a dollar is left.
-  fit(uid, want, { free, admin }) {
+  // A beta run is held to the beta's caps too: the person's share in
+  // total, then what beta runs have left today.
+  fit(uid, want, { free, admin, beta }) {
     const d = this.today();
     const left = this.dailyUsd - this.totals(d).used;
     if (left < 1) {
@@ -300,6 +401,13 @@ export class Guard {
       if (mine < 1) throw this.refuse(d, 429, this.personWhy());
       budget = Math.min(budget, mine);
     }
+    if (beta && !admin) {
+      const share = this.cfg.openPersonUsd - this.betaUsed(uid);
+      if (share < 1) throw this.refuse(d, 429, this.betaPersonWhy());
+      const pool = this.cfg.openDailyUsd - this.betaToday(d);
+      if (pool < 1) throw this.refuse(d, 429, this.betaFullWhy());
+      budget = Math.min(budget, share, pool);
+    }
     return money(budget);
   }
 
@@ -311,7 +419,8 @@ export class Guard {
     const admin = this.isAdmin(uid);
     if (this.locked(uid, admin)) throw new HttpError(402, this.lockedWhy());
     const free = this.free(uid);
-    return { budgetUsd: this.fit(uid, money(budgetUsd ?? this.ctx.config.runBudgetUsd), { free, admin }), free };
+    const beta = this.onBeta(uid, admin);
+    return { budgetUsd: this.fit(uid, money(budgetUsd ?? this.ctx.config.runBudgetUsd), { free, admin, beta }), free, ...(beta ? { beta: true } : {}) };
   }
 
   // A run paused at its budget gets `add` more dollars: how much of it may go.
@@ -320,7 +429,7 @@ export class Guard {
     if (no) throw new HttpError(no.status, no.why);
     const admin = this.isAdmin(run.uid);
     if (this.locked(run.uid, admin)) throw new HttpError(402, this.lockedWhy());
-    return this.fit(run.uid, add, { free: !!run.free, admin });
+    return this.fit(run.uid, add, { free: !!run.free, admin, beta: !!run.beta });
   }
 
   // A message to a run that had stopped working starts its session again,
@@ -329,10 +438,14 @@ export class Guard {
   reopen(run) {
     const no = this.stopped(run.uid);
     if (no) throw new HttpError(no.status, no.why);
+    const admin = this.isAdmin(run.uid);
+    // A beta run doesn't start working again once the beta is over.
+    if (run.beta && this.locked(run.uid, admin)) throw new HttpError(402, this.lockedWhy());
     if (this.today().runs[run.id]?.open) return null;
     const rest = Math.max(0, (run.budgetUsd || 0) - (run.cost || 0));
     if (rest <= 0) return null;
-    const allowed = this.fit(run.uid, rest, { free: !!run.free, admin: this.isAdmin(run.uid) });
+    // Its share in total already counts what this run spent, but not the rest of its budget.
+    const allowed = this.fit(run.uid, rest, { free: !!run.free, admin, beta: !!run.beta });
     return allowed < rest ? money((run.cost || 0) + allowed) : null;
   }
 
@@ -342,6 +455,7 @@ export class Guard {
   }
 
   // What /api/me says about runs for this person.
+  // beta: on the free beta, when it ends and the person's share, in tokens.
   readyFor(uid, ready) {
     if (!ready?.ok) return ready;
     const no = this.stopped(uid);
@@ -350,7 +464,13 @@ export class Guard {
     if (this.locked(uid, admin)) return { ok: false, why: this.lockedWhy() };
     if (this.left() < 1) return { ok: false, why: this.fullWhy() };
     if (this.free(uid) && !admin && this.personUsd - this.personUsed(uid) < 1) return { ok: false, why: this.personWhy() };
-    return ready;
+    if (!this.onBeta(uid, admin)) return ready;
+    const rate = this.ctx.config.tokensPerUsd;
+    const share = this.cfg.openPersonUsd - this.betaUsed(uid);
+    if (share < 1) return { ok: false, why: this.betaPersonWhy() };
+    if (this.cfg.openDailyUsd - this.betaToday() < 1) return { ok: false, why: this.betaFullWhy() };
+    const end = this.cfg.openUntil;
+    return { ...ready, beta: { until: Number.isFinite(end) ? new Date(end).toISOString() : null, tokens: toTokens(this.cfg.openPersonUsd, rate), left: toTokens(Math.floor(share * 100) / 100, rate) } };
   }
 
   // ---------- telling admins ----------
@@ -492,6 +612,7 @@ export class Guard {
       // Runs only for admins and free logins until payments are live (production only).
       locked: this.lockOn,
       liveMoney: this.liveMoney,
+      beta: this.betaReview(d),
       today: {
         day: d.day,
         used: money(t.used),
@@ -510,6 +631,26 @@ export class Guard {
       people: top,
       blocked: Object.entries(this.settings.blocked).map(([uid, b]) => ({ uid, login: b.login, at: b.at })),
       history,
+    };
+  }
+
+  // The free beta, for the admin's card: null unless LIFTOFF_OPEN_RUNS is set
+  // on a production server whose payments aren't live.
+  betaReview(d = this.today()) {
+    if (!this.cfg.openRuns || !this.ctx.config.production || this.liveMoney) return null;
+    const end = this.cfg.openUntil;
+    const all = Object.values(this.betaLedger().runs);
+    return {
+      on: this.betaOn,
+      until: Number.isFinite(end) ? new Date(end).toISOString() : null,
+      // LIFTOFF_OPEN_RUNS_UNTIL is set but isn't a date: the beta stays closed.
+      badDate: Number.isNaN(end),
+      dailyUsd: this.cfg.openDailyUsd,
+      personUsd: this.cfg.openPersonUsd,
+      today: money(this.betaToday(d)),
+      total: money(all.reduce((n, e) => n + (e.cost || 0) + heldOf(e), 0)),
+      people: new Set(all.map((e) => e.uid)).size,
+      runs: all.length,
     };
   }
 }

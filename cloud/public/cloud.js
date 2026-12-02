@@ -1526,6 +1526,27 @@
     });
   }
 
+  // The free beta's last day, from when it ends (midnight UTC after it).
+  const betaDay = (until) => (until ? new Date(Date.parse(until) - 1).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' }) : null);
+
+  // The free beta, as the person reads it (lib/guard.mjs readyFor).
+  function betaLine(b) {
+    const day = betaDay(b.until);
+    return `${ai()} is free in the beta${day ? ` through ${day}` : ''}. You have ${num(b.left)} of your ${tok(b.tokens)} left.`;
+  }
+
+  // The free beta on the admin's card: when it ends, and what it took.
+  function betaNote(b) {
+    if (!b) return null;
+    const day = betaDay(b.until);
+    if (b.badDate) return h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, 'LIFTOFF_OPEN_RUNS_UNTIL isn’t a date like 2026-12-15, so the free beta is closed.'));
+    const took = `${usd(b.total)} so far, ${Board.plural(b.people, 'person', 'people')}.`;
+    if (!b.on) return h('div', { class: 'note-box' }, icon('clock'), h('span', {}, `The free beta ended${day ? ` ${day}` : ''}. ${took}`));
+    return h('div', { class: 'note-box warn' }, icon('clock'), h('span', {},
+      `Free beta, open to everyone ${day ? `through ${day} (ends midnight UTC)` : 'with no end date: set LIFTOFF_OPEN_RUNS_UNTIL'}. `,
+      `Today ${usd(b.today)} of $${num(b.dailyUsd)}. Each person $${num(b.personUsd)} in total. ${took}`));
+  }
+
   function guardCard(g) {
     if (!g) return null;
     const t = g.today;
@@ -1562,6 +1583,7 @@
         ? `${ai()} is off on this server (LIFTOFF_AI=0): no runs, check-ups or help.`
         : `New runs stop at the daily limit. A run that’s going holds its whole budget until it stops, so the day never goes over.`),
       g.locked ? h('div', { class: 'note-box warn' }, icon('lock'), h('span', {}, 'Payments aren’t live, so runs are only for admins and free logins.')) : null,
+      betaNote(g.beta),
       h('div', { class: 'meter guard-meter', role: 'meter', 'aria-label': 'Today’s AI spend', 'aria-valuemin': '0', 'aria-valuemax': String(g.dailyUsd), 'aria-valuenow': String(t.used) },
         h('span', { class: share >= 80 ? 'blk' : 'ok', style: { width: `${Math.max(share, t.used ? 1 : 0)}%` } })),
       h('section', { class: 'stats', 'aria-label': 'AI spend today' },
@@ -2746,6 +2768,7 @@
             h('li', {}, icon('shield'), 'Connected accounts are used through placeholders. Real keys stay on the server.')))),
       h('div', { class: 'launch-body' },
         !C.me?.ai.ok ? h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.me?.ai.why || 'Cloud runs are not set up on this server.')) : null,
+        C.me?.ai.ok && C.me.ai.beta ? h('div', { class: 'note-box', role: 'status' }, icon('clock'), h('span', {}, betaLine(C.me.ai.beta))) : null,
         missing.length ? h('div', { class: 'note-box warn' }, icon('key'),
           h('span', {}, `Not connected yet: ${missing.map((a) => a.label).join(', ')}. Steps that need them are marked blocked with a task for you. `,
             h('a', { href: '#accounts', onclick: (e) => { e.preventDefault(); go('accounts'); } }, 'Connect accounts'))) : null,
@@ -2781,7 +2804,7 @@
           h('span', { class: 'small' }, `Cloud runs are part of the Launch Pass, with ${tok(app.cloud.pass.price.tokens)} included.`))
         : h('div', { class: 'launch-go' },
           h('button', { class: 'btn primary big', type: 'button', disabled: !C.me?.ai.ok || !chosen.length || gap.length > 0 || usedUp(app), onclick: start }, icon('play'), chosen.length === left.length ? 'Start the launch' : `Run ${chosen.length} step${chosen.length === 1 ? '' : 's'}`),
-          h('span', { class: 'small' }, tokensLeft(app) === Infinity ? `Budget ${tok(C.me?.limits.runBudgetTokens)} per run` : usedUp(app) ? outOfTokens(app) : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
+          h('span', { class: 'small' }, tokensLeft(app) === Infinity ? (C.me?.ai.ok && C.me.ai.beta ? `Up to ${tok(Math.min(C.me.limits.runBudgetTokens, C.me.ai.beta.left))} for this run` : `Budget ${tok(C.me?.limits.runBudgetTokens)} per run`) : usedUp(app) ? outOfTokens(app) : `Up to ${tok(Math.min(C.me?.limits.runBudgetTokens ?? Infinity, tokensLeft(app)))} for this run · ${tok(tokensLeft(app))} left on the pass`))));
   }
 
   // What a run is for: its steps, or what it fixes.

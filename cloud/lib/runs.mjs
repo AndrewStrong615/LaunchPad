@@ -210,6 +210,8 @@ export class RunManager {
       cost: null,
       // Nobody paid for it (lib/guard.mjs): it counts toward the person's free runs today.
       ...(admitted.free ? { free: true } : {}),
+      // On the free beta (lib/guard.mjs): it counts toward the person's beta share and the beta's day.
+      ...(admitted.beta ? { beta: true } : {}),
       ...(checkup ? { checkup: { from: checkup.from || null, to: checkup.to || null, changed: !!checkup.changed } } : {}),
       ...(done && !checkup && !fix?.length ? { done: true } : {}),
       pending: [],
