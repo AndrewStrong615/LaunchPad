@@ -256,12 +256,13 @@ test("a mobile app's pass lists only what it can use", async () => {
     const zip = zipDirectory(path.join(FIXTURES, 'expo-recipes'));
     const slug = (await me.call('POST', '/api/import/zip?name=recipes.zip', zip, { 'content-type': 'application/zip' })).body.slug;
     const p = (await me.get(`/api/apps/${slug}`)).body.cloud.pass;
-    assert.deepEqual(p.includes, ['Pilot runs the launch steps in the cloud', 'A launch report to share, with every check and a score', '30 days of Liftoff watching the live app, with alerts']);
-    assert.match(p.later, /purchase test and the “Launch certified” badge come later/);
+    // An iPhone app can be certified; the purchase test is for web apps.
+    assert.deepEqual(p.includes, ['Pilot runs the launch steps in the cloud', 'Launch reports and the “Launch certified” badge', '30 days of Liftoff watching the live app, with alerts']);
+    assert.match(p.later, /purchase test is for web apps for now/);
     assert.equal((await me.post(`/api/apps/${slug}/pass`)).status, 200);
     const said = stripe.created.at(-1)['line_items[0][price_data][product_data][description]'];
-    assert.match(said, /cloud runs with Pilot and 5,000 tokens, a launch report, and 30 days of watching\.$/);
-    assert.doesNotMatch(said, /purchase test|badge/);
+    assert.match(said, /cloud runs with Pilot and 5,000 tokens, the launch report and badge, and 30 days of watching\.$/);
+    assert.doesNotMatch(said, /purchase test/);
   } finally {
     await t.stop();
   }

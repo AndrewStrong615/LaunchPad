@@ -212,7 +212,7 @@ ${table}
 <li><b>Certified within ${esc(r.windowDays)} days</b>: certified no more than ${esc(r.windowDays)} days after its first run, including after the owner merged Liftoff’s pull request and deployed.</li>
 <li><b>After one run</b>: certified before a second run was needed.</li>
 <li><b>Median time to certified</b>: from the start of the first run to the moment Liftoff first certified it, for the apps certified within ${esc(r.windowDays)} days.</li>
-<li>Liftoff’s own test runs, and apps that were already certified before their first run, are left out. A stack appears once ${esc(r.min)} launches count; <b>All web apps</b> also counts stacks too small to list yet. Liftoff certifies web apps for now.</li>
+<li>Liftoff’s own test runs, and apps that were already certified before their first run, are left out. A stack appears once ${esc(r.min)} launches count; <b>All web apps</b> also counts stacks too small to list yet. Only web apps are counted for now.</li>
 </ul>
 <footer>${legalLinks()}</footer>
 </main></body></html>`;

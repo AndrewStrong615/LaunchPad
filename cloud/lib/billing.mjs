@@ -97,7 +97,7 @@ const DAY = 86_400_000;
 const DONE_WHY = {
   off: 'Done for you isn’t offered on this server.',
   free: 'This account’s apps are free, so there’s nothing to buy.',
-  'not-web': 'Done for you is for web apps for now, since only web apps can be Launch certified.',
+  'not-web': 'Done for you is for web apps for now.',
   'not-github': 'Done for you needs the app from GitHub, for the pull requests.',
   used: 'Done for you and its guarantee come once per app, and this app had them.',
   'has-pass': 'This app already has its Launch Pass.',
@@ -105,20 +105,21 @@ const DONE_WHY = {
 };
 
 // What the pass adds for one app. The purchase test runs on web apps that
-// take payments through Stripe, and only web apps can be certified so far,
-// so an app the pass can't fully serve yet isn't sold those parts.
+// take payments through Stripe, and only web and iPhone apps can be
+// certified so far, so an app the pass can't fully serve yet isn't sold those parts.
 // onPlan: the plan the app already pays for ({ word, usd }), whose next
 // payment the pass covers in place of its days of watching.
-export const passIncludes = (name, { web = true, purchaseTest = true, watch = true, onPlan = null } = {}) => [
+export const passIncludes = (name, { web = true, ios = false, purchaseTest = true, watch = true, onPlan = null } = {}) => [
   `${name} runs the launch steps in the cloud`,
   purchaseTest ? 'Liftoff’s own purchase test, with screenshots' : null,
-  web ? 'Launch reports and the “Launch certified” badge' : 'A launch report to share, with every check and a score',
+  web || ios ? 'Launch reports and the “Launch certified” badge' : 'A launch report to share, with every check and a score',
   watch ? (onPlan ? `${onPlan.word}’s next payment covered ($${onPlan.usd}), in place of ${PRO_DAYS_WITH_PASS} days of watching` : `${PRO_DAYS_WITH_PASS} days of Liftoff watching the live app, with alerts`) : null,
 ].filter(Boolean);
 
 // What the pass doesn't do for this app yet, said before anyone pays.
-export function passLater({ web = true, purchaseTest = true, orders = false } = {}) {
-  if (!web) return 'For App Store and Google Play apps, Liftoff’s purchase test and the “Launch certified” badge come later. Web apps get them now.';
+export function passLater({ web = true, ios = false, purchaseTest = true, orders = false } = {}) {
+  if (!web && ios) return 'Liftoff’s purchase test is for web apps for now. It doesn’t buy through the App Store yet.';
+  if (!web) return 'For Google Play apps, Liftoff’s purchase test and the “Launch certified” badge come later. Web and iPhone apps get the badge now.';
   if (orders) return 'Liftoff’s purchase test buys a subscription, so it doesn’t run on one-time orders yet. Stripe’s records still prove each payment.';
   if (!purchaseTest) return 'Liftoff’s purchase test is for apps that take payments through Stripe. It opens for this app once it does.';
   return null;
@@ -370,6 +371,7 @@ export class Billing {
     const orders = sellsOf(state) === 'orders';
     return {
       web: (state.platforms || []).includes('web'),
+      ios: (state.platforms || []).includes('ios'),
       purchaseTest: !orders && sellsWithStripe(state, { stripeConnected: stripeConnected(this.ctx.store, uid) }),
       orders,
       watch: !!this.ctx.config.watch?.on,
@@ -477,10 +479,10 @@ export class Billing {
 
   // The line on Stripe's Checkout page and receipt: what this app gets.
   description(uid, state) {
-    const { web, purchaseTest, watch, onPlan } = this.fit(uid, state);
+    const { web, ios, purchaseTest, watch, onPlan } = this.fit(uid, state);
     const parts = [`cloud runs with ${this.ctx.config.assistant} and ${tokenWord(toTokens(this.cfg.claudeUsd, this.rate))}`];
     if (purchaseTest) parts.push('the purchase test');
-    parts.push(web ? 'the launch report and badge' : 'a launch report');
+    parts.push(web || ios ? 'the launch report and badge' : 'a launch report');
     if (watch) parts.push(onPlan ? `${onPlan.word}’s next payment ($${onPlan.usd})` : `${PRO_DAYS_WITH_PASS} days of watching`);
     return `For ${String(state.name).slice(0, 80)}: ${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}.`;
   }

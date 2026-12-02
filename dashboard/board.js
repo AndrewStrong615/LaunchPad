@@ -765,6 +765,43 @@ async function setFeature(app, f, on, btn) {
 }
 const toggleFeature = (app, f, btn) => setFeature(app, f, !f.on, btn);
 
+// An Expo, React Native or Flutter app can also build for the web. Yes adds
+// the deploy step and the website checks; No keeps it a phone app.
+async function setWebToo(app, on, btn) {
+  const counts = (a) => ({ stepsTotal: a.stepsTotal, checks: a.checklist.length, openTasks: a.openTasks });
+  const before = counts(app);
+  btn.disabled = true;
+  try {
+    await api(`/api/apps/${encodeURIComponent(app.slug)}/profile`, { method: 'POST', body: JSON.stringify({ web: on }) });
+    await refresh(true);
+    const now = state.apps.find((a) => a.slug === app.slug);
+    const moved = now ? changeWords(before, counts(now)) : '';
+    toast(`On the web too: ${on ? 'yes' : 'no'}.${moved ? ` ${moved[0].toUpperCase()}${moved.slice(1)}.` : ''}`);
+  } catch (err) {
+    toast(err.message, { bad: true });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function webRow(app) {
+  const w = app.profile.web;
+  if (!w) return null;
+  const id = `feat-${app.slug}-web`;
+  const answer = (on) => {
+    const picked = w.source === 'you' && w.on === on;
+    const sug = w.source !== 'you' && w.suggest === on;
+    return h('button', {
+      class: `yn-btn ${on ? 'yes' : 'no'}` + (picked ? ' on' : '') + (sug ? ' sug' : ''), type: 'button', key: on ? 'yes' : 'no',
+      'aria-pressed': String(picked), 'aria-label': `On the web too: ${on ? 'yes' : 'no'}${sug ? ' (suggested)' : ''}`,
+      onclick: (e) => (picked ? null : setWebToo(app, on, e.currentTarget)),
+    }, on ? 'Yes' : 'No');
+  };
+  return h('div', { class: 'feat' + (w.source === 'you' && w.on ? ' on' : ''), key: 'web', role: 'group', 'aria-labelledby': id },
+    h('span', { class: 'ft' }, h('b', { id }, 'On the web too'), h('span', { class: 'small' }, w.source === 'you' ? 'Set by you' : `Suggested: ${w.suggest ? 'Yes' : 'No'}. ${w.why}`)),
+    h('span', { class: 'yn' }, answer(true), answer(false)));
+}
+
 // "Does this apply to Jarvis?" with a Yes or No for each thing an app can
 // do. Yes puts its steps and checks in the launch; No leaves them out.
 // Nothing is picked until you pick: Liftoff only marks its suggestion.
@@ -782,7 +819,7 @@ function featureSwitches(app) {
   return h('div', { class: 'applies' },
     h('div', { class: 'applies-q' }, h('b', {}, `Does this apply to ${app.name}?`),
       h('span', { class: 'small' }, 'Yes adds its launch steps and checks. No leaves them out.')),
-    h('div', { class: 'feats' }, app.profile.features.map((f) => h('div', { class: 'feat' + (f.source === 'you' && f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
+    h('div', { class: 'feats' }, webRow(app), app.profile.features.map((f) => h('div', { class: 'feat' + (f.source === 'you' && f.on ? ' on' : ''), key: f.id, role: 'group', 'aria-labelledby': id(f) },
       h('span', { class: 'ft' }, h('b', { id: id(f) }, f.label), h('span', { class: 'small' }, featureNote(f))),
       h('span', { class: 'yn' }, answer(f, true), answer(f, false))))));
 }
@@ -838,7 +875,7 @@ function confirmProfile(app, btn) {
 }
 
 // Suggestions you haven't answered yet: features, and who it's for.
-const unanswered = (p) => p.features.filter((f) => f.source !== 'you').length + (p.audience?.source === 'scan' ? 1 : 0);
+const unanswered = (p) => p.features.filter((f) => f.source !== 'you').length + (p.audience?.source === 'scan' ? 1 : 0) + (p.web && p.web.source !== 'you' ? 1 : 0);
 
 // Takes Liftoff's suggestion for each one you haven't answered.
 async function useSuggestions(app, btn) {
@@ -873,6 +910,7 @@ function profileCard(app) {
       h('span', { class: 'k' }, 'What applies'),
       h('div', { class: 'tags' },
         p.audience?.label ? h('span', { class: 'tag who-tag', key: 'who' }, p.audience.label) : null,
+        p.web?.on ? h('span', { class: 'tag', key: 'web' }, 'On the web too') : null,
         on.length ? on.map((f) => h('span', { class: 'tag', key: f.id }, f.label)) : h('span', { class: 'tag' }, 'No payments, sign-in or server data')),
       h('span', { class: 'pill sm' }, p.sizeLabel),
       h('button', { class: 'btn quiet sm', type: 'button', 'aria-expanded': 'false', onclick: () => { state.open[key] = true; render(); } }, 'Change'));

@@ -33,21 +33,27 @@ const SHOT = /^\d{2}-[a-z-]{1,20}\.jpg$/;
 export const REPORT_LOGO = /^logo\.(png|jpg|gif|webp|ico|svg)$/;
 const LABEL = Object.fromEntries(STEPS);
 
-// What must be proven for a certificate: the site is up on HTTPS with its
-// legal pages, ships no secret keys, and (when it sells through Stripe,
-// Paddle or Polar) the webhook and the whole purchase flow work; Lemon
-// Squeezy's webhook too. Supabase and Firebase apps also need their data
-// locked down. A service Liftoff can't check (the user's own) adds nothing:
-// its items show as reported, never as proven. Only checks that fit what the
-// app does count (lib/profile.mjs): an app that takes no payments is
+// What must be proven for a certificate: no secret keys ship in the code,
+// and Supabase and Firebase apps have their data locked down. A web app's
+// site is up on HTTPS with its legal pages, and (when it sells through
+// Stripe, Paddle or Polar) the webhook and the whole purchase flow work;
+// Lemon Squeezy's webhook too. An iPhone app passes the App Store's common
+// rejection causes (IOS_REQUIRED) and has a TestFlight build. An app on
+// both needs both. A service Liftoff can't check (the user's own) adds
+// nothing: its items show as reported, never as proven. Only checks that fit
+// what the app does count (lib/profile.mjs): an app that takes no payments is
 // certified without a purchase test.
+const IOS_REQUIRED = ['ios-purpose', 'ios-manifest', 'ios-delete', 'auth-apple', 'pay-restore', 'ios-privacy-url', 'beta-ios'];
+export const certifiable = (state) => ['web', 'ios'].some((p) => (state.platforms || []).includes(p));
 export function requiredChecks(state, { stripeConnected = false, uses = usesOf(state) } = {}) {
-  const ids = ['host-deploy', 'host-https', 'land-legal', 'sec-keys'];
-  const sells = (state.platforms || []).includes('web') && knownFeatures(state).payments;
+  const platforms = state.platforms || [];
+  const ids = platforms.includes('web') ? ['host-deploy', 'host-https', 'land-legal', 'sec-keys'] : ['sec-keys'];
+  const sells = platforms.includes('web') && knownFeatures(state).payments;
   if (sellsWithStripe(state, { stripeConnected, uses })) ids.push('pay-webhook', 'pay-e2e');
   else if (sells && (uses.payments === 'paddle' || uses.payments === 'polar')) ids.push('pay-webhook', 'pay-e2e');
   else if (sells && uses.payments === 'lemonsqueezy') ids.push('pay-webhook');
   if (uses.database === 'supabase' || uses.database === 'firebase') ids.push('sec-rls');
+  if (platforms.includes('ios')) ids.push(...IOS_REQUIRED);
   const fit = new Set(checklistFor(state.platforms || [], featuresOf(state)).map((c) => c.id));
   return ids.filter((id) => fit.has(id));
 }
@@ -122,7 +128,7 @@ export function assess(state, { now = Date.now(), stripeConnected = false, uses 
     missing.push(text);
     why.push(found ? `${text}: ${found}` : text);
   };
-  if (!(state.platforms || []).includes('web')) add('Liftoff certifies web apps for now. App Store and Google Play checks come next.');
+  if (!certifiable(state)) add('Liftoff certifies web and iPhone apps for now. Google Play checks come next.');
   for (const c of checks.filter((x) => x.required && x.status !== 'proven')) {
     if (c.status === 'failed') add(`${c.title}: didn’t pass`, c.detail);
     else if (c.status === 'stale') add(`${c.title}: last proven ${day(c.at)}, more than ${PROOF_MAX_AGE_DAYS} days ago`);
@@ -439,7 +445,7 @@ ${section("Didn't pass", null, failed)}
 ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed ? 1 : 0) + unnamed })}
 ${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them, except the few it has no way to check, which count in full.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
-<footer><p>Liftoff certifies a launch only when every required check (the site is live on HTTPS with privacy and terms pages, no secret keys ship in the code, and for apps that sell through Stripe, a webhook and a full test purchase) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. A passing check means Liftoff found no problem where it looked. It isn't a full security audit. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
+<footer><p>Liftoff certifies a launch only when every required check (no secret keys ship in the code; for a web app, the site is live on HTTPS with privacy and terms pages, and for apps that sell through Stripe, a webhook and a full test purchase; for an iPhone app, the App Store's common rejection causes and a TestFlight build) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. A passing check means Liftoff found no problem where it looked. It isn't a full security audit. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
 ${embed ? '' : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`}
 ${legalLinks()}</footer>
 </main></body></html>`;
