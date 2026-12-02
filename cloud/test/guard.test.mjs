@@ -63,10 +63,11 @@ function stranger(t, login = 'mallory') {
 const cents = (budget) => budget?.max_list_cost?.amount;
 
 test('the guard settings come from the environment', () => {
-  assert.deepEqual(guardConfig({}), { off: false, dailyUsd: 100, personUsd: 30, openRuns: false, signupsPerNetwork: 10 });
-  assert.deepEqual(guardConfig({ LIFTOFF_AI: '0', LIFTOFF_AI_DAILY_USD: '250', LIFTOFF_AI_PERSON_DAILY_USD: '12.5', LIFTOFF_OPEN_RUNS: '1', LIFTOFF_SIGNUPS_PER_NETWORK: '0' }), { off: true, dailyUsd: 250, personUsd: 12.5, openRuns: true, signupsPerNetwork: 0 });
+  const beta = { openUntil: null, openDailyUsd: 10, openPersonUsd: 2 };
+  assert.deepEqual(guardConfig({}), { off: false, dailyUsd: 100, personUsd: 30, openRuns: false, ...beta, signupsPerNetwork: 10 });
+  assert.deepEqual(guardConfig({ LIFTOFF_AI: '0', LIFTOFF_AI_DAILY_USD: '250', LIFTOFF_AI_PERSON_DAILY_USD: '12.5', LIFTOFF_OPEN_RUNS: '1', LIFTOFF_SIGNUPS_PER_NETWORK: '0' }), { off: true, dailyUsd: 250, personUsd: 12.5, openRuns: true, ...beta, signupsPerNetwork: 0 });
   // Nonsense keeps the defaults; nothing can switch the limit off.
-  assert.deepEqual(guardConfig({ LIFTOFF_AI_DAILY_USD: '0', LIFTOFF_AI_PERSON_DAILY_USD: 'lots', LIFTOFF_SIGNUPS_PER_NETWORK: '-3' }), { off: false, dailyUsd: 100, personUsd: 30, openRuns: false, signupsPerNetwork: 10 });
+  assert.deepEqual(guardConfig({ LIFTOFF_AI_DAILY_USD: '0', LIFTOFF_AI_PERSON_DAILY_USD: 'lots', LIFTOFF_SIGNUPS_PER_NETWORK: '-3' }), { off: false, dailyUsd: 100, personUsd: 30, openRuns: false, ...beta, signupsPerNetwork: 10 });
   assert.equal(loadConfig({ LIFTOFF_DATA_DIR: tmpDir() }).guard.dailyUsd, 100);
 });
 
