@@ -73,10 +73,13 @@ test('the Checks tab opens one category and folds what passed', () => {
   assert.match(cats, /sort\(\(a, b\) => \(b\.verify\?\.ok === false\) - \(a\.verify\?\.ok === false\)\)/, 'what didn’t pass comes first');
 });
 
-test('the Overview opens the first three apps’ to-dos; the rest are one line each', () => {
+test('Home shows one to-do up next and four more; the rest are a tap away', () => {
   const js = read('dashboard/board.js');
-  assert.match(js, /const OPEN_APPS = 3;/);
-  assert.match(js, /open: fold in state\.open \? state\.open\[fold\] : i < OPEN_APPS/);
+  // Most urgent first across every app: what blocks release, then paperwork that takes days.
+  assert.match(js, /all\.sort\(\(x, y\) => byUrgency\(x\.t, y\.t\) \|\| y\.app\.blockingTasks - x\.app\.blockingTasks\);/);
+  assert.match(js, /upNext\(todos\),\n\s*alsoNeeds\(todos\.slice\(1\)\)/, 'the first is Up next, the rest Also needs you');
+  assert.match(js, /const TODOS_SHOWN = 4;/);
+  assert.match(js, /todos\.length > TODOS_SHOWN \? moreButton\('todo-more', todos\.length - TODOS_SHOWN\) : null/);
   // On a phone an app card is its name and one line: how ready, what blocks, what's left.
   assert.match(js, /h\('span', \{ class: 'ready-sm' \}, `\$\{pct\(a\)\}% ready`\)/);
   assert.match(read('dashboard/board.css'), /@media \(max-width: 560px\) \{\n  \.app-card \.mid \{ display: none; \}/);
