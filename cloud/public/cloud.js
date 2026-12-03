@@ -1970,7 +1970,7 @@
         last ? h('span', { class: `pill sm ${PROOF_TONE[last.status] || ''}` }, live ? h('span', { class: 'd' }) : null, PROOF_WORD[last.status] || last.status) : null,
         h('span', { class: 'end sub' }, when)),
       h('div', { class: 'card-body' },
-        h('p', { class: 'small proof-what' }, `Liftoff signs up as a new user on ${hostOf(p.url) || 'your live site'}, confirms the email in ${p.service || 'your sign-in service'} so no inbox is needed, signs in, and checks ${p.service || 'its'} records. Then it deletes the test user.`),
+        h('p', { class: 'small proof-what' }, `Liftoff signs up as a new user on ${hostOf(p.url) || 'your live site'}, confirms the email in ${p.service || 'your sign-in service'} so no inbox is needed, signs in, and checks ${p.service ? `${p.service}’s` : 'its'} records. Then it deletes the test user.`),
         p.blocker ? h('p', { class: 'proof-block' }, p.blocker, fixWhere(app, p.blocker)) : null,
         steps.length || live ? h('ol', { class: 'proof-steps' },
           steps.map((s, i) => h('li', { key: `${last.id}:${i}`, class: s.ok ? 'ok' : 'no' },
