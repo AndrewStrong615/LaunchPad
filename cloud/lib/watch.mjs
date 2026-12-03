@@ -52,7 +52,7 @@ const BARS = 48; // the last 24 hours in half-hour bars
 const UPTIME_AT_ONCE = 8;
 const DAILY_AT_ONCE = 2;
 // Hosts whose domain belongs to the platform, not the app: no expiry to watch.
-const PLATFORM_HOSTS = /\.(vercel\.app|pages\.dev|workers\.dev|netlify\.app|onrender\.com|fly\.dev|herokuapp\.com|github\.io|web\.app|firebaseapp\.com|railway\.app|up\.railway\.app)$/;
+const PLATFORM_HOSTS = /\.(vercel\.app|pages\.dev|workers\.dev|netlify\.app|onrender\.com|fly\.dev|herokuapp\.com|github\.io|web\.app|firebaseapp\.com|railway\.app|up\.railway\.app|replit\.app|lovable\.app|lovableproject\.com|bolt\.host)$/;
 // Second-level suffixes where the registered name is three labels (myapp.co.uk).
 const THREE_LABEL = /\.(co|com|net|org|gov|ac|edu|ltd|plc|me)\.[a-z]{2}$/;
 

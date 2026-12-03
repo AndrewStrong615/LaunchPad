@@ -616,6 +616,16 @@ export const NEEDS_APPROVAL = {
     const project = str(input.project, 100) || ctx.store.loadApp(run.uid, run.slug)?.config?.['vercel.project'];
     return `Copy your ${str(input.from, 80)} into the environment variable ${str(input.name, 100)} on ${project ? `the Vercel project ${project}` : 'the app’s Vercel project'} (${targets.join(' and ')})`;
   },
+  supabase_set_secret(ctx, run, input) {
+    if (renewingKey(ctx.store, run.uid, str(input.from, 100))) return null;
+    const ref = supabaseProjectOf(ctx.store.loadApp(run.uid, run.slug), input.project);
+    return `Copy your ${str(input.from, 80)} into the Edge Function secret ${str(input.name, 100)} on ${ref ? `the Supabase project ${ref}` : 'the app’s Supabase project'}`;
+  },
+  netlify_set_env(ctx, run, input) {
+    if (renewingKey(ctx.store, run.uid, str(input.from, 100))) return null;
+    const site = str(input.site, 100) || ctx.store.loadApp(run.uid, run.slug)?.config?.['netlify.site'];
+    return `Copy your ${str(input.from, 80)} into the secret environment variable ${str(input.name, 100)} on ${site ? `the Netlify site ${site}` : 'the app’s Netlify site'} (production, deploy previews and branch deploys)`;
+  },
   // Deleting something in one of the user's own services waits for their yes.
   liftoff_call(ctx, run, input) {
     if (str(input.method, 10).toUpperCase() !== 'DELETE') return null;
@@ -708,6 +718,129 @@ HANDLERS.vercel_set_env = async (ctx, run, input) => {
   return `Set ${name} on Vercel project ${project} for ${targets.join(' and ')}. Redeploy for it to take effect.`;
 };
 
+// The app's Supabase project: the one named, the supabase.ref setting, the
+// project_id in supabase/config.toml (Lovable and the Supabase CLI write it),
+// or the project in the app's Supabase URL. null when none says.
+const SUPABASE_URL = /https:\/\/([a-z0-9]{20})\.supabase\.co\b/;
+const SUPABASE_REF = /^[a-z0-9]{20}$/;
+export function supabaseProjectOf(state, named) {
+  const given = str(named, 40);
+  if (given) return SUPABASE_REF.test(given) ? given : null;
+  if (SUPABASE_REF.test(state?.config?.['supabase.ref'] || '')) return state.config['supabase.ref'];
+  const root = state?.root;
+  if (!root || !fs.existsSync(root)) return null;
+  const read = (rel) => {
+    try {
+      return fs.readFileSync(path.join(root, rel), 'utf8').slice(0, 200_000);
+    } catch {
+      return '';
+    }
+  };
+  const toml = read('supabase/config.toml').match(/^\s*project_id\s*=\s*["']([a-z0-9]{20})["']/m);
+  if (toml) return toml[1];
+  for (const f of ['.env', '.env.local', '.env.production', 'src/integrations/supabase/client.ts', 'src/integrations/supabase/client.js', 'src/lib/supabase.ts', 'lib/supabase.ts', 'src/supabaseClient.ts', 'src/supabaseClient.js']) {
+    const m = read(f).match(SUPABASE_URL);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+// A key the server copies on the user's behalf: refused when it renews
+// (see renewingKey), else its real value.
+function copyableKey(ctx, run, from, where) {
+  const renewing = renewingKey(ctx.store, run.uid, from);
+  if (renewing) throw new Error(`${from} comes from the one-click ${renewing.label} connection, whose token Liftoff renews, so a copy in ${where} would stop working within hours. Add a task asking the user to create a long-lived token${renewing.page ? ` (${renewing.page})` : ''} and add it in ${where} themselves, then carry on.`);
+  const value = userEnv(ctx.store, run.uid)[from] || customEnv(ctx.store, run.uid)[from];
+  if (!value) throw new Error(`${from} is not connected. Add a task asking the user to connect it.`);
+  return value;
+}
+
+// Copy one of the user's connected keys into the app's Supabase Edge
+// Function secrets, where Lovable apps (and other Supabase apps) keep the
+// keys their server code reads. Functions read a new secret at once.
+HANDLERS.supabase_set_secret = async (ctx, run, input) => {
+  const state = ctx.store.loadApp(run.uid, run.slug);
+  const name = str(input.name, 100);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /^SUPABASE_/i.test(name)) throw new Error('Secret names are letters, digits and underscores, and cannot start with SUPABASE_: Supabase keeps those for itself and fills them in already.');
+  const from = str(input.from, 100);
+  const value = copyableKey(ctx, run, from, 'Supabase');
+  const env = userEnv(ctx.store, run.uid);
+  if (!env.SUPABASE_ACCESS_TOKEN) throw new Error("Supabase is not connected. If the app runs on Lovable Cloud (there's no Supabase account to connect), add a task asking the user to add the secret in Lovable's Cloud settings; otherwise ask them to connect Supabase on the Accounts page.");
+  const ref = supabaseProjectOf(state, input.project);
+  if (!ref) throw new Error("Liftoff can't tell which Supabase project this app uses. Pass project (its 20-letter ref), or save it with liftoff_set supabase.ref.");
+  const keys = ctx.keylog?.track(run.uid);
+  const fetch = keys?.fetch || ctx.safeFetch;
+  let res;
+  try {
+    res = await fetch(`https://api.supabase.com/v1/projects/${ref}/secrets`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.SUPABASE_ACCESS_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify([{ name, value }]),
+    });
+  } finally {
+    keys?.done({ use: 'call', app: run.slug, run: run.id, by: 'run', detail: `Set ${name} on Supabase` });
+  }
+  if (!res.ok) {
+    const why = await res.json().then((j) => j?.message || j?.error || '').catch(() => '');
+    throw new Error(`Supabase answered ${res.status}${why ? `: ${clip(String(why), 200)}` : ''}.`);
+  }
+  ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at: new Date().toISOString(), msg: `Set ${name} in Supabase Edge Function secrets` }));
+  const key = ctx.keylog ? keysOf(ctx.store, run.uid).find((k) => k.name === from) : null;
+  if (key) ctx.keylog.add(run.uid, [{ account: key.account, name: key.name, hosts: ['api.supabase.com'] }], { use: 'supabase-secret', app: run.slug, run: run.id, by: 'run', detail: `the Supabase Edge Function secret ${name} on ${ref}` });
+  return `Set ${name} in the Edge Function secrets of the Supabase project ${ref}. Functions read it at once, with no redeploy.`;
+};
+
+// Copy one of the user's connected keys into the app's Netlify site as a
+// secret variable (Bolt apps often deploy there). Secrets need their deploy
+// contexts spelled out, and can't have the post-processing scope.
+const NETLIFY = 'https://api.netlify.com/api/v1';
+const NETLIFY_CONTEXTS = ['production', 'deploy-preview', 'branch-deploy'];
+const NETLIFY_OWN = /^(NETLIFY|URL$|DEPLOY_URL$|DEPLOY_PRIME_URL$|DEPLOY_ID$|SITE_ID$|SITE_NAME$|CONTEXT$|BRANCH$|HEAD$|COMMIT_REF$|BUILD_ID$|INCOMING_HOOK)/;
+HANDLERS.netlify_set_env = async (ctx, run, input) => {
+  const state = ctx.store.loadApp(run.uid, run.slug);
+  const name = str(input.name, 100);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || NETLIFY_OWN.test(name)) throw new Error('Variable names are letters, digits and underscores, and cannot be one Netlify sets itself (NETLIFY_…, URL, CONTEXT, BRANCH…).');
+  const from = str(input.from, 100);
+  const value = copyableKey(ctx, run, from, 'Netlify');
+  const env = userEnv(ctx.store, run.uid);
+  if (!env.NETLIFY_AUTH_TOKEN) throw new Error('Netlify is not connected. Add a task asking the user to connect it on the Accounts page.');
+  const auth = { authorization: `Bearer ${env.NETLIFY_AUTH_TOKEN}` };
+  const keys = ctx.keylog?.track(run.uid);
+  const fetch = keys?.fetch || ctx.safeFetch;
+  let site;
+  let res;
+  try {
+    const named = str(input.site, 100) || state.config?.['netlify.site'];
+    const sites = await fetch(`${NETLIFY}/sites?filter=all&per_page=100`, { headers: auth }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    const host = (u) => { try { return new URL(u).hostname; } catch { return null; } };
+    const live = new Set([state.liveUrl, ...(state.deploys || []).map((d) => d.url)].map(host).filter(Boolean));
+    const names = [run.slug, state.source?.fullName?.split('/').pop()].filter(Boolean);
+    const domains = (x) => [host(x.ssl_url), host(x.url), x.custom_domain, ...(x.domain_aliases || [])].filter(Boolean);
+    const list = Array.isArray(sites) ? sites : [];
+    site = named
+      ? list.find((x) => x.id === named || x.name === named || domains(x).includes(named))
+      : list.find((x) => domains(x).some((d) => live.has(d))) || list.find((x) => names.includes(x.name)) || (list.length === 1 ? list[0] : null);
+    if (!site) throw new Error(named ? `No Netlify site "${named}" on the connected account.` : "Liftoff can't tell which Netlify site this app is. Pass site (its name or id), or save it with liftoff_set netlify.site.");
+    const account = encodeURIComponent(site.account_id || site.account_slug || '');
+    const q = `site_id=${encodeURIComponent(site.id)}`;
+    const body = { key: name, scopes: ['builds', 'functions', 'runtime'], values: NETLIFY_CONTEXTS.map((context) => ({ context, value })), is_secret: true };
+    const there = await fetch(`${NETLIFY}/accounts/${account}/env/${encodeURIComponent(name)}?${q}`, { headers: auth });
+    res = there.ok
+      ? await fetch(`${NETLIFY}/accounts/${account}/env/${encodeURIComponent(name)}?${q}`, { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      : await fetch(`${NETLIFY}/accounts/${account}/env?${q}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify([body]) });
+  } finally {
+    keys?.done({ use: 'call', app: run.slug, run: run.id, by: 'run', detail: `Set ${name} on Netlify` });
+  }
+  if (!res.ok) {
+    const why = await res.json().then((j) => j?.message || j?.error || '').catch(() => '');
+    throw new Error(`Netlify answered ${res.status}${why ? `: ${clip(String(why), 200)}` : ''}.`);
+  }
+  ctx.store.updateApp(run.uid, run.slug, (s) => s.log.push({ at: new Date().toISOString(), msg: `Set ${name} on Netlify (${NETLIFY_CONTEXTS.join(', ')})` }));
+  const key = ctx.keylog ? keysOf(ctx.store, run.uid).find((k) => k.name === from) : null;
+  if (key) ctx.keylog.add(run.uid, [{ account: key.account, name: key.name, hosts: ['api.netlify.com'] }], { use: 'netlify-env', app: run.slug, run: run.id, by: 'run', detail: `the Netlify variable ${name} on ${site.name}` });
+  return `Set ${name} as a secret on the Netlify site ${site.name} for production, deploy previews and branch deploys. Redeploy for it to take effect.`;
+};
+
 export async function runTool(ctx, run, name, input = {}) {
   const fn = HANDLERS[name];
   if (!fn) return { text: `Unknown tool ${name}`, isError: true };
@@ -757,6 +890,8 @@ export function describeTool(name, input = {}) {
     case 'open_pull_request': return `Opened a pull request from ${i.branch}`;
     case 'github_set_secret': return `Set GitHub secret ${i.name}`;
     case 'vercel_set_env': return `Set ${i.name} on Vercel`;
+    case 'supabase_set_secret': return `Set ${i.name} in Supabase Edge Function secrets`;
+    case 'netlify_set_env': return `Set ${i.name} on Netlify`;
     case 'ask_user': return `Asked: ${i.question}`;
     case 'bash': return clip(String(i.command || ''), 300);
     case 'read': case 'write': case 'edit': return `${name} ${i.file_path || i.path || ''}`.trim();
