@@ -24,7 +24,7 @@ If the app uses Firebase (`firebase.json`, the `firebase` package), keep it. The
 If the app uses Neon (`@neondatabase/serverless`, a `*.neon.tech` connection string), keep it. Migrations live in the repo with the app's ORM (Prisma, Drizzle…). There's no row-level security by default: enforce per-user access in the server queries, or turn on Postgres RLS and say so in the note. Save the project with `liftoff set neon.project <id>`; `liftoff verify --only sec-backup` checks the restore window (history retention) through the Neon API.
 
 ## Check
-`liftoff verify --only sec-rls,sec-keys` must pass (RLS on every public table, no service role key in client code).
+`liftoff verify --only sec-rls,sec-keys` must pass (RLS on every public table, no service role key in client code). Once the app is live, sec-rls also runs the stranger test: with the public key the live site ships, it asks each table for rows as a logged-out visitor, and fails on private ones it gets (like users, orders, messages, or any table with an email or phone column). A table can have RLS on and still fail it, when a policy lets everyone read (`using (true)`) or reads by a column the visitor sets. Fix the policy, apply it to the live database, then run the check again.
 
 Record: `liftoff step database done --provider supabase` (or firebase, neon), `liftoff record database --file <each migration>`; tick `sec-rls` only through verify, `sec-backup` once backups are on.
 
