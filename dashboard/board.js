@@ -128,6 +128,7 @@ const ICONS = {
   shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
   xMark: '<path d="M7 7l10 10M17 7 7 17"/>',
   dash: '<path d="M7 12h10"/>',
+  up: '<path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/>',
   shieldEmpty: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/>',
 };
 function icon(name, cls = '') {
@@ -239,11 +240,11 @@ async function pollApps() {
 }
 
 // ---------- helpers ----------
-// Every app gets one of eight soft hues (board.css .hue-*), the same one
-// everywhere: its tile, its ring and its chip. colorFor gives the hue's ink
-// for the few places that need a colour value (the celebrations).
+// Every app gets one of eight hues (board.css .hue-*), the same one
+// everywhere: its tile, its chip and its row in Lately. colorFor gives the
+// hue for the few places that need a colour value (the celebrations).
 const HUES = ['mint', 'sky', 'rose', 'peach', 'teal', 'lilac', 'amber', 'plum'];
-const PALETTE = ['#1f7a4f', '#1d679f', '#b0325e', '#a84a17', '#0f6f68', '#5e45c2', '#855700', '#8a3aa3'];
+const PALETTE = ['#059669', '#0284c7', '#e11d48', '#ea580c', '#0d9488', '#7c3aed', '#b45309', '#a21caf'];
 const hueIndex = (slug = '') => { let n = 0; for (const c of slug) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n % HUES.length; };
 function colorFor(slug) { return PALETTE[hueIndex(slug)]; }
 function hueFor(slug) { return HUES[hueIndex(slug)]; }
@@ -259,13 +260,6 @@ function avatar(app, size) {
   const src = logoSrc(app);
   if (src && !brokenLogos.has(src)) return h('span', { class: `${cls} own`, 'aria-hidden': 'true' }, logoImg(src));
   return h('span', { class: `${cls} hue-${hueFor(app.slug)}`, 'aria-hidden': 'true' }, (app.name || '?')[0].toUpperCase());
-}
-// How ready an app is, as a ring in its hue around its tile. A live app's
-// ring is whole. size: 'sm', 'lg' or nothing.
-function appRing(app, size = '') {
-  const src = logoSrc(app);
-  return h('span', { class: `aring hue-${hueFor(app.slug)}${size ? ` ${size}` : ''}`, style: { '--p': pct(app) }, 'aria-hidden': 'true' },
-    src && !brokenLogos.has(src) ? h('span', { class: 'own' }, logoImg(src)) : h('span', {}, (app.name || '?')[0].toUpperCase()));
 }
 // The site's address without https:// : the host, and the path when the app
 // lives under one (me.github.io/my-app).
@@ -312,14 +306,21 @@ function meter(a) {
     h('span', { class: 'ok', style: { width: `${p}%` } }));
 }
 
+// An app's launch score as ten lights, one for each tenth of the way.
+function lights(p, cls = '') {
+  const on = Math.round(p / 10);
+  return h('span', { class: 'lights' + (cls ? ` ${cls}` : ''), 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('i', { class: i < on ? 'on' : '' })));
+}
+
 function stepSegments(a) {
   return h('div', { class: 'segs', 'aria-hidden': 'true' }, a.steps.map((s) => h('span', { class: s.status || 'todo', title: `${s.label}: ${s.status || 'todo'}` })));
 }
 
 // ---------- top bar ----------
-// The brand, then Home, Apps and Accounts as one segmented control, then the
-// theme switch and the host's own end (Liftoff Cloud: your picture). An app's
-// page and the host's app views (Add an app, a run) light up Apps.
+// The brand, then Home, Apps and Accounts, then the theme switch and the
+// host's own end (Liftoff Cloud: your picture). Home carries a yellow count of
+// the to-dos waiting on you. An app's page and the host's app views (Add an
+// app, a run) light up Apps.
 function navSection() {
   if (state.view === 'app' || state.view === 'apps') return 'apps';
   return HOOKS.views?.[state.view]?.nav || state.view;
@@ -328,23 +329,26 @@ function renderNav() {
   const brand = $('brand');
   if (brand) {
     brand.onclick = () => go('overview');
-    morph(brand, [h('span', { class: 'mark' }, icon('rocket')), h('span', { class: 'nm' }, HOOKS.brand || 'Flight Board')]);
+    morph(brand, [h('span', { class: 'mark' }, icon('up')), h('span', { class: 'nm' }, HOOKS.brand || 'Flight Board')]);
   }
   const on = navSection();
+  const waiting = state.apps.reduce((n, a) => n + (a.openTasks || 0), 0);
   for (const [id, view, label] of [['nav-overview', 'overview', 'Home'], ['nav-apps', 'apps', 'Apps'], ['nav-accounts', 'accounts', 'Accounts']]) {
     const el = $(id);
     if (!el) continue;
     el.className = 'nav' + (on === view ? ' on' : '');
     if (on === view) el.setAttribute('aria-current', 'page');
     else el.removeAttribute('aria-current');
-    morph(el, [h('span', {}, label)]);
+    morph(el, [h('span', {}, label), view === 'overview' && waiting
+      ? h('span', { class: 'badge', title: `${plural(waiting, 'to-do')} waiting on you` }, h('span', { 'aria-hidden': 'true' }, waiting > 99 ? '99+' : waiting), h('span', { class: 'sr' }, `, ${plural(waiting, 'to-do')} waiting on you`))
+      : null]);
   }
   // The foot under every page (Liftoff Cloud: Privacy, Terms, Refunds).
   const foot = $('foot');
   if (foot && HOOKS.foot) morph(foot, [hook('foot')]);
 }
 
-// The white pill glides to whichever page is on.
+// The grey block glides to whichever page is on.
 function placeNavPill() {
   const nav = $('topnav');
   if (!nav) return;
@@ -394,9 +398,9 @@ function renderTopbar() {
 }
 
 // ---------- home ----------
-// A greeting that says what the day holds, Pilot's note (Liftoff Cloud),
-// the one to-do to do next, the rest of what needs you, then your apps and
-// what happened lately.
+// A greeting that says what the day holds, Pilot's note (Liftoff Cloud), your
+// next move, the launch board with every app, then the rest of what needs you
+// beside what happened lately.
 const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const numberWord = (n) => NUMBER_WORDS[n] || String(n);
 function greeting(apps) {
@@ -411,9 +415,13 @@ function greeting(apps) {
     : open
       ? [h('mark', { class: 'hl' }, `${numberWord(open)} ${open === 1 ? 'to-do' : 'to-dos'}`), ' when you’re ready.']
       : [h('mark', { class: 'hl' }, 'Nothing'), ' needs you today.'];
+  const live = apps.filter((a) => a.liveUrl).length;
   return h('header', { class: 'greet', key: 'greet' },
-    h('div', { class: 'date' }, now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
-    h('h1', {}, name ? `${part}, ${name}.` : `${part === 'Morning' ? 'Good morning' : part === 'Afternoon' ? 'Good afternoon' : 'Good evening'}.`, h('br'), h('span', { class: 'soft' }, line)));
+    h('div', {},
+      h('div', { class: 'date' }, now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })),
+      h('h1', {}, name ? `Good ${part === 'Morning' ? 'morning' : part === 'Afternoon' ? 'afternoon' : 'evening'}, ${name}.` : `${part === 'Morning' ? 'Good morning' : part === 'Afternoon' ? 'Good afternoon' : 'Good evening'}.`),
+      h('p', { class: 'greet-line' }, line, ` ${plural(apps.length, 'app')}, ${live} live.`)),
+    h('div', { class: 'actions' }, hook('appsActions')));
 }
 
 // Every open to-do across your apps, most urgent first: what blocks release,
@@ -426,17 +434,17 @@ function openTodos(apps) {
 }
 const chip = (app) => h('span', { class: `app-chip hue-${hueFor(app.slug)}` }, h('i'), app.name);
 
-// The one thing to do next, on a card with the next two peeking under it.
+// Your next move: the one thing to do next, on a white card with a yellow edge.
 function upNext(todos) {
   if (!todos.length) {
     return h('section', { class: 'upnext', key: 'upnext' },
-      h('div', { class: 'sec-head' }, h('h2', {}, 'Up next')),
+      h('div', { class: 'sec-head' }, h('h2', {}, 'Your next move')),
       h('div', { class: 'focus-done' }, icon('checkCircle'), h('b', {}, 'Nothing waiting on you.'), h('span', { class: 'muted' }, 'Liftoff adds to-dos here when a step needs you.')));
   }
   const { app, t } = todos[0];
   const url = `/api/apps/${app.slug}/tasks/${t.id}`;
   return h('section', { class: 'upnext', key: 'upnext' },
-    h('div', { class: 'sec-head' }, h('h2', {}, 'Up next'), h('span', { class: 'sub' }, `1 of ${todos.length}`)),
+    h('div', { class: 'sec-head' }, h('h2', {}, 'Your next move'), h('span', { class: 'sub' }, `1 of ${todos.length}`)),
     h('div', { class: 'focus-stack' + (todos.length > 2 ? ' two' : todos.length > 1 ? ' one' : '') },
       h('article', { class: 'focus', key: `focus-${app.slug}/${t.id}` },
         h('div', { class: 'focus-top' },
@@ -457,7 +465,7 @@ function alsoNeeds(todos) {
   const all = !!state.open['todo-more'];
   const shown = all ? todos : todos.slice(0, TODOS_SHOWN);
   return h('section', { class: 'also', key: 'also' },
-    h('div', { class: 'sec-head' }, h('h2', {}, 'Also needs you'), h('span', { class: 'sub' }, plural(todos.length, 'more', 'more'))),
+    h('div', { class: 'sec-head' }, h('h2', {}, 'Also needs you'), h('span', { class: 'sub' }, `${todos.length} more`)),
     h('div', { class: 'card todo-card' },
       h('div', { class: 'rows' }, shown.map(({ app, t }) => taskRow(app, t, { brief: true, chip: true }))),
       todos.length > TODOS_SHOWN ? moreButton('todo-more', todos.length - TODOS_SHOWN) : null));
@@ -485,13 +493,35 @@ function weekCard(apps) {
       h('div', { class: 'week-days', 'aria-hidden': 'true' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => h('span', { class: i === today ? 'today' : '' }, d)))));
 }
 
-// An app on Home: its ring, its name, and one line on how it's doing.
-function appTile(a) {
-  const line = [a.liveUrl ? 'Live' : `${pct(a)}% ready`, a.liveUrl ? `${pct(a)}% ready` : null, a.blockingTasks ? plural(a.blockingTasks, 'blocker') : null].filter(Boolean).join(' · ');
-  return h('button', { class: 'app-tile', key: a.slug, type: 'button', onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}` },
-    appRing(a),
-    h('span', { class: 'tx' }, h('span', { class: 'nm', title: a.name }, a.name), h('span', { class: 'sub' }, line)),
-    hook('appBadge', a));
+// The launch board: every app on one row with its status, its launch lights,
+// its steps and what comes next. A row opens the app.
+function nextUp(a) {
+  if (a.blockingTasks) return { tone: 'bad', text: `${plural(a.blockingTasks, 'thing')} blocking release` };
+  const run = a.steps.find((s) => s.status === 'running');
+  if (run) return { tone: 'run', text: run.label };
+  if (a.openTasks) return { tone: 'you', text: plural(a.openTasks, 'to-do') + ' for you' };
+  const next = a.steps.find((s) => !['done', 'skipped'].includes(s.status));
+  if (next) return { tone: '', text: `Next: ${next.label}` };
+  return { tone: 'good', text: a.liveUrl ? 'Live and watched' : 'Every step done' };
+}
+function boardRow(a) {
+  const p = pct(a);
+  const n = nextUp(a);
+  const sub = a.liveUrl ? host(a.liveUrl) : a.platforms.map((x) => PLATFORM[x] || x).join(' · ');
+  return h('li', { key: a.slug },
+    h('button', { class: 'lb-row', type: 'button', onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}: ${a.readyForRelease ? 'ready for users' : `${p}% ready`}, ${n.text}` },
+      h('span', { class: 'lb-app' }, avatar(a), h('span', { class: 'tx' }, h('span', { class: 'nm', title: a.name }, a.name), h('span', { class: 'sub', title: sub }, sub))),
+      h('span', { class: 'lb-status' }, appStatus(a), hook('appBadge', a)),
+      h('span', { class: 'lb-score' }, lights(p), h('b', {}, `${p}%`)),
+      h('span', { class: 'lb-steps' }, `${a.stepsDone} of ${a.stepsTotal}`),
+      h('span', { class: `lb-next${n.tone ? ` ${n.tone}` : ''}` }, h('i', { class: 'd' }), h('span', { title: n.text }, n.text))));
+}
+function launchBoard(apps) {
+  const live = apps.filter((a) => a.liveUrl).length;
+  return h('section', { class: 'card board-card', key: 'board' },
+    h('div', { class: 'card-head' }, h('h2', {}, 'Launch board'), h('span', { class: 'end sub' }, `${live} of ${apps.length} live`)),
+    h('div', { class: 'lb-head', 'aria-hidden': 'true' }, h('span', {}, 'App'), h('span', {}, 'Status'), h('span', {}, 'Launch score'), h('span', {}, 'Steps'), h('span', {}, 'Next')),
+    h('ul', { class: 'lb', 'aria-label': 'Your apps' }, apps.map(boardRow)));
 }
 
 function lately(apps) {
@@ -519,19 +549,15 @@ function renderOverview() {
   }
   const apps = state.apps;
   const todos = openTodos(apps);
-  const live = apps.filter((a) => a.liveUrl).length;
+  const side = slot(weekCard(apps), lately(apps));
   return h('div', { class: 'home', key: 'home' },
-    h('div', { class: 'home-main' },
-      greeting(apps),
-      slot(hook('pilotNote', apps)),
-      upNext(todos),
-      alsoNeeds(todos.slice(1))),
-    h('div', { class: 'home-side' },
-      weekCard(apps),
-      h('section', { class: 'your-apps', key: 'your-apps' },
-        h('div', { class: 'sec-head' }, h('h2', {}, 'Your apps'), h('span', { class: 'sub' }, `${live} of ${apps.length} live`)),
-        h('div', { class: 'tiles' }, apps.map(appTile))),
-      lately(apps)));
+    greeting(apps),
+    slot(hook('pilotNote', apps)),
+    upNext(todos),
+    launchBoard(apps),
+    h('div', { class: 'home-grid', key: 'home-grid' },
+      alsoNeeds(todos.slice(1)),
+      side.length ? h('div', { class: 'home-side' }, side) : null));
 }
 
 // ---------- apps ----------
@@ -553,7 +579,7 @@ function appCard(a) {
   const from = state.apps.some((o) => o.slug !== a.slug && o.name === a.name) ? hook('appSource', a) || a.root : null;
   const sub = a.liveUrl ? host(a.liveUrl) : a.platforms.map((p) => PLATFORM[p] || p).join(' · ');
   return h('button', { class: 'card app-card', key: a.slug, onclick: () => go('app', a.slug), 'aria-label': `Open ${a.name}${from ? ` (${from})` : ''}` },
-    h('div', { class: 'top' }, appRing(a),
+    h('div', { class: 'top' }, avatar(a),
       // A long address (me.github.io/A_LONG_NAME) ends in … before the badge; the whole of it is in the tooltip.
       h('div', { class: 'who' }, h('div', { class: 'nm', title: a.name }, a.name),
         h('div', { class: 'sub', title: from ? `${sub} · ${from}` : a.liveUrl ? host(a.liveUrl) : null }, from ? `${sub} · ${from}` : sub)),
@@ -1048,9 +1074,12 @@ const STEP_WORD = { done: 'Done', skipped: 'Skipped', running: 'In progress', bl
 function heroCard(app) {
   const p = pct(app);
   return h('section', { class: 'hero', key: 'hero' },
-    h('button', { class: 'back', type: 'button', onclick: () => go('apps') }, icon('chevron', 'flip'), 'All apps'),
+    h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' },
+      h('button', { type: 'button', onclick: () => go('apps') }, 'Apps'),
+      h('span', { class: 'sep', 'aria-hidden': 'true' }, '/'),
+      h('span', { class: 'here', 'aria-current': 'page' }, app.name)),
     h('div', { class: 'hero-row' },
-      appRing(app, 'lg'),
+      avatar(app, 'lg'),
       h('div', { class: 'id' },
         h('h1', {}, h('span', { class: 'nm' }, app.name), appStatus(app)),
         h('div', { class: 'meta' },
@@ -1059,6 +1088,7 @@ function heroCard(app) {
           h('span', {}, app.framework),
           h('span', {}, app.platforms.map((x) => PLATFORM[x] || x).join(', ')),
           hook('heroMeta', app) || h('span', { class: 'path', title: app.root }, app.root))),
+      h('div', { class: 'score-box', role: 'img', 'aria-label': `Launch score ${p} of 100` }, h('span', { class: 'k' }, 'Launch score'), lights(p, 'lg'), h('b', {}, p)),
       h('div', { class: 'cta' },
         hook('heroActions', app),
         app.liveUrl ? h('a', { class: 'btn', href: app.liveUrl, target: '_blank', rel: 'noopener' }, 'Visit', icon('external')) : null)));
@@ -1105,7 +1135,7 @@ function needsYouCard(app) {
   const more = `needs-more:${app.slug}`;
   const doneKey = `needs-done:${app.slug}`;
   const shown = state.open[more] ? open : open.slice(0, TASKS_SHOWN);
-  return h('section', { class: 'card', key: 'needs' },
+  return h('section', { class: 'card needs-card' + (open.length ? ' waiting' : ''), key: 'needs' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Needs you'), h('span', { class: 'count' }, app.openTasks),
       h('span', { class: 'end sub' }, 'Most urgent first')),
     h('div', { class: 'card-body' },
@@ -1718,5 +1748,5 @@ function backgroundRefreshes() {
   later();
 }
 
-window.Board = { configure, start, state, h, icon, logo, serviceTile, api, poll, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, moreButton, PLATFORM, STEP_WORD, ICONS };
+window.Board = { configure, start, state, h, icon, logo, serviceTile, api, poll, mutate, go, setTab, render, refresh, toast, copy, ago, colorFor, avatar, lights, host, plural, brief, money, morph, repaint, setTheme, themeButton, featureSwitches, audienceChoice, unanswered, twoCols, slot, moreButton, PLATFORM, STEP_WORD, ICONS };
 if (!document.body.hasAttribute('data-board-manual')) start();

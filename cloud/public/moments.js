@@ -246,7 +246,7 @@
     const bars = h('span', { class: 'mo-bars' }, Array.from({ length: 18 }, (_, i) => h('i', { class: i % 3 === 0 ? 'w' : i % 2 ? 'n' : '' })));
     const ticket = h('div', { class: `mo-pass is-${kind}` },
       h('div', { class: 'mo-pass-main' },
-        h('div', { class: 'mo-pass-top' }, h('span', { class: 'mark' }, icon('rocket')), h('span', { class: 'brand' }, 'Liftoff'), h('span', { class: 'kind' }, label)),
+        h('div', { class: 'mo-pass-top' }, h('span', { class: 'mark' }, icon('up')), h('span', { class: 'brand' }, 'Liftoff'), h('span', { class: 'kind' }, label)),
         h('div', { class: 'mo-pass-app' }, h('span', {}, kind === 'pro' ? 'Watching' : 'App'), h('b', {}, name)),
         h('div', { class: 'mo-pass-row' }, field('Plan', label), field('Date', today()), field(kind === 'pro' ? 'Checks' : 'Status', kind === 'pro' ? 'Daily' : 'Cleared'))),
       h('div', { class: 'mo-pass-stub' }, bars, h('span', { class: 'mo-admit' }, kind === 'pro' ? 'Every day' : 'Admit one app')),

@@ -77,7 +77,7 @@ test('Home shows one to-do up next and four more; the rest are a tap away', () =
   const js = read('dashboard/board.js');
   // Most urgent first across every app: what blocks release, then paperwork that takes days.
   assert.match(js, /all\.sort\(\(x, y\) => byUrgency\(x\.t, y\.t\) \|\| y\.app\.blockingTasks - x\.app\.blockingTasks\);/);
-  assert.match(js, /upNext\(todos\),\n\s*alsoNeeds\(todos\.slice\(1\)\)/, 'the first is Up next, the rest Also needs you');
+  assert.match(js, /upNext\(todos\),[\s\S]{0,240}alsoNeeds\(todos\.slice\(1\)\)/, 'the first is Up next, the rest Also needs you');
   assert.match(js, /const TODOS_SHOWN = 4;/);
   assert.match(js, /todos\.length > TODOS_SHOWN \? moreButton\('todo-more', todos\.length - TODOS_SHOWN\) : null/);
   // On a phone an app card is its name and one line: how ready, what blocks, what's left.
