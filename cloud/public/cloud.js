@@ -137,7 +137,7 @@
   // A new app's tile lands on the page it opens on.
   function celebrateArrival(app) {
     if (!party()) return;
-    requestAnimationFrame(() => moments().arrive(document.querySelector('.hero .aring'), { color: tint(app) }));
+    requestAnimationFrame(() => moments().arrive(document.querySelector('.hero .avatar'), { color: tint(app) }));
   }
   // Plays once the apps have loaded (back from Stripe, the page is new).
   function whenLoaded(fn) {
@@ -432,7 +432,7 @@
   function obTop() {
     const at = C.ob.step;
     return h('header', { class: 'ob-top' },
-      h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('rocket')), h('span', {}, 'Liftoff Cloud')),
+      h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('up')), h('span', {}, 'Liftoff Cloud')),
       h('ol', { class: 'ob-steps', 'aria-label': `Setup, step ${at + 1} of ${OB_STEPS.length}` }, OB_STEPS.map((label, i) => h('li', {
         key: label, class: i < at ? 'done' : i === at ? 'on' : '', 'aria-current': i === at ? 'step' : false,
       }, h('span', { class: 'n', 'aria-hidden': 'true' }, i < at ? icon('check') : String(i + 1)), h('span', { class: 't' }, label, i < at ? h('span', { class: 'sr' }, ', done') : null)))),
@@ -455,7 +455,7 @@
       h('p', {}, text));
     return [
       h('div', { class: 'ob-hero' },
-        h('span', { class: 'ob-mark', 'aria-hidden': 'true' }, h('span', { class: 'mark' }, icon('rocket'))),
+        h('span', { class: 'ob-mark', 'aria-hidden': 'true' }, h('span', { class: 'mark' }, icon('up'))),
         h('h1', {}, name ? `Welcome, ${name}` : 'Welcome to Liftoff Cloud'),
         h('p', {}, 'Liftoff takes the app you built to one real people can sign up for and pay for. Here’s how it works. Setting up takes about two minutes.')),
       h('ol', { class: 'ob-how' },
@@ -1739,7 +1739,7 @@
     const text = r.status === 'needs-you' ? `I need you on ${app.name}. ${r.pending === 1 ? 'One question is' : `${r.pending || 'A few'} questions are`} waiting in the run.`
       : r.status === 'budget' ? `${app.name}’s run paused at its budget. Say if I should go on.`
       : `I’m working on ${app.name}. I’ll ask before anything big.`;
-    return h('section', { class: 'pilot-note', key: 'pilot-note' },
+    return h('section', { class: 'pilot-note' + (r.status === 'needs-you' || r.status === 'budget' ? ' waits' : ''), key: 'pilot-note' },
       h('span', { class: 'pn-av', 'aria-hidden': 'true' }, ai()[0]),
       h('div', { class: 'pn-body' },
         h('div', { class: 'pn-who' }, `${ai()} · ${r.status === 'needs-you' ? 'waiting on you' : r.status === 'budget' ? 'paused' : 'working now'}`),
