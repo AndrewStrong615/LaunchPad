@@ -2845,7 +2845,7 @@
 
   // What a tool does, for "Pilot asks before …".
   const TOOL_DOING = { bash: 'running a command', write: 'writing a file', edit: 'changing a file', web_fetch: 'opening a web page', web_search: 'searching the web', liftoff_call: 'calling one of your services' };
-  const TOOL_ICON = { bash: 'terminal', read: 'file', write: 'pencil', edit: 'pencil', glob: 'search', grep: 'search', web_fetch: 'globe', web_search: 'globe', open_pull_request: 'pr', github_set_secret: 'key', vercel_set_env: 'key', supabase_set_secret: 'key', netlify_set_env: 'key' };
+  const TOOL_ICON = { bash: 'terminal', read: 'file', write: 'pencil', edit: 'pencil', glob: 'search', grep: 'search', web_fetch: 'globe', web_search: 'globe', open_pull_request: 'pr', github_set_secret: 'key', vercel_set_env: 'key', supabase_set_secret: 'key', netlify_set_env: 'key', liftoff_look: 'globe' };
   const toolIcon = (e) => TOOL_ICON[e.tool] || (e.kind === 'liftoff' ? 'rocket' : 'terminal');
 
   // A Liftoff step that finished, got blocked or was skipped shows as a milestone.

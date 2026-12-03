@@ -9,6 +9,9 @@
 //   POST /jobs/:id/continue   {cancelled, detail?} or {error} after the cloud
 //                             cancelled the subscription
 //   POST /jobs/:id/stop
+//   POST /looks               {url, device} → one look at a page for Pilot
+//                             (look.mjs): screenshot, console errors, failed
+//                             requests. Answers when done, or 409 when busy.
 //   GET  /healthz
 //
 // Settings: PORT (10000), LIFTOFF_PROOF_SECRET (32+ characters, shared with
@@ -19,6 +22,7 @@ import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { checkSignature, HEADER, MAX_SKEW_S, MIN_SECRET } from './protocol.mjs';
 import { runPurchase, TIMEOUTS } from './purchase.mjs';
+import { runLook, LOOK_TIMEOUTS, DEVICES } from './look.mjs';
 
 const JOB = /^j_[A-Za-z0-9_-]{16}$/;
 const MAX_BODY = 16 * 1024;
@@ -75,16 +79,42 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
     return out;
   }
 
-  async function start(body) {
-    const url = String(body.url || '');
+  function pageUrl(body) {
     let u;
     try {
-      u = new URL(url);
+      u = new URL(String(body.url || ''));
     } catch {
       throw Object.assign(new Error('url must be a URL'), { status: 400 });
     }
     if (u.protocol !== 'https:' && !(allowPrivate && u.protocol === 'http:')) throw Object.assign(new Error('url must be https'), { status: 400 });
     if (u.username || u.password) throw Object.assign(new Error('url must not carry a username or password'), { status: 400 });
+    return u;
+  }
+
+  // One look, start to finish in this request. It holds the browser like a
+  // purchase test does, so a look and a purchase test never run together.
+  async function look(body) {
+    const u = pageUrl(body);
+    const device = DEVICES[body.device] ? body.device : 'computer';
+    if (active) throw Object.assign(new Error('busy'), { status: 409 });
+    if (!browserLib) ({ chromium: browserLib } = await import('playwright'));
+    const abort = new AbortController();
+    const job = { id: `l_${crypto.randomBytes(12).toString('base64url')}`, phase: 'running', look: true, abort };
+    active = job;
+    const limit = setTimeout(() => abort.abort(), timeouts.look || LOOK_TIMEOUTS.total);
+    try {
+      const r = await runLook({ chromium: browserLib, url: u.href, device, allowPrivate, timeouts: timeouts.lookTimeouts, signal: abort.signal });
+      return { ...r, device, shot: r.shot ? r.shot.toString('base64') : null };
+    } catch (e) {
+      return { ok: false, device, detail: abort.signal.aborted ? 'The look took too long and was stopped' : `The test browser failed: ${e.message.split('\n')[0]}`, console: [], failed: [], blocked: [], shot: null, crashed: true };
+    } finally {
+      clearTimeout(limit);
+      if (active === job) active = null;
+    }
+  }
+
+  async function start(body) {
+    const u = pageUrl(body);
     const email = String(body.email || '');
     const password = String(body.password || '');
     if (!/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email) || password.length < 8 || password.length > 100) throw Object.assign(new Error('email and password are required'), { status: 400 });
@@ -143,6 +173,7 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
       }
 
       const parts = url.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'looks' && parts.length === 1 && req.method === 'POST') return send(res, 200, await look(body));
       if (parts[0] !== 'jobs') return send(res, 404, { error: 'Not found' });
       if (parts.length === 1 && req.method === 'POST') {
         const job = await start(body);
@@ -181,6 +212,7 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
     close: async () => {
       clearInterval(timer);
       for (const j of jobs.values()) j.abort.abort();
+      active?.abort.abort();
       await new Promise((r) => server.close(() => r()));
     },
   };

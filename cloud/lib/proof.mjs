@@ -28,6 +28,10 @@ const KEEP_RUNS = 5;
 const MAX_SHOT = 2 * 1048576;
 const MAX_QUEUE = 10;
 const MAX_PER_HOUR = 10; // per app, however they're started
+// Pilot's looks at the live site (look() below): quick, and capped per app.
+const LOOKS_PER_HOUR = 30;
+const MAX_LOOK_SHOT = 1048576;
+const LOOK_DEVICES = new Set(['computer', 'phone']);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (id) => `${id.slice(0, 8)}…${id.slice(-4)}`;
@@ -42,6 +46,8 @@ export class ProofRunner {
     Object.assign(this, { pollMs, timeoutMs, settleMs });
     this.queue = Promise.resolve();
     this.jobs = new Map(); // `${uid}:${slug}` → { rec, done }
+    this.lookQueue = Promise.resolve();
+    this.looks = new Map(); // `${uid}:${slug}` → times of the last hour's looks
   }
 
   get enabled() {
@@ -133,7 +139,98 @@ export class ProofRunner {
     });
   }
 
-  async call(method, pathname, body) {
+  // The pages a look may open: the app's own sites (the live URL, preview.url
+  // and recorded deploys), over https. Never anywhere else, so a look can't
+  // carry what Pilot read off to someone else's site.
+  lookHosts(state) {
+    const hosts = new Set();
+    for (const u of [state.liveUrl, state.config?.['preview.url'], ...(state.deploys || []).map((d) => d?.url)]) {
+      try {
+        const x = new URL(u);
+        if (x.protocol === 'https:') hosts.add(x.hostname.toLowerCase());
+      } catch {}
+    }
+    return hosts;
+  }
+
+  // page: a path on the live site ("/pricing"), or a full address on one of
+  // the app's own sites. Empty: the live site (or the preview) itself.
+  lookTarget(state, page) {
+    const base = state.liveUrl || state.config?.['preview.url'];
+    const hosts = this.lookHosts(state);
+    const p = String(page || '').trim();
+    if (!p && !base) throw new HttpError(400, 'This app has no live URL yet. Record a deploy with liftoff_deploy (or set preview.url), then look.');
+    let u;
+    try {
+      u = p.startsWith('/') || !p ? new URL(p || '/', base) : new URL(p);
+    } catch {
+      throw new HttpError(400, 'Give a path on the live site, like /pricing, or a full https address on one of the app’s own sites.');
+    }
+    if (u.protocol !== 'https:') throw new HttpError(400, 'Liftoff only looks at https pages.');
+    if (u.username || u.password) throw new HttpError(400, 'Leave the username and password out of the address.');
+    if (!hosts.has(u.hostname.toLowerCase())) {
+      throw new HttpError(400, `${u.hostname} isn't one of this app's sites (${[...hosts].join(', ') || 'none recorded'}). Liftoff only looks at the app's own pages: record a preview with liftoff_set preview.url or a deploy with liftoff_deploy first.`);
+    }
+    return u.href;
+  }
+
+  // One look at a page in Liftoff's test browser, for Pilot: a screenshot,
+  // the console's errors and the requests that failed. Looks wait their turn
+  // with each other; while a purchase test holds the browser, they wait a
+  // little, then say it's busy. → { ok, status, url, title, text, console,
+  // failed, blocked, device, ms, shot (Buffer | null), detail? }
+  async look(uid, slug, { page, device } = {}) {
+    if (!this.enabled) throw new HttpError(400, "Liftoff's test browser isn't set up on this server.");
+    const state = this.ctx.store.loadApp(uid, slug);
+    if (!state) throw new HttpError(404, 'No such app');
+    const url = this.lookTarget(state, page);
+    const dev = LOOK_DEVICES.has(device) ? device : 'computer';
+    const key = `${uid}:${slug}`;
+    const now = Date.now();
+    const recent = (this.looks.get(key) || []).filter((t) => now - t < 3600000);
+    if (recent.length >= LOOKS_PER_HOUR) throw new HttpError(429, `This app has had ${LOOKS_PER_HOUR} looks in the last hour. Try again later.`);
+    this.looks.set(key, [...recent, now]);
+
+    const attempt = async () => {
+      const t0 = Date.now();
+      for (;;) {
+        try {
+          return await this.call('POST', '/looks', { url, device: dev }, 60000);
+        } catch (e) {
+          if (e.status !== 409) throw e;
+          if (Date.now() - t0 > this.pollMs * 15) throw new Error("Liftoff's test browser is busy with a purchase test. Try the look again in a few minutes.");
+          await sleep(this.pollMs);
+        }
+      }
+    };
+    const turn = this.lookQueue.then(attempt);
+    this.lookQueue = turn.catch(() => {});
+    const r = await turn;
+
+    const list = (a, n) => (Array.isArray(a) ? a.slice(0, n).map((x) => String(x).slice(0, 400)) : []);
+    let shot = null;
+    if (typeof r.shot === 'string' && r.shot) {
+      const buf = Buffer.from(r.shot, 'base64');
+      // JPEG only, and not too big: the browser's word is not trusted either.
+      if (buf.length <= MAX_LOOK_SHOT && buf[0] === 0xff && buf[1] === 0xd8) shot = buf;
+    }
+    return {
+      ok: r.ok === true,
+      ...(r.detail ? { detail: String(r.detail).slice(0, 400) } : {}),
+      status: Number.isInteger(r.status) ? r.status : null,
+      url: String(r.url || url).slice(0, 500),
+      title: String(r.title || '').slice(0, 200),
+      text: String(r.text || '').slice(0, 1600),
+      console: list(r.console, 15),
+      failed: list(r.failed, 15),
+      blocked: list(r.blocked, 5),
+      device: dev,
+      ms: Number(r.ms) || 0,
+      shot,
+    };
+  }
+
+  async call(method, pathname, body, timeoutMs = 30000) {
     const text = body === undefined ? '' : JSON.stringify(body);
     let res;
     try {
@@ -141,7 +238,7 @@ export class ProofRunner {
         method,
         headers: { 'content-type': 'application/json', [HEADER]: signRequest(this.secret, method, pathname, text) },
         body: text || undefined,
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
       throw new Error(`Couldn't reach Liftoff's test browser (${e.cause?.code || e.message})`);
