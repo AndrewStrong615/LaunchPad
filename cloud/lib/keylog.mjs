@@ -38,7 +38,7 @@ const KEEP_DAYS = 90;
 const KEEP = 2000;
 const MIN_SECRET = 8; // shorter values can't be told apart from ordinary text
 const MERGE_GAP = 3_600_000;
-const USES = new Set(['verify', 'pulse', 'check', 'call', 'run', 'github-secret', 'vercel-env', 'github', 'repo', 'cancel', 'renew']);
+const USES = new Set(['verify', 'pulse', 'check', 'call', 'run', 'github-secret', 'vercel-env', 'supabase-secret', 'netlify-env', 'github', 'repo', 'cancel', 'signup-test', 'renew']);
 export const SIGNIN = { account: 'github-signin', name: 'OAuth token', label: 'GitHub sign-in' };
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
@@ -197,7 +197,7 @@ export class KeyLog {
   }
 }
 
-const BY = { 'daily check': 'the daily check', 'delivery check': 'the payment delivery check', report: 'a launch report', 'purchase test': 'the purchase test' };
+const BY = { 'daily check': 'the daily check', 'delivery check': 'the payment delivery check', report: 'a launch report', 'purchase test': 'the purchase test', 'sign-up test': 'the sign-up test' };
 
 // One line of the log in words, without the key's name or the time.
 export function useText(e, app, assistant = 'Pilot') {
@@ -211,9 +211,12 @@ export function useText(e, app, assistant = 'Pilot') {
     case 'run': return `Given to ${assistant}’s run${on} as a placeholder. Only calls to these hosts get the real key`;
     case 'github-secret': return `Copied into ${e.detail || 'a GitHub Actions secret'}${by}`;
     case 'vercel-env': return `Copied into ${e.detail || 'a Vercel environment variable'}${by}`;
+    case 'supabase-secret': return `Copied into ${e.detail || 'a Supabase Edge Function secret'}${by}`;
+    case 'netlify-env': return `Copied into ${e.detail || 'a Netlify environment variable'}${by}`;
     case 'github': return `${e.detail || 'Used GitHub'}${on}${by}`;
     case 'repo': return `Let ${assistant}’s run clone ${e.detail || 'the repository'} and push its branch`;
     case 'renew': return e.detail === 'refused' ? 'Tried to renew Liftoff’s access, and the service refused' : 'Renewed Liftoff’s access, which this service gives for a short time';
+    case 'signup-test': return e.detail === 'removed' ? `Read and removed the sign-up test’s user${on}` : `Read the sign-up test’s user${on}`;
     case 'cancel': return e.detail === 'cancelled' ? `Cancelled the purchase test’s subscription${on}` : `Read the purchase test’s checkout${on}`;
     default: return e.use;
   }

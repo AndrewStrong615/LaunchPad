@@ -1913,7 +1913,7 @@
 
   // Where to fix what a card says is missing, now that the page has tabs.
   function fixWhere(app, text) {
-    const to = /preview\.url|signup\.path/.test(text) ? ['Open Service details', () => { C.open[`svc:${app.slug}`] = true; Board.setTab('settings'); }]
+    const to = /preview\.url|signup\.path|signin\.path|supabase\.ref/.test(text) ? ['Open Service details', () => { C.open[`svc:${app.slug}`] = true; Board.setTab('settings'); }]
       : /under Deployments/.test(text) ? ['Open the Live tab', () => Board.setTab('live')]
       : /Accounts page/.test(text) ? ['Open Accounts', () => go('accounts')] : null;
     return to ? [' ', h('button', { class: 'link', type: 'button', onclick: to[1] }, to[0])] : null;
@@ -1946,6 +1946,41 @@
           live ? h('li', { key: `${last.id}:next`, class: 'now' }, icon('spinner'), h('div', { class: 'grow' }, h('div', { class: 'name' }, last.status === 'queued' ? 'Waiting for the test browser' : `${PROOF_NEXT[steps.length] || 'Finishing'}…`))) : null) : null,
         last && !live && last.status === 'error' ? h('p', { class: 'small proof-block' }, last.detail) : null,
         h('div', { class: 'row' }, h('button', { class: `btn${last?.status === 'passed' ? '' : ' primary'}`, disabled: !!p.blocker || live || locked(app), onclick: start }, icon('play'), live ? 'Testing…' : last ? 'Run it again' : 'Run the purchase test'),
+          locked(app) ? passHint() : null)));
+  }
+
+  // Liftoff's sign-up test: its browser signs up on the app's own form,
+  // Liftoff confirms the email in Supabase or Clerk (no inbox), the browser
+  // signs in, and the service's records decide. The test user is deleted after.
+  const SIGNUP_NEXT = ['Opening the sign-up page', 'Signing up', 'Confirming the email', 'Signing in', 'Checking the records'];
+  function signupCard(app) {
+    const p = app.cloud?.signupTest;
+    if (!p || !p.applies) return null;
+    const last = p.latest;
+    const live = !!last && (last.status === 'queued' || last.status === 'running');
+    const steps = last?.steps || [];
+    const start = (e) => busy(e.currentTarget, async () => {
+      await post(`/api/apps/${app.slug}/signup-test`);
+      toast('Sign-up test started. It takes a minute or two.');
+      await refresh(true);
+    });
+    const when = !last ? 'Not run yet' : live ? `Started ${ago(last.startedAt || last.createdAt)}` : ago(last.endedAt || last.createdAt);
+    return h('section', { class: 'card proof', key: 'signup-test' },
+      h('div', { class: 'card-head' }, icon('user'), h('h2', {}, 'Sign-up test'),
+        last ? h('span', { class: `pill sm ${PROOF_TONE[last.status] || ''}` }, live ? h('span', { class: 'd' }) : null, PROOF_WORD[last.status] || last.status) : null,
+        h('span', { class: 'end sub' }, when)),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'small proof-what' }, `Liftoff signs up as a new user on ${hostOf(p.url) || 'your live site'}, confirms the email in ${p.service || 'your sign-in service'} so no inbox is needed, signs in, and checks ${p.service ? `${p.service}’s` : 'its'} records. Then it deletes the test user.`),
+        p.blocker ? h('p', { class: 'proof-block' }, p.blocker, fixWhere(app, p.blocker)) : null,
+        steps.length || live ? h('ol', { class: 'proof-steps' },
+          steps.map((s, i) => h('li', { key: `${last.id}:${i}`, class: s.ok ? 'ok' : 'no' },
+            icon(s.ok ? 'checkCircle' : 'x'),
+            h('div', { class: 'grow' }, h('div', { class: 'name' }, s.label || s.name), h('div', { class: 'small' }, s.detail)),
+            s.shot ? h('a', { class: 'shot', href: s.shot, target: '_blank', rel: 'noopener', title: `Open the screenshot: ${s.label}` }, h('img', { src: s.shot, alt: `Screenshot: ${s.label}`, loading: 'lazy' })) : null)),
+          live ? h('li', { key: `${last.id}:next`, class: 'now' }, icon('spinner'), h('div', { class: 'grow' }, h('div', { class: 'name' }, last.status === 'queued' ? 'Waiting for the test browser' : `${SIGNUP_NEXT[steps.length] || 'Finishing'}…`))) : null) : null,
+        last && !live && last.status !== 'passed' ? h('p', { class: 'small proof-block' }, last.detail) : null,
+        last && !live && last.removed === false ? h('p', { class: 'small proof-block' }, `Liftoff couldn’t delete the test user ${last.email}. Delete it in ${p.service || 'your sign-in service'}.`) : null,
+        h('div', { class: 'row' }, h('button', { class: `btn${last?.status === 'passed' ? '' : ' primary'}`, disabled: !!p.blocker || live || locked(app), onclick: start }, icon('play'), live ? 'Testing…' : last ? 'Run it again' : 'Run the sign-up test'),
           locked(app) ? passHint() : null)));
   }
 
@@ -2355,7 +2390,7 @@
             h('div', {}, h('div', { class: 'k' }, k), h('div', { class: 'd' }, d)),
             C.svcErr[errKey(k)] ? h('p', { class: 'set-err', id: `svc-err-${k}`, role: 'alert' }, ((m) => m[0].toUpperCase() + m.slice(1))(C.svcErr[errKey(k)].message.replace(`${k}: `, ''))) : null,
             h('input', {
-              class: 'in', type: 'text', value: C.svcErr[errKey(k)] ? C.svcErr[errKey(k)].value : app.config[k] || '', 'aria-label': k, 'aria-invalid': C.svcErr[errKey(k)] ? 'true' : null, 'aria-describedby': C.svcErr[errKey(k)] ? `svc-err-${k}` : null, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'preview.url': 'https://my-app-git-main.vercel.app', 'ios.bundle': 'com.example.app', 'android.package': 'com.example.app' }[k] || '',
+              class: 'in', type: 'text', value: C.svcErr[errKey(k)] ? C.svcErr[errKey(k)].value : app.config[k] || '', 'aria-label': k, 'aria-invalid': C.svcErr[errKey(k)] ? 'true' : null, 'aria-describedby': C.svcErr[errKey(k)] ? `svc-err-${k}` : null, placeholder: { 'health.path': '/api/health', 'signup.path': '/signup', 'signin.path': '/login', 'preview.url': 'https://my-app-git-main.vercel.app', 'ios.bundle': 'com.example.app', 'android.package': 'com.example.app' }[k] || '',
               onchange: (e) => save(k, e.currentTarget.value),
               onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } },
             }))))));
@@ -2845,7 +2880,7 @@
 
   // What a tool does, for "Pilot asks before …".
   const TOOL_DOING = { bash: 'running a command', write: 'writing a file', edit: 'changing a file', web_fetch: 'opening a web page', web_search: 'searching the web', liftoff_call: 'calling one of your services' };
-  const TOOL_ICON = { bash: 'terminal', read: 'file', write: 'pencil', edit: 'pencil', glob: 'search', grep: 'search', web_fetch: 'globe', web_search: 'globe', open_pull_request: 'pr', github_set_secret: 'key', vercel_set_env: 'key' };
+  const TOOL_ICON = { bash: 'terminal', read: 'file', write: 'pencil', edit: 'pencil', glob: 'search', grep: 'search', web_fetch: 'globe', web_search: 'globe', open_pull_request: 'pr', github_set_secret: 'key', vercel_set_env: 'key', supabase_set_secret: 'key', netlify_set_env: 'key', liftoff_look: 'globe' };
   const toolIcon = (e) => TOOL_ICON[e.tool] || (e.kind === 'liftoff' ? 'rocket' : 'terminal');
 
   // A Liftoff step that finished, got blocked or was skipped shows as a milestone.
@@ -2954,7 +2989,7 @@
     }
     return h('div', { class: 'ask-card approve', key },
       h('div', { class: 'ask-top' },
-        h('span', { class: 'ask-badge' }, icon(p.kind === 'secret' ? 'key' : 'shield'), p.kind === 'secret' ? `Copy a key to ${p.tool === 'vercel_set_env' ? 'Vercel' : 'GitHub'}` : `${ai()} asks before ${TOOL_DOING[p.tool] || `using ${p.tool}`}`),
+        h('span', { class: 'ask-badge' }, icon(p.kind === 'secret' ? 'key' : 'shield'), p.kind === 'secret' ? `Copy a key to ${{ vercel_set_env: 'Vercel', supabase_set_secret: 'Supabase', netlify_set_env: 'Netlify' }[p.tool] || 'GitHub'}` : `${ai()} asks before ${TOOL_DOING[p.tool] || `using ${p.tool}`}`),
         h('time', {}, ago(p.at))),
       h('div', { class: 'ask-q' }, p.text),
       p.detail && p.kind === 'approval' ? h('pre', { class: 'cmd' }, p.detail) : null,
@@ -3354,7 +3389,7 @@
     appTabs,
     launchSide: passSummary,
     checksTop: scanCard,
-    checksSide: proofCard,
+    checksSide: (app) => [proofCard(app), signupCard(app)],
     // Where to fix what checks Verify couldn't do wait on (board.js waitsOn).
     verifyFix: (app, f) => ({
       live: () => Board.setTab('live'),

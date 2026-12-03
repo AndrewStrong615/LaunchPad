@@ -5,10 +5,17 @@
 // the result from Stripe's own records, never from this service's word.
 //
 //   POST /jobs                {url, email, password} → 202 {id}, or 409 when busy
+//                             {kind: 'signup', url, signinUrl?, email, password}:
+//                             a sign-up test (signup.mjs) instead
 //   GET  /jobs/:id            progress; the result (with screenshots) once done
 //   POST /jobs/:id/continue   {cancelled, detail?} or {error} after the cloud
-//                             cancelled the subscription
+//                             cancelled the subscription; for a sign-up test,
+//                             {confirmed, detail?}, {code} or {error} once the
+//                             cloud confirmed the email
 //   POST /jobs/:id/stop
+//   POST /looks               {url, device} → one look at a page for Pilot
+//                             (look.mjs): screenshot, console errors, failed
+//                             requests. Answers when done, or 409 when busy.
 //   GET  /healthz
 //
 // Settings: PORT (10000), LIFTOFF_PROOF_SECRET (32+ characters, shared with
@@ -19,6 +26,8 @@ import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { checkSignature, HEADER, MAX_SKEW_S, MIN_SECRET } from './protocol.mjs';
 import { runPurchase, TIMEOUTS } from './purchase.mjs';
+import { runLook, LOOK_TIMEOUTS, DEVICES } from './look.mjs';
+import { runSignup, SIGNUP_TIMEOUTS } from './signup.mjs';
 
 const JOB = /^j_[A-Za-z0-9_-]{16}$/;
 const MAX_BODY = 16 * 1024;
@@ -64,27 +73,56 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
   timer.unref();
 
   function publicJob(j) {
-    const out = { id: j.id, phase: j.phase, steps: j.steps, sessionId: j.sessionId, startedAt: j.startedAt };
+    const out = { id: j.id, kind: j.kind, phase: j.phase, steps: j.steps, sessionId: j.sessionId, need: j.need || undefined, startedAt: j.startedAt };
     if (j.phase === 'done') {
       const r = j.result;
       out.result = {
         ok: r.ok, failedAt: r.failedAt, detail: r.detail, sessionId: r.sessionId, refused: r.refused || undefined, crashed: r.crashed || undefined, blocked: r.blocked,
+        signedIn: r.signedIn || undefined, confirmed: r.confirmed, outside: r.outside || undefined,
         steps: r.steps.map((s) => ({ name: s.name, ok: s.ok, detail: s.detail, shot: s.shot ? s.shot.toString('base64') : null })),
       };
     }
     return out;
   }
 
-  async function start(body) {
-    const url = String(body.url || '');
+  function pageUrl(body) {
     let u;
     try {
-      u = new URL(url);
+      u = new URL(String(body.url || ''));
     } catch {
       throw Object.assign(new Error('url must be a URL'), { status: 400 });
     }
     if (u.protocol !== 'https:' && !(allowPrivate && u.protocol === 'http:')) throw Object.assign(new Error('url must be https'), { status: 400 });
     if (u.username || u.password) throw Object.assign(new Error('url must not carry a username or password'), { status: 400 });
+    return u;
+  }
+
+  // One look, start to finish in this request. It holds the browser like a
+  // purchase test does, so a look and a purchase test never run together.
+  async function look(body) {
+    const u = pageUrl(body);
+    const device = DEVICES[body.device] ? body.device : 'computer';
+    if (active) throw Object.assign(new Error('busy'), { status: 409 });
+    if (!browserLib) ({ chromium: browserLib } = await import('playwright'));
+    const abort = new AbortController();
+    const job = { id: `l_${crypto.randomBytes(12).toString('base64url')}`, phase: 'running', look: true, abort };
+    active = job;
+    const limit = setTimeout(() => abort.abort(), timeouts.look || LOOK_TIMEOUTS.total);
+    try {
+      const r = await runLook({ chromium: browserLib, url: u.href, device, allowPrivate, timeouts: timeouts.lookTimeouts, signal: abort.signal });
+      return { ...r, device, shot: r.shot ? r.shot.toString('base64') : null };
+    } catch (e) {
+      return { ok: false, device, detail: abort.signal.aborted ? 'The look took too long and was stopped' : `The test browser failed: ${e.message.split('\n')[0]}`, console: [], failed: [], blocked: [], shot: null, crashed: true };
+    } finally {
+      clearTimeout(limit);
+      if (active === job) active = null;
+    }
+  }
+
+  async function start(body) {
+    const u = pageUrl(body);
+    const kind = body.kind === 'signup' ? 'signup' : 'purchase';
+    const signinUrl = kind === 'signup' && body.signinUrl ? pageUrl({ url: body.signinUrl }).href : null;
     const email = String(body.email || '');
     const password = String(body.password || '');
     if (!/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email) || password.length < 8 || password.length > 100) throw Object.assign(new Error('email and password are required'), { status: 400 });
@@ -93,22 +131,24 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
 
     const id = `j_${crypto.randomBytes(12).toString('base64url')}`;
     const abort = new AbortController();
-    const job = { id, phase: 'running', steps: [], sessionId: null, startedAt: new Date().toISOString(), abort, resume: null };
+    const job = { id, kind, phase: 'running', steps: [], sessionId: null, startedAt: new Date().toISOString(), abort, resume: null };
     jobs.set(id, job);
     active = job;
-    const limit = setTimeout(() => abort.abort(), timeouts.job || TIMEOUTS.job);
-    runPurchase({
-      chromium: browserLib, url: u.href, email, password, allowPrivate, checkoutHost, timeouts, signal: abort.signal,
-      onStep: (steps) => {
-        job.steps = steps;
-      },
-      onWait: (sessionId) => new Promise((resolve) => {
-        job.sessionId = sessionId;
-        job.phase = 'waiting';
-        job.resume = resolve;
-        abort.signal.addEventListener('abort', () => resolve({ error: 'Stopped' }), { once: true });
-      }),
-    })
+    const limit = setTimeout(() => abort.abort(), timeouts.job || (kind === 'signup' ? SIGNUP_TIMEOUTS.job : TIMEOUTS.job));
+    const onStep = (steps) => {
+      job.steps = steps;
+    };
+    // The browser waits here until the cloud answers (POST /jobs/:id/continue).
+    const wait = (set) => new Promise((resolve) => {
+      set();
+      job.phase = 'waiting';
+      job.resume = resolve;
+      abort.signal.addEventListener('abort', () => resolve({ error: 'Stopped' }), { once: true });
+    });
+    const running = kind === 'signup'
+      ? runSignup({ chromium: browserLib, url: u.href, signinUrl, email, password, allowPrivate, timeouts: timeouts.signup, signal: abort.signal, onStep, onWait: (need) => wait(() => { job.need = need; }) })
+      : runPurchase({ chromium: browserLib, url: u.href, email, password, allowPrivate, checkoutHost, timeouts, signal: abort.signal, onStep, onWait: (sessionId) => wait(() => { job.sessionId = sessionId; }) });
+    running
       .then((result) => {
         job.result = result;
       }, (e) => {
@@ -143,6 +183,7 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
       }
 
       const parts = url.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'looks' && parts.length === 1 && req.method === 'POST') return send(res, 200, await look(body));
       if (parts[0] !== 'jobs') return send(res, 404, { error: 'Not found' });
       if (parts.length === 1 && req.method === 'POST') {
         const job = await start(body);
@@ -153,8 +194,12 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
       if (parts.length === 2 && req.method === 'GET') return send(res, 200, publicJob(job));
       if (parts[2] === 'continue' && req.method === 'POST') {
         if (job.phase !== 'waiting' || !job.resume) return send(res, 409, { error: 'The job is not waiting' });
-        const answer = body.error ? { error: String(body.error).slice(0, 300) } : { cancelled: body.cancelled === true, detail: body.detail ? String(body.detail).slice(0, 300) : undefined };
+        const detail = body.detail ? String(body.detail).slice(0, 300) : undefined;
+        const answer = body.error ? { error: String(body.error).slice(0, 300) }
+          : job.kind === 'signup' ? { confirmed: body.confirmed === true, code: /^\d{4,8}$/.test(String(body.code || '')) ? String(body.code) : undefined, detail }
+            : { cancelled: body.cancelled === true, detail };
         job.phase = 'running';
+        job.need = null;
         job.resume(answer);
         job.resume = null;
         return send(res, 200, publicJob(job));
@@ -181,6 +226,7 @@ export function createWorker({ secret, chromium = null, allowPrivate = false, ch
     close: async () => {
       clearInterval(timer);
       for (const j of jobs.values()) j.abort.abort();
+      active?.abort.abort();
       await new Promise((r) => server.close(() => r()));
     },
   };

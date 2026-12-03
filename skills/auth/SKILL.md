@@ -23,6 +23,8 @@ Keep Clerk and fill the gaps: email + social sign-in in the Clerk dashboard or i
 ## Test it
 Sign up a throwaway user, sign out, sign back in, reset the password, delete the account, and confirm the rows are gone. Use data-testid attributes `signup-email`, `signup-password`, `signup-submit` so the purchase flow test can reuse them.
 
+**In Liftoff Cloud** prove it with `liftoff_prove_signup` once the sign-up form is on the live site (set `signup.path` and `signin.path` when they aren't on `/`): Liftoff's browser signs up on the app's own form, confirms the email in Supabase (or types Clerk's test code) so no inbox is needed, signs in, and ticks `auth-signin` from the service's records. It deletes the test user after. If Supabase answers "not authorized", the project still sends with Supabase's built-in email, which only reaches the team: set up the email step's SMTP (Resend) in Supabase first.
+
 Record: `liftoff step auth done --provider <name>`; `liftoff record auth --file <path>` for each file you add; tick `auth-signin`, `auth-apple` (iOS), `auth-delete`, `ios-delete`, `play-delete`.
 
 ## A service Liftoff doesn't list

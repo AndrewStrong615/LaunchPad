@@ -218,6 +218,7 @@ export function createApp(ctx) {
         run: latest ? { id: latest.id, status: latest.status, pending: latest.pending.length, tokens: tokens(latest.cost), pr: latest.pr || null, createdAt: latest.createdAt } : null,
         runs: all.length,
         proof: ctx.proof.view(uid, state),
+        signupTest: ctx.signupTest.view(uid, state),
         report: reportView(ctx, uid, state),
         pass: ctx.billing.view(uid, state),
         // How apps like this one did, once their stack is published (lib/outcomes.mjs).
@@ -883,6 +884,7 @@ export function createApp(ctx) {
       if (rest.length === 0 && M === 'DELETE') {
         if (runs.list(uid, slug).some((r) => LIVE.has(r.status) || r.status === 'budget')) throw new HttpError(409, 'Stop the run first.');
         if (ctx.proof.running(uid, slug)) throw new HttpError(409, 'Wait for the purchase test to finish.');
+        if (ctx.signupTest.running(uid, slug)) throw new HttpError(409, 'Wait for the sign-up test to finish.');
         await ctx.billing.appRemoved(uid, slug);
         // Liftoff's own webhook in Lemon Squeezy or PayPal goes too.
         if (state.deliveryCopy) await ctx.copies.turnOff(uid, slug).catch(() => {});
@@ -931,6 +933,20 @@ export function createApp(ctx) {
         }
         if (rest.length === 3 && M === 'GET') {
           const body = ctx.proof.shot(uid, slug, rest[1], rest[2]);
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': body.length, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' });
+          return res.end(body);
+        }
+      }
+      if (rest[0] === 'signup-test') {
+        // Liftoff's sign-up test (lib/signup-proof.mjs): start it, or fetch a screenshot.
+        if (rest.length === 1 && M === 'POST') {
+          ctx.billing.require(uid, slug, 'Liftoff’s sign-up test');
+          limit(`signup-test:${uid}`, 6, 3600000);
+          ctx.signupTest.start(uid, slug);
+          return ok(view(uid, store.loadApp(uid, slug)));
+        }
+        if (rest.length === 3 && M === 'GET') {
+          const body = ctx.signupTest.shot(uid, slug, rest[1], rest[2]);
           res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': body.length, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' });
           return res.end(body);
         }

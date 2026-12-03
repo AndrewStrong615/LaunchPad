@@ -572,16 +572,18 @@ export class RunManager {
         entry.isError = true;
         entry.out = clip(result.text, 500);
       }
-      await this.sendResult(run, ev.id, result.text, result.isError);
+      await this.sendResult(run, ev.id, result.text, result.isError, result.images);
       answered.add(ev.id);
     } finally {
       this.inflight.delete(key);
     }
   }
 
-  sendResult(run, id, text, isError = false) {
+  // images: pictures the tool sends back too (liftoff_look's screenshot).
+  sendResult(run, id, text, isError = false, images = []) {
+    const pics = (images || []).filter((x) => x?.data && /^image\/(jpeg|png|webp|gif)$/.test(x.media_type || '')).map((x) => ({ type: 'image', source: { type: 'base64', media_type: x.media_type, data: x.data } }));
     return this.client.beta.sessions.events.send(run.sessionId, {
-      events: [{ type: 'user.custom_tool_result', custom_tool_use_id: id, content: [{ type: 'text', text: text || '(no output)' }], is_error: isError }],
+      events: [{ type: 'user.custom_tool_result', custom_tool_use_id: id, content: [{ type: 'text', text: text || '(no output)' }, ...pics], is_error: isError }],
     });
   }
 
@@ -676,7 +678,7 @@ export class RunManager {
         });
       } else if (allow) {
         const result = await runTool(this.ctx, run, p.tool, p.input);
-        await this.sendResult(run, p.id, result.text, result.isError);
+        await this.sendResult(run, p.id, result.text, result.isError, result.images);
         if (result.isError) this.push(run, { kind: 'error', text: clip(result.text, 500) });
       } else {
         await this.sendResult(run, p.id, `The user declined${why ? `: ${why}` : ''}. Add a task for them instead.`, true);

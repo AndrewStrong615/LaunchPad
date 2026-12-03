@@ -88,10 +88,17 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - An app that makes new users confirm their email before they can sign in can't be tested this way yet.
 - A shop that sells one-time orders (no subscription) doesn't get the purchase test yet. Stripe's records still prove its payments when you press Verify.
 
+## The sign-up test
+
+- For web apps that sign people in with Supabase or Clerk (Checks tab, *Run the sign-up test*). Liftoff's browser signs up as a new user on your live site's own form, confirms the email itself so no inbox is needed (in Supabase, or with Clerk's test code), signs in, and checks Supabase's or Clerk's records. Then it deletes the test user. A pass proves "Sign up and sign in work".
+- It needs Supabase or Clerk connected on the Accounts page, the live address, and the `signup.path` and `signin.path` settings when sign-up and sign-in aren't on the home page.
+- If it fails with "not authorized", your Supabase project still sends email with Supabase's built-in email, which only reaches your team, so real visitors can't sign up either. Set up your own email (SMTP, for example Resend) in Supabase.
+- It signs up with an email and password. It doesn't try Google or other social sign-in, or magic links.
+
 ## Launch reports and the badge
 
 - *Make the report* (Report tab) runs every check again and saves a dated page anyone with the link can open.
-- It says **Launch certified** only when every required check was proven by Liftoff in the last 30 days. Every app: no secret keys in the code, and for Supabase apps that save data, row-level security is on. A web app: the live site answers, HTTPS with redirects, `/privacy` and `/terms` load, and for apps that sell through Stripe, the webhook rejects unsigned requests and the purchase test passed. An iPhone app: permission prompts say why, the privacy manifest gives its reasons, account deletion and Sign in with Apple where they apply, Restore Purchases when it sells, and, with App Store Connect connected, a privacy policy link and a TestFlight build. Google Play apps can't be certified yet. Ticking by hand doesn't count.
+- It says **Launch certified** only when every required check was proven by Liftoff in the last 30 days. Every app: no secret keys in the code, and for Supabase apps that save data, row-level security is on and a logged-out stranger using the site's public key can't read private rows. A web app: the live site answers, HTTPS with redirects, `/privacy` and `/terms` load, and for apps that sell through Stripe, the webhook rejects unsigned requests and the purchase test passed. An iPhone app: permission prompts say why, the privacy manifest gives its reasons, account deletion and Sign in with Apple where they apply, Restore Purchases when it sells, and, with App Store Connect connected, a privacy policy link and a TestFlight build. Google Play apps can't be certified yet. Ticking by hand doesn't count.
 - **The score** (out of 100): each check Liftoff proved counts in full, a check ticked by hand or by {assistant} counts half, and failing or open checks count nothing. A few checks Liftoff has no way to check (like your AI spend caps, or that Liftoff asks before money, DNS or store actions) count in full once you tick them, so an app with everything done reaches 100.
 - The report never shows why a check failed; you see that on the Checks tab.
 - **The badge**: the card gives code to paste into your site. It shows "launch certified" while that's true, otherwise "launch report". While the app is watched, it follows the daily checks.
