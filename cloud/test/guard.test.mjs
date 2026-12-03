@@ -418,5 +418,5 @@ test('Pilot stays on the launch: its instructions say so, and the agent is updat
   assert.match(p, /## Stay on this launch/);
   assert.match(p, /say in one line that you can only help launch this app/);
   assert.match(p, /No mining/);
-  assert.equal(PROMPT_VERSION, '10');
+  assert.equal(PROMPT_VERSION, '11');
 });

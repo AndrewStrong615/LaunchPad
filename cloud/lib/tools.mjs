@@ -13,7 +13,8 @@ import { renderScaffold, SCAFFOLDS } from '../../lib/scaffold.mjs';
 import { applyVerify, canProve, dropHandTicks } from '../../lib/verify.mjs';
 import { collectPulse, recordPulse } from '../../lib/pulse.mjs';
 import { ACCOUNT_HOSTS, PLAIN_ENV, accountModes, customNames, listUserAccounts, sandboxEnvPlan, stripeConnected, userEnv, usesFor } from './accounts.mjs';
-import { SCHEMES, callCustom, customEnv, listCustomServices, readDocs } from './custom.mjs';
+import { SCHEMES, callCustom, customEnv, findCustomService, listCustomServices, readDocs } from './custom.mjs';
+import { builtinDocsFor, readBuiltinDocs } from './docs.mjs';
 import { githubToken } from './importer.mjs';
 import { isRefusal, noteRefusal } from './github-auth.mjs';
 import { keysOf } from './keylog.mjs';
@@ -382,8 +383,12 @@ const HANDLERS = {
     };
   },
 
+  // The user's own service by that name first, then a built-in one (lib/docs.mjs).
   liftoff_docs(ctx, run, input) {
-    return readDocs(ctx, run.uid, { service: str(input.service, 80), url: str(input.url, 1000) || undefined });
+    const service = str(input.service, 80);
+    const url = str(input.url, 1000) || undefined;
+    if (!findCustomService(ctx.store, run.uid, service) && builtinDocsFor(service)) return readBuiltinDocs(ctx, run, { service, url });
+    return readDocs(ctx, run.uid, { service, url });
   },
 
   async liftoff_call(ctx, run, input) {
