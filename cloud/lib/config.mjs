@@ -128,6 +128,11 @@ export function loadConfig(env = process.env) {
     // request). Tests turn it off so they never reach real services.
     checkKeys: env.LIFTOFF_CHECK_KEYS !== '0',
     proof: { url: proofProblem ? null : proofUrl, secret: proofProblem || !proofUrl ? null : proofSecret, problem: proofProblem },
+    // The domain of the addresses the sign-up test signs up with
+    // (lib/signup-proof.mjs). Some sign-in services refuse example.com, so
+    // it's Liftoff's own domain by default; point its MX at a catch-all so
+    // the one confirmation email a test may send doesn't bounce.
+    testEmailDomain: testDomain(env.LIFTOFF_TEST_EMAIL_DOMAIN, publicUrl),
     // What earlier runs learned goes to new runs (lib/playbook.mjs). LIFTOFF_PLAYBOOK=0 stops that.
     playbook: env.LIFTOFF_PLAYBOOK !== '0',
     // Launches a stack needs before /results publishes its numbers (lib/outcomes.mjs).
@@ -189,4 +194,14 @@ export function loadConfig(env = process.env) {
       api: 'https://api.stripe.com',
     },
   };
+}
+
+function testDomain(given, publicUrl) {
+  const d = String(given || '').trim().toLowerCase();
+  if (/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d)) return d;
+  let host = '';
+  try {
+    host = new URL(publicUrl).hostname.replace(/^www\./, '');
+  } catch {}
+  return /\./.test(host) && !/^(localhost|[\d.]+)$/.test(host) && !/\.(onrender\.com|local|internal)$/.test(host) ? host : 'example.com';
 }

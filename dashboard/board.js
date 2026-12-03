@@ -105,6 +105,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   circle: '<circle cx="12" cy="12" r="8.5"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/>',
   spinner: '<path d="M12 3a9 9 0 1 0 9 9"/>',
   x: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
   minus: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',

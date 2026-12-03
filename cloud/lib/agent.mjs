@@ -48,7 +48,7 @@ export function engineSpec(id, engines = {}) {
   const e = ENGINES.find((x) => x.id === id) || ENGINES.find((x) => x.id === 'cruise');
   return { id: e.id, model: e.model, label: e.label, effort: engines[e.id]?.effort || EFFORT };
 }
-export const PROMPT_VERSION = '11';
+export const PROMPT_VERSION = '12';
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
@@ -107,6 +107,7 @@ export const CUSTOM_TOOLS = [
     only: { type: 'array', items: { type: 'string' }, description: 'Checklist ids to check (default: all that apply)' },
   })),
   tool('liftoff_prove_purchase', "Run the app's purchase flow test from the Liftoff server, in a real browser: sign up as a new user on preview.url (or the live URL), press Upgrade, pay on Stripe Checkout with the 4242 test card, check Pro unlocks, cancel the subscription in Stripe, and check Pro locks again. Then Stripe's records for that checkout decide pay-e2e. Web apps on Stripe only. Needs the money-path test ids in the deployed app and Stripe test keys on that deploy. Takes a few minutes; you get every step's result.", obj({})),
+  tool('liftoff_prove_signup', "Run the app's sign-up test from the Liftoff server, in a real browser: sign up as a new user on the app's own form on the live site (signup.path), and when the app asks to confirm the email, Liftoff confirms it in Supabase (or types Clerk's test code), so no inbox is needed. Then it signs in (signin.path) and checks Supabase's or Clerk's records show the new user signed in, and deletes the test user. Supabase Auth and Clerk, web apps, email and password sign-up. A pass ticks auth-signin as verified. Takes a minute or two; you get every step's result.", obj({})),
   tool('liftoff_look', "Open a page of the app's own live site (or its preview) in Liftoff's test browser and see it as a visitor would: you get a screenshot, the page's title and text, the browser console's errors and warnings, and requests that failed or answered with an error. Use it after a deploy or a fix to see the page really works (a blank page, a missing environment variable, a CORS or 404 error, a broken layout on a phone), before you call the work done. Only the app's own sites: the live URL, preview.url and recorded deploys. Up to 10 looks per run; each takes a few seconds.", obj({
     page: str('A path on the live site, like /pricing, or a full https address on one of the app\'s own sites. Default: the live site\'s home page.'),
     device: str('What to look on', { enum: ['computer', 'phone'] }),
@@ -175,6 +176,7 @@ The user follows along in the Liftoff web app. They see your messages, the comma
 - liftoff verify [--only a,b] → liftoff_verify (it runs on the Liftoff server against the live services)
 - running the purchase flow test (money-path-test) → liftoff_prove_purchase, once the test ids are in the app and a preview that uses Stripe test keys is deployed and saved as preview.url
 - opening the app in a browser to check it → liftoff_look
+- checking sign-up and sign-in work (auth-signin) → liftoff_prove_signup, once the live site has the sign-up form (set signup.path and signin.path when they aren't on /)
 - liftoff scan → liftoff_plan lists the pre-scan findings for the imported code. After you change code, re-check those findings by reading the code yourself.
 - liftoff scaffold <kind> → liftoff_template, then write the files it returns
 - liftoff exec --only <accounts> -- <command> → run <command> directly with bash (see Keys)

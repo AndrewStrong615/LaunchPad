@@ -126,7 +126,8 @@ export function validateSetting(key, value) {
       return v;
     case 'health.path':
     case 'signup.path':
-      if (!/^\/[\w./~-]{0,200}$/.test(v) || v.includes('..')) bad(`use a path like ${key === 'signup.path' ? '/signup' : '/api/health'}`);
+    case 'signin.path':
+      if (!/^\/[\w./~-]{0,200}$/.test(v) || v.includes('..')) bad(`use a path like ${{ 'signup.path': '/signup', 'signin.path': '/login' }[key] || '/api/health'}`);
       return v;
     case 'preview.url': {
       let u;
@@ -566,6 +567,17 @@ const HANDLERS = {
     return { text: lookText(r), images: r.shot ? [{ media_type: 'image/jpeg', data: r.shot.toString('base64') }] : [] };
   },
 
+  async liftoff_prove_signup(ctx, run) {
+    if (!ctx.signupTest) throw new Error("Liftoff's test browser isn't available on this server.");
+    const rec = await ctx.signupTest.start(run.uid, run.slug).done;
+    const lines = [`${rec.status.toUpperCase()}: ${rec.detail}`, ...rec.steps.map((s) => `${s.ok ? '✓' : '✗'} ${s.name}: ${s.detail}`)];
+    if (rec.status === 'passed') lines.push('auth-signin is ticked as verified. Screenshots of each step are on the Flight Board.');
+    if (rec.status === 'failed') lines.push('Fix what failed (on your branch, then deploy), and call liftoff_prove_signup again. Screenshots of each step are on the Flight Board.');
+    if (rec.status === 'error') lines.push("This stopped for a reason outside the app's code. Tell the user what it says; don't change code because of it.");
+    if (rec.removed === false) lines.push(`Liftoff couldn't delete the test user ${rec.email}: add a task for the user to delete it.`);
+    return lines.join('\n');
+  },
+
   async open_pull_request(ctx, run, input) {
     const state = ctx.store.loadApp(run.uid, run.slug);
     if (state.source?.type !== 'github') throw new Error('This app was uploaded, not imported from GitHub. Write the patch and zip to /mnt/session/outputs instead.');
@@ -920,6 +932,7 @@ export function describeTool(name, input = {}) {
     case 'liftoff_deploy': return `Recorded a ${i.platform} deploy${i.url ? ` at ${i.url}` : ''}`;
     case 'liftoff_set': return `Set ${i.key}`;
     case 'liftoff_prove_purchase': return "Ran the purchase test in Liftoff's browser";
+    case 'liftoff_prove_signup': return "Ran the sign-up test in Liftoff's browser";
     case 'liftoff_look': {
       const where = str(i.page, 200) || 'the live site';
       return `Looked at ${where}${i.device === 'phone' ? ' on a phone' : ''} in Liftoff's browser`;

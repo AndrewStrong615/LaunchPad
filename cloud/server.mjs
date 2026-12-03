@@ -12,6 +12,7 @@ import { GitHub } from './lib/github.mjs';
 import { createSafeFetch } from './lib/safe-fetch.mjs';
 import { RunManager } from './lib/runs.mjs';
 import { ProofRunner } from './lib/proof.mjs';
+import { SignupRunner } from './lib/signup-proof.mjs';
 import { Billing } from './lib/billing.mjs';
 import { Records } from './lib/records.mjs';
 import { Playbook } from './lib/playbook.mjs';
@@ -61,6 +62,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.outcomes = new Outcomes(ctx);
   ctx.runs = new RunManager(ctx);
   ctx.proof = new ProofRunner(ctx, proof);
+  ctx.signupTest = new SignupRunner(ctx, ctx.proof, proof);
   ctx.billing = new Billing(ctx, fetch || globalThis.fetch);
   ctx.watch = new Watcher(ctx, watch);
   ctx.copies = new Copies(ctx, { now: watch?.now });

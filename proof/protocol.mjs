@@ -42,3 +42,16 @@ export const STEPS = [
   ['locked', 'Pro locks again'],
   ['stripe', 'Stripe’s records agree'],
 ];
+
+// The steps of a sign-up test: the browser signs up on the app's own form,
+// Liftoff Cloud confirms the email in the sign-in service (no inbox), the
+// browser signs in, and the service's own records decide (the last step,
+// added by the cloud). Steps that don't apply (no confirmation needed) are
+// reported as such.
+export const SIGNUP_STEPS = [
+  ['open', 'Open the sign-up page'],
+  ['sign-up', 'Sign up as a new user'],
+  ['confirm', 'Confirm the email, no inbox needed'],
+  ['sign-in', 'Sign in'],
+  ['records', 'The sign-in service’s records agree'],
+];

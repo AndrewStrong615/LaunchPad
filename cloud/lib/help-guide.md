@@ -88,6 +88,13 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - An app that makes new users confirm their email before they can sign in can't be tested this way yet.
 - A shop that sells one-time orders (no subscription) doesn't get the purchase test yet. Stripe's records still prove its payments when you press Verify.
 
+## The sign-up test
+
+- For web apps that sign people in with Supabase or Clerk (Checks tab, *Run the sign-up test*). Liftoff's browser signs up as a new user on your live site's own form, confirms the email itself so no inbox is needed (in Supabase, or with Clerk's test code), signs in, and checks Supabase's or Clerk's records. Then it deletes the test user. A pass proves "Sign up and sign in work".
+- It needs Supabase or Clerk connected on the Accounts page, the live address, and the `signup.path` and `signin.path` settings when sign-up and sign-in aren't on the home page.
+- If it fails with "not authorized", your Supabase project still sends email with Supabase's built-in email, which only reaches your team, so real visitors can't sign up either. Set up your own email (SMTP, for example Resend) in Supabase.
+- It signs up with an email and password. It doesn't try Google or other social sign-in, or magic links.
+
 ## Launch reports and the badge
 
 - *Make the report* (Report tab) runs every check again and saves a dated page anyone with the link can open.
