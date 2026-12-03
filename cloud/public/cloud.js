@@ -137,7 +137,7 @@
   // A new app's tile lands on the page it opens on.
   function celebrateArrival(app) {
     if (!party()) return;
-    requestAnimationFrame(() => moments().arrive(document.querySelector('.hero .avatar'), { color: tint(app) }));
+    requestAnimationFrame(() => moments().arrive(document.querySelector('.hero .aring'), { color: tint(app) }));
   }
   // Plays once the apps have loaded (back from Stripe, the page is new).
   function whenLoaded(fn) {
@@ -1727,6 +1727,26 @@
     return h('span', {}, icon('folder'), h('span', { class: 'path' }, s.filename || 'uploaded code'));
   }
 
+  // Home's note from Pilot: only when a run is going, waiting on you or
+  // paused, in Pilot's words, with the way into it.
+  function pilotNote(apps) {
+    const runs = apps.filter((a) => a.cloud?.run && OPEN.has(a.cloud.run.status));
+    if (!runs.length) return null;
+    const first = (st) => runs.find((a) => st.includes(a.cloud.run.status));
+    const app = first(['needs-you']) || first(['budget']) || first(['running', 'starting']);
+    const r = app.cloud.run;
+    const others = runs.length - 1;
+    const text = r.status === 'needs-you' ? `I need you on ${app.name}. ${r.pending === 1 ? 'One question is' : `${r.pending || 'A few'} questions are`} waiting in the run.`
+      : r.status === 'budget' ? `${app.name}’s run paused at its budget. Say if I should go on.`
+      : `I’m working on ${app.name}. I’ll ask before anything big.`;
+    return h('section', { class: 'pilot-note', key: 'pilot-note' },
+      h('span', { class: 'pn-av', 'aria-hidden': 'true' }, ai()[0]),
+      h('div', { class: 'pn-body' },
+        h('div', { class: 'pn-who' }, `${ai()} · ${r.status === 'needs-you' ? 'waiting on you' : r.status === 'budget' ? 'paused' : 'working now'}`),
+        h('p', {}, text, others ? ` ${others === 1 ? 'One more run is' : `${others} more runs are`} going too.` : ''),
+        h('div', { class: 'pn-acts' }, h('button', { class: 'btn', type: 'button', onclick: () => openRun(app.slug, r.id) }, 'Open run', icon('arrow')))));
+  }
+
   function runCard(app) {
     const r = app.cloud?.run;
     if (!r || !OPEN.has(r.status)) return null;
@@ -2412,7 +2432,7 @@
       h('div', { class: 'card-body' },
         h('p', { class: 'small' }, p.revoked ? 'This app’s Launch Pass was taken back. The Plan tab says why, and how to get it again.'
           : `For launch day: runs with ${ai()}, the purchase test and the launch report. The scan, leaked keys and the launch score stay free.`),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => Board.setTab('plan') }, p.revoked ? 'Open the Plan tab' : 'See what’s included', icon('arrow')))));
+        h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => Board.setTab('plan') }, p.revoked ? 'Open the Plan tab' : 'See what’s included', icon('arrow')))));
   }
 
   // ---------- Report tab: the report itself, opened right here ----------
@@ -3265,23 +3285,21 @@
       return true;
     },
     views: {
-      add: { title: 'Add an app', render: addView },
+      add: { title: 'Add an app', render: addView, nav: 'apps' },
       welcome: { title: 'Welcome', render: welcomeView },
       settings: { title: 'Account settings', render: settingsView },
       records: { title: 'Run records', render: recordsView },
-      run: { get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
+      run: { nav: 'apps', get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
-    navExtra: () => h('button', { class: 'nav' + (state.view === 'add' ? ' on' : ''), onclick: () => go('add') }, icon('plus'), h('span', {}, 'Add an app')),
-    // On phones the sidebar is a strip, so your picture (Account settings) is up here.
+    // Your picture at the end of the top bar opens Account settings.
     topbarEnd: () => (C.me ? h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user)) : null),
     appSource,
     notice: githubNotice,
-    sideFoot: () => C.me ? h('div', { class: 'side-foot' },
-      h('button', { class: 'nav who' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', onclick: () => go('settings') },
-        meAvatar(C.me.user),
-        h('span', { class: 'nm' }, C.me.user.login),
-        h('span', { class: 'end' }, icon('settings'))),
-      h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))) : null,
+    // Under every page: the legal pages.
+    foot: () => C.me ? h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds')) : null,
+    // Home greets you by your first name, or your GitHub name.
+    userName: () => (C.me && C.me.user.via !== 'local' ? String(C.me.user.name || C.me.user.login || '').trim().split(/\s+/)[0] || null : null),
+    pilotNote,
     themeChanged: (pref) => {
       C.themeSynced = true;
       if (C.me?.prefs?.theme !== pref) savePrefs({ theme: pref });
@@ -3302,8 +3320,7 @@
       addForms(),
       h('div', { class: 'row tour-nudge' }, h('span', { class: 'small' }, 'New here?'), h('button', { class: 'btn quiet sm', type: 'button', onclick: obStart }, icon('play'), 'Take the two-minute tour')),
     ],
-    overviewIntro: (apps) => `${Board.plural(apps.length, 'app')} in Liftoff Cloud. Here is what needs you first.`,
-    overviewActions: () => h('button', { class: 'btn primary', onclick: () => go('add') }, icon('plus'), 'Add an app'),
+    appsActions: () => h('button', { class: 'btn primary', onclick: () => go('add') }, icon('plus'), 'Add an app'),
     accountAction,
     accountsMore: () => [customCard(), keyLogCard()],
     // Under a connected account: whether its key is a limited one, and when

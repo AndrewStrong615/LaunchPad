@@ -273,11 +273,17 @@
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
     });
-    const fab = h('button', { class: 'hp-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'hp-panel' }, h('span', { class: 'hp-fab-i on' }, icon('help')), h('span', { class: 'hp-fab-i off' }, icon('close')));
+    // The Pilot bar: a pill at the foot of the page that opens the chat. On a
+    // page with its own message box (a run) it folds to a round button.
+    const barText = h('span', { class: 'hp-bar-tx' });
+    const barAv = h('span', { class: 'hp-bar-av', 'aria-hidden': 'true' });
+    const fab = h('button', { class: 'hp-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'hp-panel' },
+      barAv, barText, h('span', { class: 'hp-bar-go', 'aria-hidden': 'true' }, icon('send')),
+      h('span', { class: 'hp-fab-i on' }, icon('help')), h('span', { class: 'hp-fab-i off' }, icon('close')));
     fab.addEventListener('click', () => setOpen(!H.open));
     const root = h('div', { class: 'hp-root' }, panel, fab);
     document.body.append(root);
-    els = { root, panel, body, input, sendBtn, form, foot, fab, title, sub, orb, newBtn, grow };
+    els = { root, panel, body, input, sendBtn, form, foot, fab, title, sub, orb, newBtn, grow, barText, barAv };
   }
 
   function setOpen(open) {
@@ -303,8 +309,10 @@
     els.root.classList.toggle('on', on);
     els.root.classList.toggle('open', on && H.open);
     els.fab.setAttribute('aria-expanded', String(on && H.open));
-    els.fab.setAttribute('aria-label', H.open ? 'Close help' : `Ask ${name()} for help`);
+    els.fab.setAttribute('aria-label', H.open ? 'Close help' : `Ask ${name()} anything`);
     els.fab.title = H.open ? 'Close help' : `Ask ${name()}`;
+    els.barText.textContent = `Ask ${name()} anything…`;
+    els.barAv.textContent = name()[0];
     els.title.textContent = `Ask ${name()}`;
     els.orb.textContent = name().slice(0, 1).toUpperCase();
     els.sub.textContent = 'Help with using Liftoff';
@@ -362,6 +370,7 @@
     frame = 0;
     if (!els) return;
     const box = document.querySelector('.composer-box');
+    els.root.classList.toggle('compact', !!box);
     const fab = els.fab.getBoundingClientRect();
     let lift = 0;
     if (box && fab.width) {

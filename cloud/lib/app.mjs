@@ -14,7 +14,7 @@ import { ACCOUNTS, CHECKLIST, stepsFor } from '../../lib/catalog.mjs';
 import { VERIFIABLE } from '../../lib/verify.mjs';
 import { CODE_CHECKS } from '../../lib/checks-code.mjs';
 import { CODE_READ } from '../../lib/checks-security.mjs';
-import { ASSETS } from '../../lib/server.mjs';
+import { ASSETS, readAsset } from '../../lib/server.mjs';
 import { HttpError, SAME_ORIGIN_FRAME, cookie, hasTag, headers as httpHeaders, parseCookies, readJson, readRaw, redirect, send, sendTagged, tagOf } from './http.mjs';
 import { sign, unsign } from './crypto.mjs';
 import { PLAIN_ENV, cleanAccountValues, connectUserAccount, disconnectUserAccount, listUserAccounts } from './accounts.mjs';
@@ -1245,7 +1245,7 @@ export function createApp(ctx) {
       if (req.method === 'GET') {
         if (ASSETS[url.pathname]) {
           const [file, type] = ASSETS[url.pathname];
-          return send(res, 200, fs.readFileSync(file, 'utf8'), type);
+          return send(res, 200, readAsset(file, type), type, type.startsWith('font/') ? { 'cache-control': 'public, max-age=604800' } : undefined);
         }
         if (PAGES[url.pathname]) {
           const [file, type] = PAGES[url.pathname];

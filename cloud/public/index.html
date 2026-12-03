@@ -13,19 +13,17 @@
 </head>
 <body data-board-manual>
 <div class="shell">
-  <aside class="side" aria-label="Apps">
-    <div class="brand"><span class="mark" id="brand-mark"></span><span>Liftoff Cloud</span></div>
-    <button class="nav" id="nav-overview"></button>
-    <button class="nav" id="nav-accounts"></button>
-    <div id="nav-extra"></div>
-    <div class="nav-label"><span>Apps</span><span id="app-count"></span></div>
-    <div id="applist"></div>
-    <div class="foot"></div>
-  </aside>
-  <div class="main">
-    <div class="topbar" id="topbar"></div>
-    <main class="content" id="main"></main>
-  </div>
+  <header class="topbar" id="topbar">
+    <button class="brand" id="brand" type="button"></button>
+    <nav class="topnav" id="topnav" aria-label="Pages">
+      <button class="nav" id="nav-overview" type="button"></button>
+      <button class="nav" id="nav-apps" type="button"></button>
+      <button class="nav" id="nav-accounts" type="button"></button>
+    </nav>
+    <div class="top-end" id="top-end"></div>
+  </header>
+  <main class="content" id="main"></main>
+  <footer class="foot" id="foot"></footer>
 </div>
 <script src="/logos.js"></script>
 <script src="/board.js"></script>
