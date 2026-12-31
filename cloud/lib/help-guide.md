@@ -11,6 +11,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **{assistant}** (the blue letter): the coding agent, and the one that changes code. It works on a copy of the app's code in a run and hands the changes back to review. Start it with *Run with {assistant}* on the app page, or ask the helper to. During a run, message it in the run.
 
 - **Feedback** (the speech bubble at the top right, or *Send feedback* at the foot of the page or of this chat): a message to the person who runs Liftoff. For bugs, something confusing or missing, or when this chat can't solve it. They can leave an email address to get a reply. Nothing answers there right away.
+- **What's new** (a pop-up on Home when Liftoff changes, shown once): *What's new* at the foot of the page opens the latest updates again.
 
 ## The pages
 

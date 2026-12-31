@@ -1207,3 +1207,23 @@ button.pass-hint:hover { color: var(--ink); text-decoration: underline; text-und
 .fb-row .row { margin-top: 12px; }
 .fb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .fb-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+
+/* ---------- what's new ---------- */
+/* Solid, unlike the other dialogs: it opens over a full page and is there to be read. */
+dialog.news[open] { background: var(--surface-solid); display: flex; flex-direction: column; max-height: calc(100dvh - 32px); padding: 20px 20px 18px; }
+.nw-body { overflow-y: auto; margin: 6px -8px 0; padding: 4px 8px; border-radius: 10px; }
+.nw-item + .nw-item { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-2); }
+.nw-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.nw-top h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.nw-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.nw-list b { display: block; font-weight: 600; color: var(--ink); }
+.nw-list a { color: var(--ink); }
+dialog.news .acts { flex-wrap: wrap; }
+dialog.news .acts .note-box { flex: 1 1 100%; }
+.nw-form .field:first-child { margin-top: 0; }
+.nw-form .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.nw-row { padding: 16px 0; }
+.nw-row:first-child { padding-top: 0; }
+.nw-row:last-child { padding-bottom: 0; }
+.nw-row + .nw-row { border-top: 1px solid var(--line); }
+.nw-row .row { margin-top: 12px; }

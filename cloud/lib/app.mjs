@@ -82,8 +82,9 @@ const NEXT = /^#[A-Za-z0-9!_.~%/-]{0,120}$/;
 const THEMES = ['system', 'light', 'dark'];
 
 // Account settings kept on the user: how the app looks, the model runs
-// default to (saved as the model id, shown as its mode: publicPrefs), and
-// whether the welcome tour is done (finished or skipped).
+// default to (saved as the model id, shown as its mode: publicPrefs),
+// whether the welcome tour is done (finished or skipped), and the date of the
+// last What's new update they closed (lib/news.mjs).
 // Anything unknown reads as "not set".
 function prefsOf(user) {
   const p = user.prefs || {};
@@ -91,6 +92,7 @@ function prefsOf(user) {
     theme: THEMES.includes(p.theme) ? p.theme : 'system',
     model: MODELS.some((m) => m.id === p.model) ? p.model : null,
     onboarded: p.onboarded === true,
+    newsSeen: typeof p.newsSeen === 'string' ? p.newsSeen : null,
   };
 }
 const publicPrefs = (prefs) => ({ theme: prefs.theme, tier: tierOf(prefs.model), onboarded: prefs.onboarded });
@@ -660,6 +662,8 @@ export function createApp(ctx) {
         engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, effort: x.effort }; }) } : null,
         // Admins see how much feedback is waiting (lib/feedback.mjs).
         feedback: ctx.records.isAdmin(user) ? { unread: ctx.feedback.unread } : null,
+        // Updates they haven't seen yet, for the What's new pop-up (lib/news.mjs).
+        news: ctx.news.view(user, prefsOf(user).newsSeen),
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
         // The helper (lib/help.mjs): on or not, and today's messages left.
@@ -720,6 +724,35 @@ export function createApp(ctx) {
       if (parts.length === 2 && M === 'DELETE') {
         ctx.feedback.remove(parts[1]);
         return ok(ctx.feedback.review());
+      }
+    }
+
+    // ----- What's new (lib/news.mjs): updates for everyone, written by admins -----
+    if (parts[0] === 'news') {
+      limit(`news:${uid}`, 60, 60000);
+      if (parts.length === 1 && M === 'GET') return ok(ctx.news.list());
+      if (parts[1] === 'seen' && parts.length === 2 && M === 'POST') {
+        const { id } = await readJson(req);
+        const now = store.getUser(uid);
+        const prefs = prefsOf(now);
+        const newsSeen = ctx.news.seenAfter(id, prefs.newsSeen);
+        if (newsSeen !== prefs.newsSeen) store.saveUser({ ...now, prefs: { ...prefs, newsSeen } });
+        return ok({ seen: true });
+      }
+      if (ctx.records.isAdmin(user)) {
+        if (parts[1] === 'all' && parts.length === 2 && M === 'GET') return ok(ctx.news.review());
+        if (parts.length === 1 && M === 'POST') {
+          ctx.news.publish(await readJson(req));
+          return ok(ctx.news.review());
+        }
+        if (parts.length === 2 && M === 'POST') {
+          ctx.news.edit(parts[1], await readJson(req));
+          return ok(ctx.news.review());
+        }
+        if (parts.length === 2 && M === 'DELETE') {
+          ctx.news.remove(parts[1]);
+          return ok(ctx.news.review());
+        }
       }
     }
 
