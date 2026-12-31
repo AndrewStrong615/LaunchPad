@@ -28,6 +28,7 @@ import { Connect } from './lib/connect.mjs';
 import { Alerts } from './lib/alerts.mjs';
 import { Help } from './lib/help.mjs';
 import { Feedback } from './lib/feedback.mjs';
+import { News } from './lib/news.mjs';
 import { Guard } from './lib/guard.mjs';
 import { SignIn } from './lib/signin.mjs';
 import { createApp } from './lib/app.mjs';
@@ -79,6 +80,7 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   ctx.alerts = new Alerts(ctx);
   ctx.help = new Help(ctx, { now: watch?.now });
   ctx.feedback = new Feedback(ctx, { now: watch?.now });
+  ctx.news = new News(ctx, { now: watch?.now });
   ctx.guard = new Guard(ctx, { now: watch?.now });
   ctx.signin = new SignIn(ctx, fetch || globalThis.fetch, { now: watch?.now });
   ctx.watch.on((uid, slug, ev) => ctx.alerts.incident(uid, slug, ev));
