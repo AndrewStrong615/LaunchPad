@@ -377,7 +377,10 @@ function section(title, intro, rows, { folded = false, count = rows.length } = {
 // report of the app. Why is never said. embed: the owner sees the same page
 // on the app's Report tab, framed by Liftoff Cloud: without the top bar and
 // the sign-up button, in the app's light or dark, and links open a new tab.
-export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null, withdrawn = null, embed = false } = {}) {
+// sample: { findings, passOnly } for the made-up app at /sample (sample.mjs):
+// the same page, marked as a sample, plus why each check failed, which on a
+// real app only its owner sees.
+export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT, now = null, newer = null, withdrawn = null, embed = false, sample = null } = {}) {
   const r = report;
   const by = (who) => (who === 'claude' ? assistant : BY[who]);
   const unnamed = r.checks.filter(unnamedInPublic).length;
@@ -392,7 +395,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   const reported = checks.filter((c) => c.status === 'reported').map((c) => row(c, DOT, 'rep', `${c.by === 'auto' ? 'found in the code by Liftoff’s scan' : `marked done by ${by(c.by) || 'hand'}`}${onDay(c.at) ? ` on ${onDay(c.at)}` : ''}`));
   const open = checks.filter((c) => c.status === 'open').map((c) => row(c, DOT, 'none', null));
 
-  const purchase = r.purchase ? `<section><h2>Purchase test</h2><p class="intro">Liftoff's own browser bought, cancelled and re-checked a subscription on ${esc(longDate(r.purchase.at))}${r.purchase.checkout ? ` (Stripe test checkout ${esc(r.purchase.checkout)})` : ''}. Stripe's records confirmed it.</p><ol class="steps">${r.purchase.steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}">${s.ok ? TICK : CROSS}<div><div class="t">${esc(s.label)}</div><div class="d">${esc(s.detail)}</div></div>${s.shot ? `<a class="shot" href="${esc(`/r/${r.id}/${s.shot}`)}"><img src="${esc(`/r/${r.id}/${s.shot}`)}" alt="${esc(`Screenshot: ${s.label}`)}" loading="lazy"></a>` : ''}</li>`).join('')}</ol></section>` : '';
+  const purchase = r.purchase ? `<section><h2>Purchase test</h2><p class="intro">Liftoff's own browser bought, cancelled and re-checked a subscription on ${esc(longDate(r.purchase.at))}${r.purchase.checkout ? ` (Stripe test checkout ${esc(r.purchase.checkout)})` : ''}. Stripe's records confirmed it.</p><ol class="steps">${r.purchase.steps.map((s) => `<li class="${s.ok ? 'ok' : 'bad'}">${s.ok ? TICK : CROSS}<div><div class="t">${esc(s.label)}</div><div class="d">${esc(s.detail)}</div></div>${s.shot ? `<a class="shot" href="${esc(`/r/${r.id}/${s.shot}`)}"><img src="${esc(`/r/${r.id}/${s.shot}`)}" alt="${esc(`Screenshot: ${s.label}`)}" loading="lazy"></a>` : ''}</li>`).join('')}</ol>${sample ? '<p class="after">A real report also has a screenshot of each step.</p>' : ''}</section>` : '';
 
   // What the checks were tailored to. Reports from before this have no profile.
   const prof = r.app.profile;
@@ -416,7 +419,8 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
     const own = prof.audience === 'personal' ? ` It's just for its owner, so checks for customers (a landing page, analytics, store listings) weren't required.` : '';
     tailored = `<p class="tailored">Liftoff tailors its checks to what an app does.${checked ? ` ${checked}` : ''}${stays}${esc(said)}${esc(own)}</p>`;
   }
-  const live = r.app.liveUrl && /^https?:\/\//.test(r.app.liveUrl) ? `<a href="${esc(r.app.liveUrl)}" rel="nofollow noopener">${esc(r.app.liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '';
+  // The sample's address is made up, so it isn't a link.
+  const live = sample ? esc(String(r.app.liveUrl || '').replace(/^https?:\/\//, '')) : r.app.liveUrl && /^https?:\/\//.test(r.app.liveUrl) ? `<a href="${esc(r.app.liveUrl)}" rel="nofollow noopener">${esc(r.app.liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : '';
   const verdict = r.certified && withdrawn
     ? `<div class="verdict">${DOT}<div><div class="v">Certificate withdrawn</div><div class="d">Liftoff withdrew this launch's certificate on ${esc(longDate(withdrawn))}. The checks below are as they stood on ${esc(longDate(r.createdAt))}.</div></div></div>`
     : r.certified
@@ -430,15 +434,27 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
   else if (now?.live) since = `<p class="since">${DOT}<span>Liftoff is watching ${esc(r.app.name)} and checks it again every day. Not every required check passes right now, so the badge doesn't say certified until they do.</span></p>`;
   else if (r.certified && now && !now.certified) since = `<p class="since">${DOT}<span>Liftoff certifies a launch for ${PROOF_MAX_AGE_DAYS} days after its report, or for as long as Liftoff keeps watching the app. This certificate ended on ${esc(longDate(now.until))}.</span></p>`;
 
+  const title = sample ? 'Sample launch report · Liftoff' : `${esc(r.app.name)}: launch report · Liftoff`;
+  const about = 'What Liftoff tells you about your app before launch: what works, what’s broken and why. A sample, for a made-up app.';
+  // A sample is for finding and sharing; a real report is for whoever has its link.
+  const meta = sample
+    ? `<meta name="description" content="${about}"><meta property="og:title" content="Sample launch report · Liftoff"><meta property="og:description" content="${about}"><meta property="og:type" content="website">`
+    : '<meta name="robots" content="noindex">';
+  const banner = sample ? `<aside class="sample" aria-label="About this sample"><b>This is a sample.</b> ${esc(r.app.name)} is a made-up app, not a real customer, and its results are examples. The checks, the scoring and the page are the ones your app gets.</aside>` : '';
+  const owner = sample ? section('What needs fixing', 'On a real app, only the owner sees these reasons. The public report leaves them out, so it never points anyone at a weakness.', sample.findings.map((f) => row(f, CROSS, 'bad', f.detail))) : '';
+  const start = sample ? `<p class="start"><a class="cta" href="${esc(home)}">Scan your app for free</a></p><p>The free scan reads your code. Checks on your live site and services run once you add its address and connect them.${sample.passOnly ? ' The purchase test and a report to share come with the Launch Pass.' : ''}</p>` : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`;
+
   return `<!doctype html><html lang="en"${embed ? ' class="embed"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(r.app.name)}: launch report · Liftoff</title>
+${meta}<title>${title}</title>
 ${embed ? '<base target="_blank"><script src="/theme.js"></script>' : ''}<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/report.css"></head><body><main>
-${embed ? '' : `<header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>Launch report</span></header>`}
+${embed ? '' : `<header class="top"><a class="brand" href="${esc(home)}">Liftoff</a><span>${sample ? 'Sample launch report' : 'Launch report'}</span></header>`}
+${banner}
 <h1>${REPORT_LOGO.test(r.app.logo || '') ? `<img class="app-logo" src="${esc(`/r/${r.id}/${r.app.logo}`)}" alt="">` : ''}${esc(r.app.name)}</h1><p class="meta">${[esc(r.app.framework), esc((r.app.platforms || []).join(', ')), live].filter(Boolean).join(' · ')}</p>
 ${verdict}
 ${since}
 ${tailored}
 <div class="facts"><div><div class="k">Checked</div><div class="v">${esc(longDate(r.createdAt))}</div></div><div><div class="k">Launch score</div><div class="v">${esc(r.score)}<span>/100</span></div></div><div><div class="k">Proven by Liftoff</div><div class="v">${esc(r.counts.proven)}<span> of ${esc(r.counts.total)}</span></div></div></div>
+${owner}
 ${section('Proven by Liftoff', "Each of these was checked from Liftoff's own server against the live services, not ticked by hand.", proven)}
 ${purchase}
 ${section("Didn't pass", null, failed)}
@@ -446,7 +462,7 @@ ${section('Not proven yet', null, unproven, { count: unproven.length - (unnamed 
 ${section('Reported, not proven', `Done according to the team, ${assistant} or the code scan. Liftoff counts these as half in the score and never certifies on them, except the few it has no way to check, which count in full.`, reported)}
 ${section('Still open', 'Steps no one has marked done yet.', open, { folded: true })}
 <footer><p>Liftoff certifies a launch only when every required check (no secret keys ship in the code; for a web app, the site is live on HTTPS with privacy and terms pages, and for apps that sell through Stripe, a webhook and a full test purchase; for an iPhone app, the App Store's common rejection causes and a TestFlight build) ran on its server and passed in the ${PROOF_MAX_AGE_DAYS} days before the report. Other checks are shown as they stood and count toward the score. Checks that don't fit what the app does are left out. A passing check means Liftoff found no problem where it looked. It isn't a full security audit. This page is a snapshot from ${esc(longDate(r.createdAt))}.</p>
-${embed ? '' : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`}
+${embed ? '' : start}
 ${legalLinks()}</footer>
 </main></body></html>`;
 }

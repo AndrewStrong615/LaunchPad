@@ -38,6 +38,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 - **Done for you**: the Launch Pass at a higher price with more tokens, for small and medium web apps from GitHub. Pilot does every step in one run, and if the app isn't Launch certified within 30 days, Liftoff refunds it by itself, as long as the owner merged Pilot's pull request. Off until its price is set (see [Done for you](#done-for-you)).
 - **Run records**: every cloud run leaves an anonymous record of the stack, how each step ended, the checklist before and after, the cost and the errors, so Liftoff can learn what works for which stack. Admins see success rates by stack, step, mode and model, and what a step really costs in dollars (see [Run records](#run-records)).
 - **Playbooks**: when Pilot gets past a problem, it leaves a short note on what went wrong and what fixed it. Liftoff marks a note as working only when its own checks see the fix hold. The app's next runs get its notes, and runs on apps with the same stack get the ones an admin shares, plus the checks and steps that often go wrong for that stack (see [Playbooks](#playbooks)).
+- **A sample report**: a public page, `/sample`, linked from the sign-in page, that shows the launch report of a made-up app (Greenrow) before anyone signs in or connects code. `lib/sample.mjs` says what each check found; the score, what's required and the page come from the same code as a real report. It also lists why each check failed, which on a real app only the owner sees.
 - **Launch results**: a public page, `/results`, with how many apps launched with Liftoff get certified within 30 days, how many after one run, and the median time it took, per stack, from real launches. A stack shows once it has enough of them, and the Launch Pass card shows the line for the app's own stack (see [Launch results](#launch-results)).
 - **Cloud runs with Pilot.** Pick steps (or all that are left), pick a mode, add a note, start. Pilot works in its own sandbox with a copy of the code and follows the plugin's skills. The run page shows what it's doing live; questions and approval requests appear as cards. GitHub apps get a branch and a draft pull request. Zips get a patch and an updated zip to download.
 
@@ -480,6 +481,7 @@ cloud/
     legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
     playbook.mjs      playbooks: Pilot's notes, checked against the records, and what a run gets
+    sample.mjs        the sample launch report at /sample, for a made-up app
     outcomes.mjs      launch results: each app's first run and certification, and /results
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents
     alerts.mjs        alerts to Slack or Discord when an incident opens or closes
