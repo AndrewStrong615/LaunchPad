@@ -187,7 +187,7 @@ test('runs spend the tokens on the pass, and removing the app keeps the count', 
     stripe.pay(id);
     await back(id);
     // An earlier run on this app cost $40.
-    t.ctx.store.saveRun({ id: 'r_earlier01', uid, slug, status: 'finished', cost: 40, budgetUsd: 50, createdAt: new Date(Date.now() - 3600e3).toISOString(), steps: [], pending: [], events: [], seq: 0 });
+    t.ctx.store.saveRun({ id: 'r_earlier01', uid, slug, status: 'finished', cost: 40, budgetUsd: 50, createdAt: new Date().toISOString(), steps: [], pending: [], events: [], seq: 0 });
     assert.deepEqual((await pass()).pass.tokens, { included: 5000, used: 4000, left: 1000, held: 0, usedUp: false });
 
     const run = async () => {
@@ -217,6 +217,28 @@ test('runs spend the tokens on the pass, and removing the app keeps the count', 
     stripe.pay(stripe.last().id);
     await back(stripe.last().id);
     assert.deepEqual((await pass()).pass.tokens, { included: 10000, used: 5000, left: 5000, held: 0, usedUp: false });
+  } finally {
+    await t.stop();
+  }
+});
+
+test('runs from before the pass was bought (the free beta) don’t come out of it, and removing the app keeps that', async () => {
+  const { t, me, stripe, slug, uid, pass, back, zip } = await setup();
+  try {
+    const ran = (id, at, more = {}) => t.ctx.store.saveRun({ id, uid, slug, status: 'finished', cost: 2, budgetUsd: 2, createdAt: new Date(at).toISOString(), steps: [], pending: [], events: [], seq: 0, ...more });
+    ran('r_beta000001', Date.now() - 3600e3, { beta: true, free: true });
+    await me.post(`/api/apps/${slug}/pass`);
+    stripe.pay(stripe.last().id);
+    await back(stripe.last().id);
+    const fresh = { included: 5000, used: 0, left: 5000, held: 0, usedUp: false };
+    assert.deepEqual((await pass()).pass.tokens, fresh);
+
+    // A run on the pass counts, before and after the app is removed.
+    ran('r_onpass0001', Date.now());
+    assert.deepEqual((await pass()).pass.tokens, { ...fresh, used: 200, left: 4800 });
+    assert.equal((await me.del(`/api/apps/${slug}`)).status, 200);
+    await me.call('POST', '/api/import/zip?name=invoicely.zip', zip, { 'content-type': 'application/zip' });
+    assert.deepEqual((await pass()).pass.tokens, { ...fresh, used: 200, left: 4800 });
   } finally {
     await t.stop();
   }
