@@ -12,6 +12,7 @@ It lives next to the plugin and reuses it: the same detection, launch steps, rea
 
 ## What it does
 
+- **The launch page** (`/`, for anyone not signed in; signed in, `/` is the app): what Liftoff checks, how it works, prices and common questions, with *Scan your app free* going to sign-in. `lib/home.mjs` builds it from the sample report, the check catalog and this server's prices, and it only offers what a visitor can do today: until payments are live it says so, and says what's free meanwhile. `/#<app>` links opened signed out still go to sign-in.
 - **Sign-in** (`/login`): GitHub, marked *Recommended* (Liftoff imports repos and opens pull requests through it), then Google, Apple and an emailed code where they're set up ([Signing in without GitHub](#signing-in-without-github)), or the one-click local sign-in in development, on the left, a quiet picture of Liftoff at work on the right, which drops away on phones. "What Liftoff can see on GitHub" spells out the OAuth scopes in plain words.
 - **The welcome tour** for a new account with no apps, in four steps: what Liftoff does; add an app (search your GitHub repos, paste a link or upload a zip) and see what the free scan found; connect the services that app uses (optional); and what's free, what Watch adds and what the Launch Pass adds. It covers the whole window and opens by itself once. Finishing or skipping it saves `prefs.onboarded` on the account, and Account settings has *Start tour* to see it again.
 - **Add an app** from a GitHub link (public, or private once you sign in with GitHub), from a list of your repos, or by uploading a zip. The code is unpacked safely (no `../` paths, no links, size and file limits), read with the plugin's detection, and scanned: App Store pre-scan and leaked keys.
@@ -491,6 +492,7 @@ cloud/
     legal.mjs         Liftoff's own privacy policy, terms and refund policy
     records.mjs       run records: one per run, scrubbed, and the admin numbers
     playbook.mjs      playbooks: Pilot's notes, checked against the records, and what a run gets
+    home.mjs          the launch page at / for anyone not signed in
     sample.mjs        the sample launch report at /sample, for a made-up app
     outcomes.mjs      launch results: each app's first run and certification, and /results
     watch.mjs         watching: uptime, the daily checks, certificate and domain expiry, incidents

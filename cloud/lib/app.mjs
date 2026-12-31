@@ -33,6 +33,7 @@ import { PROVIDERS } from './connect.mjs';
 import { cleanEmail, maskEmail } from './signin.mjs';
 import { renderResults } from './outcomes.mjs';
 import { SAMPLE_PATH, renderSample } from './sample.mjs';
+import { offerOf, renderHome } from './home.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportLogo, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -47,6 +48,8 @@ const PAGES = {
   '/moments.css': ['moments.css', 'text/css; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/report.css': ['report.css', 'text/css; charset=utf-8'],
+  '/home.css': ['home.css', 'text/css; charset=utf-8'],
+  '/home.js': ['home.js', 'text/javascript; charset=utf-8'],
 };
 // Launch reports and badges are public: anyone with the link can open them.
 const REPORT_PATH = /^\/r\/(rp_[A-Za-z0-9_-]{20})(?:\/(\d{2}-[a-z-]{1,20}\.jpg|logo\.(?:png|jpg|gif|webp|ico|svg)))?$/;
@@ -1298,6 +1301,10 @@ export function createApp(ctx) {
         if (url.pathname === '/email/logo.png') {
           return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'email-logo.png')), 'image/png', { 'cache-control': 'public, max-age=86400', 'cross-origin-resource-policy': 'cross-origin' });
         }
+        // The picture a shared link to the launch page shows: other sites load it.
+        if (url.pathname === '/og.png') {
+          return send(res, 200, fs.readFileSync(path.join(PUBLIC, 'og.png')), 'image/png', { 'cache-control': 'public, max-age=86400', 'cross-origin-resource-policy': 'cross-origin' });
+        }
         if (LEGAL_PATHS[url.pathname]) {
           // Liftoff's own privacy, terms and refund pages (lib/legal.mjs): public, no sign-in.
           return send(res, 200, renderLegal(LEGAL_PATHS[url.pathname], config), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
@@ -1334,8 +1341,9 @@ export function createApp(ctx) {
           if (shared(req, res, url) !== null) return;
         }
         if (url.pathname === '/' || url.pathname === '/index.html') {
-          if (!signedIn(req)) return redirect(res, '/login');
-          return page(res, 'index.html');
+          if (signedIn(req)) return page(res, 'index.html');
+          // Not signed in: the launch page (lib/home.mjs). Never cached, since the same address is the app once signed in.
+          return send(res, 200, renderHome({ config, offer: offerOf(ctx), signin: ctx.signin.options() }), 'text/html; charset=utf-8');
         }
       }
 
