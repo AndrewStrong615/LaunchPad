@@ -310,6 +310,10 @@ ANTHROPIC_API_KEY=sk-ant-... npm run dev      # cloud runs too
 npm test                                      # 258 tests, no network needed
 ```
 
+## Deploy on Cloudflare
+
+[`cloudflare/`](../cloudflare/README.md) runs this same server on Cloudflare: how its data is kept safe there, what it costs, setting it up, and moving over from Render.
+
 ## Deploy on Render
 
 `render.yaml` at the repo root is a Render blueprint: the web service with a 5 GB disk for data, and Liftoff's test browser as a private service (Docker, Starter, about $7 a month; Standard if tests run out of memory). The two share a generated `LIFTOFF_PROOF_SECRET`, and the web service finds the browser through `LIFTOFF_PROOF_URL`. Leave the browser out and everything works except the purchase test.
@@ -369,6 +373,8 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_PR_CHECK_MINUTES` | How often open pull requests are looked at, where the owner turned the check on (default 10). |
 | `LIFTOFF_DIGEST_DAY`, `LIFTOFF_DIGEST_HOUR` | When the weekly digest goes out, in UTC: a weekday (`monday` or 0-6 from Sunday) and an hour, 0-23 (default Monday, 15). |
 | `LIFTOFF_FREE_LOGINS` | GitHub logins that get every pass free, comma-separated. |
+| `LIFTOFF_HOSTED_BY` | `Cloudflare` makes the privacy page name Cloudflare as the host instead of Render. `cloudflare/wrangler.jsonc` sets it. |
+| `LIFTOFF_TRACE_URL` | Where Pilot's traces go (`lib/trace.mjs`): times, token counts, and model, tool and step names, never content. Set by the Cloudflare setup; unset, nothing is traced. |
 | `LIFTOFF_LEGAL_NAME` | Who runs Liftoff, as its legal pages name it: a company, or a person's legal name. |
 | `LIFTOFF_LEGAL_EMAIL` | Where privacy, refund and legal questions go, on the legal pages. |
 | `LIFTOFF_LEGAL_ADDRESS` | A postal address for the legal pages. |
@@ -483,6 +489,7 @@ cloud/
     done.mjs          Done for you: Pilot does every step, and the guarantee (certified in time, or refunded)
     keylog.mjs        the key-use log: which key, what for, which app, which hosts
     connect.mjs       one-click connect: each service's OAuth, storing and renewing its tokens
+    trace.mjs         Pilot's runs as traces, on Cloudflare only
     help.mjs          help in the corner: the guide, what the page shows, daily caps and cost
     help-guide.md     the guide help answers from
     store.mjs         file storage

@@ -1,0 +1,53 @@
+// Liftoff Cloud on Cloudflare: see README.md here. Deploy with
+// `npx wrangler deploy` from this folder (needs Docker), or the "Deploy to
+// Cloudflare" workflow on GitHub.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liftoff",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // The same settings as render.yaml. Secrets (LIFTOFF_CLOUD_SECRET,
+  // ANTHROPIC_API_KEY, …) and PUBLIC_URL are set on the Worker, not here;
+  // keep_vars stops a deploy from removing what was set there.
+  "keep_vars": true,
+  "vars": {
+    "LIFTOFF_RUN_BUDGET_USD": "15",
+    "LIFTOFF_ASSISTANT_NAME": "Pilot",
+    "LIFTOFF_TOKENS_PER_USD": "100",
+    "LIFTOFF_HOSTED_BY": "Cloudflare"
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "APP", "class_name": "LiftoffApp" },
+      { "name": "PROOF", "class_name": "ProofBrowser" }
+    ]
+  },
+  "exports": {
+    "LiftoffApp": { "type": "durable-object", "storage": "sqlite" },
+    "ProofBrowser": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "containers": [
+    {
+      "name": "liftoff-cloud",
+      "class_name": "LiftoffApp",
+      "scheduling_policy": "durable_object",
+      "images": { "app": { "dockerfile": "./Dockerfile", "build_context": ".." } },
+      "observability": { "logs": { "enabled": true } }
+    },
+    {
+      "name": "liftoff-proof",
+      "class_name": "ProofBrowser",
+      "scheduling_policy": "durable_object",
+      "images": { "proof": { "dockerfile": "../proof/Dockerfile", "build_context": ".." } },
+      "observability": { "logs": { "enabled": true } }
+    }
+  ],
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "liftoff-data" }],
+  // Agent tracing for Pilot's runs (cloud/lib/trace.mjs): times, token counts
+  // and tool names, never what was said or anyone's code.
+  "otlp": { "binding": "OTLP" },
+  "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

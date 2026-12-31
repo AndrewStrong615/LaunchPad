@@ -166,6 +166,9 @@ export function loadConfig(env = process.env) {
       digestDay: dayOfWeek(env.LIFTOFF_DIGEST_DAY, 1),
       digestHour: hourOfDay(env.LIFTOFF_DIGEST_HOUR, 15),
     },
+    // Where Pilot's traces go (lib/trace.mjs). The Cloudflare setup sets it;
+    // unset, nothing is traced.
+    traceUrl: env.LIFTOFF_TRACE_URL || null,
     // Who runs Liftoff, for its own privacy, terms and refund pages (lib/legal.mjs).
     legal: legalConfig(env),
     // The Launch Pass, Watch and Pro, paid through Liftoff's own Stripe account. Off until the key is set.

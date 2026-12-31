@@ -1,0 +1,33 @@
+# Puts Liftoff Cloud on Cloudflare (cloudflare/README.md). Runs only when
+# someone presses Run workflow. Needs the repository secrets
+# CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
+name: Deploy to Cloudflare
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: cloudflare
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cloudflare
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Create the storage bucket the first time
+        run: npx wrangler r2 bucket info liftoff-data || npx wrangler r2 bucket create liftoff-data
+      - run: npx wrangler deploy

@@ -1,3 +1,4 @@
 node_modules/
 .liftoff/
 .DS_Store
+.wrangler/

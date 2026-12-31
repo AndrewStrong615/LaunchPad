@@ -39,6 +39,7 @@ export function legalConfig(env = process.env) {
     email: email && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email) ? email : null,
     address: clean(env.LIFTOFF_LEGAL_ADDRESS),
     jurisdiction: clean(env.LIFTOFF_LEGAL_JURISDICTION),
+    hostedBy: clean(env.LIFTOFF_HOSTED_BY, 40) === 'Cloudflare' ? 'Cloudflare' : 'Render',
     updated: /^\d{4}-\d{2}-\d{2}$/.test(String(env.LIFTOFF_LEGAL_UPDATED || '')) ? env.LIFTOFF_LEGAL_UPDATED : LEGAL_UPDATED,
     // Days after buying a Launch Pass in which it's refunded in full, if barely used.
     refundDays: Number.isInteger(days) && days >= 0 && days <= 365 ? days : 14,
@@ -91,6 +92,7 @@ function facts(config) {
     refundDays: esc(l.refundDays),
     host: esc(host),
     ai: esc(config.assistant),
+    hostedBy: l.hostedBy,
     pass: esc(usd(b.passUsd)),
     pro: esc(usd(b.proUsd)),
     // Watch, the smaller monthly plan, when it's offered.
@@ -310,7 +312,9 @@ function privacy(f) {
     h2('share', 'Who else gets it'),
     p('Only what each needs to do its part:'),
     ul([
-      item('Render', 'hosts Liftoff’s server and its disk, in the United States.'),
+      f.hostedBy === 'Cloudflare'
+        ? item('Cloudflare', `hosts Liftoff’s server and its data. It also keeps a record of ${f.ai}’s runs for seven days: times, token counts, and which launch steps, model and tools they used, never messages or code.`)
+        : item('Render', 'hosts Liftoff’s server and its disk, in the United States.'),
       item('Anthropic', `our AI provider. It runs ${f.ai} in sandboxes it hosts and keeps the vault for your keys, and it doesn’t train its models on this data.`),
       item('GitHub', 'for sign-in, and for your repositories when you use them with Liftoff.'),
       f.signin.google ? item('Google', 'for sign-in, if you use it.') : null,
@@ -325,7 +329,7 @@ function privacy(f) {
     p('If Liftoff is sold or merged, your data moves with it, under this policy.'),
 
     h2('where', 'Where it’s kept'),
-    p('Liftoff’s server is in the United States, and the companies above may handle data in the United States and other countries. If you live elsewhere, your data goes there, with the protections the law requires.'),
+    p(`${f.hostedBy === 'Cloudflare' ? 'Liftoff’s server and data are on Cloudflare’s network' : 'Liftoff’s server is in the United States'}, and the companies above may handle data in the United States and other countries. If you live elsewhere, your data goes there, with the protections the law requires.`),
 
     h2('keep', 'How long we keep it'),
     ul([
@@ -333,7 +337,7 @@ function privacy(f) {
       'Watching: 24 hours of uptime checks, 90 days of daily totals and the last 50 incidents for each app. Purchase tests: the last 5.',
       'Payment records: as long as tax and accounting law requires.',
       'Run records: kept, without you in them.',
-      'Copies in our host’s backups go after a short time.',
+      f.hostedBy === 'Cloudflare' ? 'Copies in our host’s backups: 30 days.' : 'Copies in our host’s backups go after a short time.',
     ]),
 
     h2('delete', 'Deleting your data'),
