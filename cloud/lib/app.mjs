@@ -32,6 +32,7 @@ import { LEGAL_PATHS, legalMissing, renderLegal } from './legal.mjs';
 import { PROVIDERS } from './connect.mjs';
 import { cleanEmail, maskEmail } from './signin.mjs';
 import { renderResults } from './outcomes.mjs';
+import { SAMPLE_PATH, renderSample } from './sample.mjs';
 import { badgeNow, badgeSvg, countClick, createReport, deleteReport, latestReport, loadReport, renderMissing, renderReport, reportLogo, reportShot, reportView } from './report.mjs';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -1278,6 +1279,10 @@ export function createApp(ctx) {
         if (url.pathname === '/results') {
           // The success rates per stack (lib/outcomes.mjs): public, no sign-in.
           return send(res, 200, renderResults(ctx.outcomes.published()), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
+        }
+        if (url.pathname === SAMPLE_PATH) {
+          // A launch report for a made-up app (lib/sample.mjs): public, no sign-in.
+          return send(res, 200, renderSample({ assistant: config.assistant, passOnly: ctx.billing.enabled }), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
         }
         if (url.pathname === '/login') {
           // The link in a sign-in email opens this page even for someone signed in.

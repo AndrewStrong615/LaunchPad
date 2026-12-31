@@ -122,7 +122,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 - **Account settings**: Light, Dark or Match device; your default mode; connections (GitHub); alerts and digest; purchases; sign out here or everywhere else; *Start tour* to see the welcome tour again.
 - **Delete account** (Account settings): type your GitHub login to confirm. It removes your apps, code, run history and keys, ends Pro plans, and takes back Liftoff's GitHub access. Stop running runs first.
-- Legal pages: [/privacy](/privacy), [/terms](/terms), [/refunds](/refunds). How launches with Liftoff go, by stack: [/results](/results).
+- Legal pages: [/privacy](/privacy), [/terms](/terms), [/refunds](/refunds). How launches with Liftoff go, by stack: [/results](/results). A sample launch report for a made-up app, open without signing in: [/sample](/sample).
 
 ## Common problems
 
