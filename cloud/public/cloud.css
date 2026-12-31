@@ -194,6 +194,10 @@ textarea.in, .field textarea { min-height: 88px; resize: vertical; line-height: 
   position: relative; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex: none;
   color: var(--run); background: var(--run-soft); font-size: 13px; font-weight: 600; line-height: 1;
 }
+/* The same letter, small, on every button that starts Pilot. */
+.pilot-mark { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; color: var(--run); background: var(--run-soft); font: 600 11.5px/1 var(--font); }
+.btn .pilot-mark { margin-left: -3px; }
+@media (max-width: 760px) { .steps-by { display: none; } }
 .orb.lg { width: 40px; height: 40px; border-radius: 10px; font-size: 16px; }
 .orb.thinking::before {
   content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 1.5px solid color-mix(in srgb, var(--run) 30%, transparent);

@@ -190,6 +190,12 @@
     'aria-hidden': 'true',
   }, ai().charAt(0).toUpperCase());
 
+  // Pilot's letter in its blue, for the buttons that start it, so they never
+  // look like Liftoff Help (help.js), which is grey and only answers questions.
+  const pilotMark = () => h('span', { class: 'pilot-mark', 'aria-hidden': 'true' }, ai().charAt(0).toUpperCase());
+  const pilotDoes = () => `${ai()} is the coding agent: it does launch steps on a copy of your code`;
+  const openRunOf = (app) => (app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run : null);
+
   // The assistant writes light Markdown: paragraphs, lists, `code`, **bold** and links.
   // Built as DOM nodes, never as HTML.
   function inline(text) {
@@ -460,7 +466,7 @@
         h('p', {}, 'Liftoff takes the app you built to one real people can sign up for and pay for. Here’s how it works. Setting up takes about two minutes.')),
       h('ol', { class: 'ob-how' },
         how('search', 'Scan', 'See what’s left', 'Liftoff reads your code and lists what stands between it and launch: payments, hosting, sign-in, store rules and leaked keys.', 'Free'),
-        how('rocket', 'Set up', 'Get it done with you', `${ai()}, Liftoff’s launch assistant, does the steps in a private cloud sandbox, asks before anything that costs money or goes live, and hands back a pull request.`),
+        how('rocket', 'Set up', 'Get it done with you', `${ai()}, Liftoff’s coding agent, does the steps in a private cloud sandbox, asks before anything that costs money or goes live, and hands back a pull request.`),
         how('shield', 'Prove', 'Know it works', 'Real checks against your live services, a test purchase in Liftoff’s own browser, and a launch report you can share.')),
       obActs(
         obNext(state.apps.length ? 'Pick an app' : 'Add your first app', () => obGo(1)),
@@ -1037,7 +1043,7 @@
           h('div', {}, h('dt', {}, 'Budget per run'), h('dd', {}, tok(me.limits.runBudgetTokens))),
           h('div', {}, h('dt', {}, 'Runs at once'), h('dd', {}, `Up to ${me.limits.maxRuns}`)),
           h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.ai.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.ai.why }, 'Not available yet')))),
-        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s launch assistant.`)));
+        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s coding agent.${me.help?.on ? ' Liftoff Help, at the foot of every page, only answers questions.' : ''}`)));
   }
 
   function connectionsCard(me) {
@@ -1501,7 +1507,7 @@
       statTile('AI cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
   }
 
-  // Help in the corner (lib/help.mjs): free for people, so admins see what it costs.
+  // Liftoff Help (lib/help.mjs): free for people, so admins see what it costs.
   function helpCard(hp) {
     if (!hp || (!hp.on && !hp.messages)) return null;
     const small = (n) => (n === null || n === undefined ? '–' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`);
@@ -2722,6 +2728,10 @@
 
   // ---------- runs ----------
 
+  // An app's open run, or the page that starts one. Liftoff Help uses it too.
+  Board.openPilot = (app) => openRun(app.slug, openRunOf(app)?.id || null);
+  Board.openPilot.label = (app) => (openRunOf(app) ? 'Open run' : `Run with ${ai()}`);
+
   async function openRun(slug, runId = null) {
     C.slug = slug;
     C.run = null;
@@ -2816,8 +2826,8 @@
       h('div', { class: 'launch-top' },
         orb('idle', true),
         h('div', { class: 'grow' },
-          h('h2', {}, 'Start a run'),
-          h('p', {}, `${ai()} works in a private cloud sandbox with a copy of your code, following the same skills as the Liftoff plugin. It asks you here before anything that spends money, changes DNS or goes live.`),
+          h('h2', {}, `Start a run with ${ai()}`),
+          h('p', {}, `${ai()} is Liftoff’s coding agent. It works in a private cloud sandbox with a copy of your code, following the same skills as the Liftoff plugin. It asks you here before anything that spends money, changes DNS or goes live.`),
           h('ul', { class: 'facts-inline' },
             h('li', {}, icon(mode === 'github' ? 'pr' : 'download'), mode === 'github' ? `Changes go on a new branch with a draft pull request on ${app.cloud.source.fullName}.` : 'Changes come back as a patch and an updated zip to download.'),
             h('li', {}, icon('shield'), 'Connected accounts are used through placeholders. Real keys stay on the server.')))),
@@ -3381,7 +3391,7 @@
     heroMeta: sourceLine,
     heroActions: (app) => [
       h('button', { class: 'btn', title: 'Fetch the code again, rescan it and verify', onclick: (e) => busy(e.currentTarget, async () => { toast('Rescanning…'); await post(`/api/apps/${app.slug}/rescan`); await refresh(true); toast('Rescanned and verified'); }) }, icon('refresh'), 'Rescan'),
-      h('button', { class: 'btn primary', onclick: () => openRun(app.slug, app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run.id : null) }, icon('play'), app.cloud?.run && OPEN.has(app.cloud.run.status) ? 'Open run' : `Run with ${ai()}`),
+      h('button', { class: 'btn primary', title: pilotDoes(), onclick: () => Board.openPilot(app) }, pilotMark(), Board.openPilot.label(app)),
     ],
     // The app page's tabs (board.js renderApp): what can't wait sits above
     // them, and each slot below fills a part of one tab.
@@ -3405,8 +3415,9 @@
     nextActionButton: (app, a) => (a.skill || a.command ? h('button', { class: 'btn', onclick: () => {
       const ids = app.steps.filter((s) => s.skill === a.skill && !['done', 'skipped'].includes(s.status)).map((s) => s.id);
       openRun(app.slug).then(() => { if (ids.length && !C.run) { C.pick = Object.fromEntries(app.steps.map((s) => [s.id, ids.includes(s.id)])); render(); } });
-    } }, icon('play'), `Do it with ${ai()}`) : null),
-    stepsHeadEnd: (app) => h('button', { class: 'btn', onclick: () => openRun(app.slug) }, icon('play'), `Run with ${ai()}`),
+    } }, pilotMark(), `Do it with ${ai()}`) : null),
+    stepsHeadEnd: (app) => [h('span', { class: 'sub steps-by' }, `${ai()}, the coding agent, can do these`),
+      h('button', { class: 'btn', title: pilotDoes(), onclick: () => openRun(app.slug) }, pilotMark(), `Run with ${ai()}`)],
     deploysFoot: liveForm,
     popstate: obPopped,
     afterRender: () => {

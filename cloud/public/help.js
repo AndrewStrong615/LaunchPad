@@ -1,6 +1,7 @@
-// Help in the corner of every Liftoff Cloud page: a button that opens a small
-// chat with the assistant (Pilot unless the server names it otherwise). It
-// answers questions about using Liftoff and helps when someone is stuck. The
+// Liftoff Help, at the foot of every Liftoff Cloud page: a bar that opens a
+// small chat. It answers questions about using Liftoff and helps when someone
+// is stuck. It has its own name and a grey "?" so nobody takes it for Pilot,
+// the coding agent, which is always blue and does the work in runs. The
 // server knows what the page shows (lib/help.mjs); this sends only where the
 // person is, the conversation so far, and the last error message they saw.
 //
@@ -36,6 +37,8 @@
   const keep = () => {
     try { sessionStorage.setItem(KEEP, JSON.stringify({ who: whoOf(H.me), msgs: H.msgs.slice(-20), open: H.open })); } catch {}
   };
+  const HELP = 'Liftoff Help';
+  // The coding agent's name, for pointing people to it.
   const name = () => H.me?.assistant?.name || 'Pilot';
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const phone = () => matchMedia('(max-width: 640px)').matches;
@@ -263,27 +266,28 @@
     const closeBtn = h('button', { class: 'hp-icon', type: 'button', title: 'Close', 'aria-label': 'Close help' }, icon('close'));
     closeBtn.addEventListener('click', () => setOpen(false));
     const title = h('h2', { id: 'hp-title' });
-    const orb = h('span', { class: 'orb hp-orb', 'aria-hidden': 'true' });
+    const mark = h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('help'));
+    const hand = h('div', { class: 'hp-hand' });
     const foot = h('div', { class: 'hp-foot' });
     const panel = h('section', { class: 'hp-panel', id: 'hp-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'hp-title' },
-      h('header', { class: 'hp-head' }, orb, h('div', { class: 'hp-titles' }, title, sub), newBtn, closeBtn),
+      h('header', { class: 'hp-head' }, mark, h('div', { class: 'hp-titles' }, title, sub), newBtn, closeBtn),
       body,
+      hand,
       form,
       foot);
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
     });
-    // The Pilot bar: a pill at the foot of the page that opens the chat. On a
+    // The help bar: a pill at the foot of the page that opens the chat. On a
     // page with its own message box (a run) it folds to a round button.
     const barText = h('span', { class: 'hp-bar-tx' });
-    const barAv = h('span', { class: 'hp-bar-av', 'aria-hidden': 'true' });
     const fab = h('button', { class: 'hp-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'hp-panel' },
-      barAv, barText, h('span', { class: 'hp-bar-go', 'aria-hidden': 'true' }, icon('send')),
+      h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('help')), barText, h('span', { class: 'hp-bar-go', 'aria-hidden': 'true' }, icon('send')),
       h('span', { class: 'hp-fab-i on' }, icon('help')), h('span', { class: 'hp-fab-i off' }, icon('close')));
     fab.addEventListener('click', () => setOpen(!H.open));
     const root = h('div', { class: 'hp-root' }, panel, fab);
     document.body.append(root);
-    els = { root, panel, body, input, sendBtn, form, foot, fab, title, sub, orb, newBtn, grow, barText, barAv };
+    els = { root, panel, body, input, sendBtn, form, foot, fab, title, sub, hand, newBtn, grow, barText };
   }
 
   function setOpen(open) {
@@ -297,9 +301,21 @@
     } else if (els.panel.contains(document.activeElement)) els.fab.focus();
   }
 
+  // The way from asking to doing: what Pilot is, and the button that opens it.
+  function handoff() {
+    const w = where();
+    const app = appHere();
+    const mark = h('span', { class: 'pilot-mark', 'aria-hidden': 'true' }, name()[0]);
+    if (w.view === 'run') return [mark, h('span', { class: 'hp-hand-tx' }, `To change your app, message ${name()} in the run.`)];
+    if (w.view !== 'app' || !app || !Board.openPilot) return [mark, h('span', { class: 'hp-hand-tx' }, `${name()}, the coding agent, makes the changes. Open an app to run it.`)];
+    const run = Board.openPilot.label(app);
+    return [mark, h('span', { class: 'hp-hand-tx' }, `${name()}, the coding agent, makes the changes.`),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { setOpen(false); Board.openPilot(appHere()); } }, run)];
+  }
+
   function msgRow(m, i) {
     const you = m.role === 'user';
-    return h('div', { class: `hp-msg ${you ? 'you' : 'pilot'}`, key: `m${i}` },
+    return h('div', { class: `hp-msg ${you ? 'you' : 'help'}`, key: `m${i}` },
       h('div', { class: 'hp-bubble' + (you ? '' : ' rich') }, you ? m.text : rich(m.text)));
   }
 
@@ -309,27 +325,26 @@
     els.root.classList.toggle('on', on);
     els.root.classList.toggle('open', on && H.open);
     els.fab.setAttribute('aria-expanded', String(on && H.open));
-    els.fab.setAttribute('aria-label', H.open ? 'Close help' : `Ask ${name()} anything`);
-    els.fab.title = H.open ? 'Close help' : `Ask ${name()}`;
-    els.barText.textContent = `Ask ${name()} anything…`;
-    els.barAv.textContent = name()[0];
-    els.title.textContent = `Ask ${name()}`;
-    els.orb.textContent = name().slice(0, 1).toUpperCase();
-    els.sub.textContent = 'Help with using Liftoff';
+    els.fab.setAttribute('aria-label', H.open ? 'Close help' : `Ask ${HELP} a question`);
+    els.fab.title = H.open ? 'Close help' : `${HELP}: answers questions about Liftoff`;
+    els.barText.textContent = 'Questions about Liftoff?';
+    els.title.textContent = HELP;
+    els.sub.textContent = 'Only answers questions';
+    morph(els.hand, handoff());
     els.newBtn.hidden = !H.msgs.length;
     els.input.placeholder = H.left === 0 ? 'No more questions today' : 'Ask about this page…';
     els.input.disabled = H.left === 0;
     els.grow();
     els.foot.textContent = H.left === 0 ? 'That’s today’s questions. They come back at midnight UTC.'
       : H.left !== null && H.left <= 10 ? `Free. ${H.left} question${H.left === 1 ? '' : 's'} left today.`
-        : `Free. ${name()} explains here; Run with ${name()} changes your app.`;
+        : 'Free. Uses no tokens.';
     soon();
     if (!on || !H.open) return;
 
     const rows = [];
     if (!H.msgs.length) {
-      rows.push(h('div', { class: 'hp-msg pilot', key: 'hello' },
-        h('div', { class: 'hp-bubble rich' }, h('p', {}, `Hi, I’m ${name()}. Ask me how anything in Liftoff works, or tell me where you’re stuck. I can see the page you’re on.`))));
+      rows.push(h('div', { class: 'hp-msg help', key: 'hello' },
+        h('div', { class: 'hp-bubble rich' }, h('p', {}, 'Ask me how anything in Liftoff works, or tell me where you’re stuck. I can see the page you’re on.'))));
       rows.push(h('div', { class: 'hp-chips', key: 'chips' }, suggestions().map((s) => h('button', { class: 'chip hp-chip', type: 'button', onclick: () => ask(s.ask) }, s.label))));
     }
     H.msgs.forEach((m, i) => rows.push(msgRow(m, i)));
@@ -337,7 +352,7 @@
       const s = suggestions()[0];
       if (s) rows.push(h('div', { class: 'hp-chips', key: 'err-chip' }, h('button', { class: 'chip hp-chip', type: 'button', onclick: () => ask(s.ask) }, s.label)));
     }
-    if (H.busy) rows.push(h('div', { class: 'hp-msg pilot', key: 'typing' }, h('div', { class: 'hp-bubble typing', 'aria-label': `${name()} is writing` }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')))));
+    if (H.busy) rows.push(h('div', { class: 'hp-msg help', key: 'typing' }, h('div', { class: 'hp-bubble typing', 'aria-label': `${HELP} is writing` }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')))));
     if (H.fail) rows.push(h('div', { class: 'hp-fail', key: 'fail', role: 'alert' }, h('span', {}, H.fail.text),
       H.fail.retry ? h('button', { class: 'btn sm', type: 'button', onclick: retry }, 'Try again') : null));
     const near = els.body.scrollHeight - els.body.scrollTop - els.body.clientHeight < 80;

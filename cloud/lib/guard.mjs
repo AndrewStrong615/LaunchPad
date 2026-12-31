@@ -449,7 +449,7 @@ export class Guard {
     return allowed < rest ? money((run.cost || 0) + allowed) : null;
   }
 
-  // Help in the corner: only the switches (its own caps keep it cheap).
+  // Liftoff Help: only the switches (its own caps keep it cheap).
   helpStopped(uid) {
     return this.stopped(uid, 'Help');
   }

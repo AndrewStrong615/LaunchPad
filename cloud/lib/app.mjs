@@ -654,12 +654,12 @@ export function createApp(ctx) {
         engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, effort: x.effort }; }) } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
-        // The help assistant in the corner (lib/help.mjs): on or not, and today's messages left.
+        // Liftoff Help (lib/help.mjs): on or not, and today's messages left.
         help: ctx.help.view(uid),
       });
     }
 
-    // ----- Help (lib/help.mjs): a question from the corner of the page -----
+    // ----- Help (lib/help.mjs): a question from the foot of the page -----
     // The browser says where the person is; what that page shows comes from
     // this server's own records.
     if (parts[0] === 'help' && parts.length === 1 && M === 'POST') {

@@ -102,7 +102,7 @@ export function loadConfig(env = process.env) {
     assistant: assistantName(env.LIFTOFF_ASSISTANT_NAME),
     tokensPerUsd: tokensPerUsd(env.LIFTOFF_TOKENS_PER_USD),
     maxRunsPerUser: Number(env.LIFTOFF_MAX_ACTIVE_RUNS || 3),
-    // The help assistant in the corner of every page (lib/help.mjs): its model and daily caps.
+    // Liftoff Help, the chat at the foot of every page (lib/help.mjs): its model and daily caps.
     help: helpConfig(env),
     // What Liftoff's own AI may cost (lib/guard.mjs): a daily limit for the
     // server, one for each person's free runs, runs only for admins and free
