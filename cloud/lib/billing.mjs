@@ -88,6 +88,7 @@ const DISPUTE_OPEN = new Set(['warning_needs_response', 'warning_under_review', 
 // A subscription in one of these states is over in Stripe already.
 const SUB_OVER = new Set(['canceled', 'incomplete_expired']);
 const OPEN_RUN = new Set(['starting', 'running', 'needs-you', 'budget']);
+const LIVE_KEY = /^(sk|rk)_live_/;
 const MAX_SKEW_S = 300;
 // Watching (lib/watch.mjs) is what Pro pays for. Every Launch Pass comes
 // with this many days of it, so people see it work before they're asked to pay.
@@ -140,6 +141,17 @@ export function includedUsd(p) {
   return money(Math.max(0, (p.claudeUsd || 0) - back));
 }
 
+// A person's records without what was bought with Stripe's test key. Stripe
+// keeps test and live apart, so to a live key those customers and plans don't
+// exist, and a test card must not keep a pass open. A customer always comes
+// with a plan: with only test plans, it's a test customer.
+function liveOnly(b) {
+  const live = (all, isTest) => Object.fromEntries(Object.entries(all).filter(([, x]) => !isTest(x)));
+  const passes = live(b.passes, (p) => p.paid?.length && p.paid.every((x) => x.livemode === false));
+  const pro = live(b.pro, (sub) => sub.livemode === false);
+  return { ...b, passes, pro, customer: Object.keys(pro).length ? b.customer : null };
+}
+
 const money = (n) => Math.round(n * 100) / 100;
 const cents = (usd) => String(Math.round(usd * 100));
 const idOf = (v) => (typeof v === 'string' ? v : typeof v?.id === 'string' ? v.id : null);
@@ -182,7 +194,8 @@ export class Billing {
   load(uid) {
     try {
       const b = JSON.parse(fs.readFileSync(this.file(uid), 'utf8'));
-      return { passes: b.passes || {}, sessions: b.sessions || [], pro: b.pro || {}, customer: b.customer || null, ...(b.held?.length ? { held: b.held } : {}) };
+      const all = { passes: b.passes || {}, sessions: b.sessions || [], pro: b.pro || {}, customer: b.customer || null, ...(b.held?.length ? { held: b.held } : {}) };
+      return LIVE_KEY.test(this.cfg.secretKey) ? liveOnly(all) : all;
     } catch {
       return { passes: {}, sessions: [], pro: {}, customer: null };
     }
@@ -284,6 +297,13 @@ export class Billing {
     return planOf(plan) === 'watch' ? this.cfg.watchUsd || null : this.cfg.proUsd;
   }
 
+  // The runs a pass pays for: not the ones from before it was first bought (the
+  // free beta), nor Pro's weekly check-ups, which Pro pays for (lib/checkups.mjs).
+  passRuns(uid, slug, p) {
+    const since = p.paid?.[0]?.at || p.at || '';
+    return this.ctx.store.listRuns(uid, slug).filter((r) => !r.checkup && String(r.createdAt) >= since);
+  }
+
   // Claude time on the pass, in dollars: what's included, what finished runs
   // cost, and what open runs may still spend (their budget), so a new run
   // never takes more than is left. used = spent + held, where held is what
@@ -293,10 +313,8 @@ export class Billing {
     if (!p) return null;
     let spent = p.spentBefore || 0;
     let held = 0;
-    for (const r of this.ctx.store.listRuns(uid, slug)) {
+    for (const r of this.passRuns(uid, slug, p)) {
       const live = this.ctx.runs?.live?.get(r.id) || r;
-      // Pro's weekly check-ups are paid by Pro (lib/checkups.mjs), not the pass.
-      if (live.checkup) continue;
       const cost = live.cost ?? 0;
       spent += cost;
       if (OPEN_RUN.has(live.status)) held += Math.max(0, (live.budgetUsd ?? 0) - cost);
@@ -360,7 +378,7 @@ export class Billing {
     const b = this.load(uid);
     const p = b.passes[slug];
     if (!p) return;
-    const used = this.ctx.store.listRuns(uid, slug).reduce((n, r) => n + (r.cost ?? 0), 0);
+    const used = this.passRuns(uid, slug, p).reduce((n, r) => n + (r.cost ?? 0), 0);
     p.spentBefore = money((p.spentBefore || 0) + used);
     this.save(uid, b);
   }
