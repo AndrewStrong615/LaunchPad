@@ -36,11 +36,12 @@ import { modelFor } from './lib/agent.mjs';
 import { toTokens, tokenWord } from './lib/brand.mjs';
 import { legalMissing } from './lib/legal.mjs';
 import { sweepHandTicks } from './lib/tools.mjs';
+import { Tracer } from './lib/trace.mjs';
 
 // Everything the routes need. Tests pass fakes for `anthropic`, `fetch`
 // (GitHub, and Liftoff's own Stripe account), `safeFetch` (the services
 // verify reaches), `proof` options and `watch` options (lib/watch.mjs).
-export async function buildContext(config, { anthropic, fetch, safeFetch, proof, watch } = {}) {
+export async function buildContext(config, { anthropic, fetch, safeFetch, proof, watch, traceToken } = {}) {
   const store = new Store(config.dataDir, makeKeys(config.secret));
   fs.rmSync(path.join(config.dataDir, 'tmp'), { recursive: true, force: true });
   let client = anthropic;
@@ -57,6 +58,8 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
     // Threads for reading code (lib/workers.mjs).
     workers: new CodeWorkers(config.workers),
   };
+  // Pilot's runs as traces, on Cloudflare only (lib/trace.mjs).
+  ctx.trace = new Tracer(config, { token: traceToken });
   ctx.records = new Records(ctx);
   ctx.playbook = new Playbook(ctx);
   ctx.outcomes = new Outcomes(ctx);
@@ -80,6 +83,8 @@ export async function buildContext(config, { anthropic, fetch, safeFetch, proof,
   return ctx;
 }
 
+// `deps.wrap` wraps the request handler: on Cloudflare, cloudflare/start.mjs
+// uses it to answer only once a change is saved.
 export async function startCloud(config = loadConfig(), deps = {}) {
   const ctx = await buildContext(config, deps);
   if (ctx.anthropic && config.anthropic.configured) {
@@ -89,7 +94,8 @@ export async function startCloud(config = loadConfig(), deps = {}) {
       console.error(`[liftoff-cloud] Couldn't set up the Claude agent: ${e.message}`);
     }
   }
-  const server = http.createServer(createApp(ctx));
+  const app = createApp(ctx);
+  const server = http.createServer(deps.wrap ? deps.wrap(app) : app);
   server.requestTimeout = 10 * 60 * 1000;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -115,6 +121,7 @@ export async function startCloud(config = loadConfig(), deps = {}) {
     await ctx.checkups.stop();
     await ctx.done.stop();
     await ctx.runs.close();
+    await ctx.trace.flush();
     await ctx.workers.close();
   };
   return { server, ctx, stop, resumed, url: `http://localhost:${server.address().port}` };

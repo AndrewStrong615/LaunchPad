@@ -428,6 +428,7 @@ export class RunManager {
 
   async onEvent(run, ev, answered) {
     const at = ev.processed_at || new Date().toISOString();
+    this.ctx.trace?.event(run, ev, at);
     switch (ev.type) {
       case 'user.message': {
         const text = textOf(ev.content);

@@ -307,6 +307,7 @@ export class Help {
     const error = tidy(hideKeys(body?.error || ''), 300);
     const context = pageContext({ where, ...page, error, assistant: config.assistant, now: this.now() });
     const model = this.cfg.model;
+    const from = new Date().toISOString();
     let msg;
     try {
       msg = await this.ctx.anthropic.messages.create({
@@ -325,9 +326,11 @@ export class Help {
       d.errors++;
       this.save(d);
       console.error('[liftoff-cloud] help:', e?.status || '', e?.message || e);
+      this.ctx.trace?.help({ model, from, error: true });
       throw new HttpError(502, e?.status === 429 || e?.status === 529 ? 'Help is busy right now. Try again in a minute.' : "Help couldn't answer just now. Try again in a minute.");
     }
     const u = msg.usage || {};
+    this.ctx.trace?.help({ model, usage: u, from });
     d.users[uid] = (d.users[uid] || 0) + 1;
     d.messages++;
     d.input += u.input_tokens || 0;

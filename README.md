@@ -33,7 +33,7 @@ Liftoff doesn't trust its own ticks: `liftoff verify` checks the live site, DNS,
 
 The same thing in the browser: sign in with GitHub, add an app from a repo link or a zip, see it on the Flight Board, and let Claude run the launch steps in a private cloud sandbox while you watch, answer questions and approve anything risky. Changes come back as a draft pull request (or a patch for zips). Keys stay encrypted on the server; the sandbox only sees placeholders.
 
-It lives in [`cloud/`](cloud/README.md) and reuses this plugin's code. `render.yaml` deploys it to Render.
+It lives in [`cloud/`](cloud/README.md) and reuses this plugin's code. `render.yaml` deploys it to Render, and [`cloudflare/`](cloudflare/README.md) runs it on Cloudflare.
 
 ## Install
 
