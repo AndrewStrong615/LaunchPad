@@ -11,6 +11,7 @@
 // See cloudflare/README.md.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Ledger, SHA } from './ledger.mjs';
+import { serverSettings } from './settings.mjs';
 
 const APP_PORT = 8787;
 const PROOF_PORT = 10000;
@@ -20,9 +21,18 @@ const PROOF_SIZE = 'standard-2';
 const PROOF_IDLE_MS = 5 * 60_000;
 const START_MS = 90_000;
 const STOP_MS = 30_000;
-// Settings that go to the server: the same names as on Render (cloud/README.md).
-const PASS = /^(LIFTOFF_|GITHUB_|ANTHROPIC_|PUBLIC_URL$)/;
-const KEEP_BACK = new Set(['LIFTOFF_MOVE', 'LIFTOFF_DATA_DIR', 'LIFTOFF_PROOF_URL', 'LIFTOFF_PROOF_SECRET', 'LIFTOFF_TRACE_URL']);
+// Where the move from Render is (move-data.mjs says so when it's done):
+//   move   nothing runs; the data can be copied in. A new Worker starts here.
+//   test   a private copy of what's live on Render: see TEST_OFF
+//   live   the real thing. Nothing can be copied over it, unless LIFTOFF_MOVE
+//          is set to 1 on the Worker.
+const STAGES = ['move', 'test', 'live'];
+// A test copy holds the same accounts, runs and keys as the live server, so it
+// must not act on them: no AI (it would answer live runs' tools twice), no
+// watching or alerts, no payments, and no renewing of one-click connections
+// (each renewal ends the live server's own).
+const TEST_OFF = /^(ANTHROPIC_|LIFTOFF_STRIPE_|LIFTOFF_CONNECT_)/;
+const TEST_SET = { LIFTOFF_WATCH: '0', LIFTOFF_CHECKUPS: '0', LIFTOFF_AI: '0' };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -48,21 +58,19 @@ export default {
       console.error('Set LIFTOFF_CLOUD_SECRET (32+ characters) on this Worker.');
       return text(503, 'Liftoff isn’t set up here yet.');
     }
-    if (env.LIFTOFF_MOVE === '1') return moving(request, env);
+    if (new URL(request.url).pathname.startsWith('/_move/')) return moving(request, env);
     return app(env).fetch(request);
   },
   // Every minute: keep the server running, so watching never stops.
   async scheduled(event, env) {
-    if (ready(env) && env.LIFTOFF_MOVE !== '1') await app(env).tick();
+    if (ready(env)) await app(env).tick();
   },
 };
 
-// While data moves over from Render (cloudflare/move-data.mjs), with
-// LIFTOFF_MOVE=1: nothing runs, and only someone who holds
-// LIFTOFF_CLOUD_SECRET can send files.
+// Data moving over from Render (cloudflare/move-data.mjs), from someone who
+// holds LIFTOFF_CLOUD_SECRET.
 async function moving(request, env) {
   const url = new URL(request.url);
-  if (!url.pathname.startsWith('/_move/')) return text(503, 'Liftoff is moving and will be back soon.', { 'retry-after': '300' });
   if (!(await same(bearer(request), await hmac(env.LIFTOFF_CLOUD_SECRET, 'liftoff-move')))) return text(403, 'No');
   url.pathname = url.pathname.slice('/_move'.length);
   return store(new Request(url, request), env, { move: true });
@@ -70,8 +78,11 @@ async function moving(request, env) {
 
 // Saving and reading Liftoff's data (persist.mjs Remote).
 async function store(request, env, who) {
-  const { pathname, searchParams } = new URL(request.url);
+  const { origin, pathname, searchParams } = new URL(request.url);
   const stub = app(env);
+  if (who.move && request.method === 'POST' && pathname === '/stage') {
+    return (await stub.setStage((await request.json()).stage)) ? Response.json({ ok: true }) : text(409, 'Liftoff is already live here');
+  }
   if (!(await stub.allows(who))) return text(409, 'A newer server took over');
   const sha = /^\/blob\/([a-f0-9]{64})$/.exec(pathname)?.[1];
   if (request.method === 'GET' && pathname === '/files') return Response.json(await stub.page(searchParams.get('after') || ''));
@@ -79,6 +90,10 @@ async function store(request, env, who) {
   if (request.method === 'POST' && pathname === '/commit') {
     const { ops } = await request.json();
     return (await stub.commit(who, ops)) ? Response.json({ ok: true }) : text(409, 'A newer server took over');
+  }
+  if (request.method === 'POST' && pathname === '/settings' && who.move) {
+    await stub.saveSettings(await request.json(), origin);
+    return Response.json({ ok: true });
   }
   if (request.method === 'PUT' && sha) {
     // R2 checks the bytes against the name.
@@ -211,7 +226,10 @@ export class LiftoffApp extends Runner {
   }
 
   async plan() {
-    const env = Object.fromEntries(Object.entries(this.env).filter(([k, v]) => typeof v === 'string' && v !== '' && PASS.test(k) && !KEEP_BACK.has(k)));
+    // What came over from Render, then what's set on the Worker itself.
+    const { settings = {}, origin } = await this.savedSettings();
+    let env = serverSettings({ ...settings, ...this.env });
+    if ((await this.stage()) === 'test') env = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !TEST_OFF.test(k))), ...TEST_SET, PUBLIC_URL: origin };
     return {
       image: this.box.images?.app,
       instance: APP_SIZE,
@@ -222,6 +240,7 @@ export class LiftoffApp extends Runner {
   // Each start gets its own token, and only the latest can save: a container
   // that was replaced but hasn't noticed can't overwrite newer data.
   async beforeStart() {
+    if ((await this.stage()) === 'move') throw new Error('Liftoff is moving');
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     await this.ctx.storage.put('token', token);
     const { exports } = this.ctx;
@@ -232,6 +251,7 @@ export class LiftoffApp extends Runner {
   }
 
   async fetch(request) {
+    if ((await this.stage()) === 'move') return text(503, 'Liftoff is moving and will be back soon.', { 'retry-after': '300' });
     try {
       await this.ensure();
       return await this.pass(request);
@@ -244,6 +264,7 @@ export class LiftoffApp extends Runner {
   // Every minute. Starts the server if it's down, swaps it after a deploy or
   // a settings change (ensure), and replaces one that stopped answering.
   async tick() {
+    if ((await this.stage()) === 'move') return;
     await this.ensure();
     this.misses = (await this.healthy()) ? 0 : this.misses + 1;
     if (this.misses >= 3) {
@@ -259,10 +280,49 @@ export class LiftoffApp extends Runner {
     }
   }
 
+  // ---------- moving in ----------
+
+  async stage() {
+    return (await this.ctx.storage.get('stage')) || 'move';
+  }
+
+  // False when Liftoff is live here: its data isn't to be written over.
+  async setStage(next) {
+    if (!STAGES.includes(next) || ((await this.stage()) === 'live' && this.env.LIFTOFF_MOVE !== '1')) return false;
+    await this.ctx.storage.put('stage', next);
+    if (next === 'move') {
+      // A test copy that's running, or about to, saves and stops first.
+      await this.starting?.catch(() => {});
+      await this.stop();
+    }
+    return true;
+  }
+
+  // The server's settings as they were on Render, kept encrypted with
+  // LIFTOFF_CLOUD_SECRET, which itself is only ever set on the Worker. Who
+  // hosts Liftoff changes with this copy, so the legal pages get its date.
+  async saveSettings(settings, origin) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const moved = { origin, settings: { ...serverSettings(settings), LIFTOFF_LEGAL_UPDATED: new Date().toISOString().slice(0, 10) } };
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.settingsKey(), new TextEncoder().encode(JSON.stringify(moved)));
+    await this.ctx.storage.put('settings', { iv, data });
+  }
+
+  async savedSettings() {
+    const box = await this.ctx.storage.get('settings');
+    if (!box) return {};
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await this.settingsKey(), box.data)));
+  }
+
+  async settingsKey() {
+    const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(await hmac(this.env.LIFTOFF_CLOUD_SECRET, 'liftoff-settings')));
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+
   // ---------- the data (called by `store`) ----------
 
   async allows(who) {
-    if (who.move) return this.env.LIFTOFF_MOVE === '1' && !this.box.running;
+    if (who.move) return (await this.stage()) === 'move';
     const token = await this.ctx.storage.get('token');
     return !!token && same(who.token, token);
   }
@@ -270,8 +330,9 @@ export class LiftoffApp extends Runner {
   async commit(who, ops) {
     if (!(await this.allows(who))) return false;
     const loose = this.ledger.commit(ops);
-    // An app's old code goes as soon as nothing points at it.
-    if (loose.length) this.ctx.waitUntil(this.env.DATA.delete(loose.map((b) => `blobs/${b}`)));
+    // An app's old code goes as soon as nothing points at it. Waited for, so
+    // the same code saved again next can't lose to this; `sweep` gets the rest.
+    if (loose.length) await this.env.DATA.delete(loose.map((b) => `blobs/${b}`)).catch((e) => console.warn(`Old code not removed yet: ${e.message}`));
     return true;
   }
 

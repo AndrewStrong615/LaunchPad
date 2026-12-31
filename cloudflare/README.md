@@ -65,27 +65,33 @@ Two parts are still in public beta at Cloudflare: the container scheduling this 
 
 You need a Cloudflare account on the **Workers Paid** plan with **R2** turned on.
 
-1. **Deploy.** GitHub → *Actions* → *Deploy to Cloudflare* → *Run workflow*. It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a token from Cloudflare's *Edit Cloudflare Workers* template with *Account · Containers · Edit* added. Limit the token to the one account Liftoff goes to, since that's how the deploy knows which. Or, on a computer with Docker: `cd cloudflare && npm ci && npx wrangler deploy`. Until step 2 the address answers "Liftoff isn't set up here yet".
-2. **Settings.** Cloudflare → *Workers & Pages* → *liftoff* → *Settings* → *Variables and Secrets*. Add the settings the server has on Render under the same names ([the list](../cloud/README.md)), as secrets where they are secret. `LIFTOFF_CLOUD_SECRET` must be exactly the same, or stored keys can't be read. Leave out `NODE_VERSION`, `NODE_ENV`, `LIFTOFF_DATA_DIR`, `LIFTOFF_PROOF_URL` and `LIFTOFF_PROOF_SECRET`: the Worker takes care of those. Deploys keep what you set here.
+1. **Deploy.** Add one repository secret on GitHub, `CLOUDFLARE_API_TOKEN`: a token from Cloudflare's *Edit Cloudflare Workers* template with *Account · Containers · Edit* added. Limit it to the one account Liftoff goes to, since that's how the deploy knows which. From then on every change to `main` is deployed (*Actions* → *Deploy to Cloudflare*, which also has *Run workflow*). Or, on a computer with Docker: `cd cloudflare && npm ci && npx wrangler deploy`.
+2. **The secret.** Cloudflare → *Workers & Pages* → *liftoff* → *Settings* → *Variables and Secrets* → add `LIFTOFF_CLOUD_SECRET` as a secret. It must be exactly the one the server has on Render, or stored keys can't be read.
+
+Liftoff's other settings come over with its data, below. To change one later, add it in the same place under the same name ([the list](../cloud/README.md)): what's set there wins, and deploys keep it.
 
 ## Moving from Render
 
-**Rehearsal**, with Render still serving everyone:
+**A test copy**, with Render still serving everyone. In the Render service's *Shell*:
 
-1. Set `LIFTOFF_MOVE` to `1` on the Worker, and `PUBLIC_URL` to its `workers.dev` address. Set `LIFTOFF_WATCH`, `LIFTOFF_CHECKUPS` and `LIFTOFF_AI` to `0`, so this copy doesn't send people alerts or run Pilot twice.
-2. In the Render service's *Shell*: `node cloudflare/move-data.mjs https://liftoff.<you>.workers.dev`. It only reads Render's disk.
-3. Remove `LIFTOFF_MOVE`. The copy starts. GitHub and Google send people back to `getliftoff.app`, so check sign-in with an emailed code, or add the `workers.dev` address to the sign-in app first.
+```
+node cloudflare/move-data.mjs https://liftoff.<you>.workers.dev
+```
+
+It copies the data and settings, starts the copy and says when it answers. On Render it only reads. The copy can't act on real accounts: it has no AI, payments, watching or alerts, and doesn't renew one-click connections. GitHub and Google send people back to the live site, so sign in there with an emailed code. Run it again for a fresh copy.
 
 **The move**, about 10 minutes offline:
 
-1. Set `LIFTOFF_MOVE` to `1` again. On Render, turn on the service's maintenance mode, so nobody can buy or change anything while it's copied, then run `move-data.mjs` once more in its *Shell*. It replaces the rehearsal's copy. Stripe retries events it can't deliver, so none are lost.
-2. Set `PUBLIC_URL` to `https://getliftoff.app`, remove `LIFTOFF_WATCH`, `LIFTOFF_CHECKUPS` and `LIFTOFF_AI` (or put back what Render had), and remove `LIFTOFF_MOVE`.
-3. Suspend the Render service, so watching doesn't run twice.
-4. Point the domain: *liftoff* → *Settings* → *Domains & Routes* → add `getliftoff.app` and `www.getliftoff.app`. The domain has to be in this Cloudflare account first, with every DNS record it has now, the email ones too.
-5. Leave bot challenges, Access and firewall rules off `/billing/stripe-webhook`: Stripe has to reach it, and its signature covers the exact bytes.
-6. Set `LIFTOFF_LEGAL_UPDATED` to the day of the move: the privacy page names Cloudflare instead of Render.
+1. **Before the day**: add the domain to the same Cloudflare account, check that every DNS record it has now is there (the email ones too), set the records that point to Render to *DNS only*, then change the nameservers where the domain was bought. The site stays on Render.
+2. On Render, turn on *Maintenance Mode* in the service's settings, so nobody can buy or change anything while it's copied. Stripe retries events it can't deliver, so none are lost.
+3. In the service's *Shell*, the same command with `--live` at the end. It replaces the test copy and starts the real thing.
+4. Suspend both Render services, so watching and Pilot don't run twice.
+5. Cloudflare → *liftoff* → *Settings* → *Domains & Routes* → add `getliftoff.app` and `www.getliftoff.app` as custom domains, replacing the records that point to Render.
+6. Leave bot challenges, Access and firewall rules off `/billing/stripe-webhook`: Stripe has to reach it, and its signature covers the exact bytes.
 
-**Going back**: unsuspend Render and point the domain at it again. What changed on Cloudflare in between stays there, so do this early or not at all.
+The privacy page then names Cloudflare instead of Render, dated the day of the move. Once Liftoff is live there, nothing can be copied over it, unless `LIFTOFF_MOVE` is set to `1` on the Worker.
+
+**Going back**: resume the Render services, turn maintenance mode off and point the domain at Render again. What changed on Cloudflare in between stays there, so do this early or not at all. Delete the Render services and their disk only when you're sure: the disk is the last copy there.
 
 ## Working on it
 

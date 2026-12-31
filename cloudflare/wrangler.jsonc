@@ -8,16 +8,11 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  // The same settings as render.yaml. Secrets (LIFTOFF_CLOUD_SECRET,
-  // ANTHROPIC_API_KEY, …) and PUBLIC_URL are set on the Worker, not here;
-  // keep_vars stops a deploy from removing what was set there.
+  // LIFTOFF_CLOUD_SECRET is set on the Worker; the other settings come over
+  // from Render with move-data.mjs. One set on the Worker wins, and keep_vars
+  // stops a deploy from removing it.
   "keep_vars": true,
-  "vars": {
-    "LIFTOFF_RUN_BUDGET_USD": "15",
-    "LIFTOFF_ASSISTANT_NAME": "Pilot",
-    "LIFTOFF_TOKENS_PER_USD": "100",
-    "LIFTOFF_HOSTED_BY": "Cloudflare"
-  },
+  "vars": { "LIFTOFF_HOSTED_BY": "Cloudflare" },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [

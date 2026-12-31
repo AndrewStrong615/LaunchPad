@@ -1,8 +1,10 @@
-# Puts Liftoff Cloud on Cloudflare (cloudflare/README.md). Runs only when
-# someone presses Run workflow. Needs the repository secret
-# CLOUDFLARE_API_TOKEN, which also decides the account.
+# Puts Liftoff Cloud on Cloudflare (cloudflare/README.md) whenever main
+# changes. Needs the repository secret CLOUDFLARE_API_TOKEN, which also decides
+# the account. What's running there keeps its data, settings and domains.
 name: Deploy to Cloudflare
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +22,8 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@v4
+      - name: Look for the Cloudflare token
+        run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the repository secret CLOUDFLARE_API_TOKEN (cloudflare/README.md)"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
