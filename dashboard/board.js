@@ -1539,8 +1539,6 @@ function setTab(tab) {
   if (hash !== location.hash) history.pushState(null, '', hash);
   render();
   if (was === tab) return;
-  // On a phone the tab row scrolls sideways: keep the open tab in it.
-  document.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   // Keep the tab bar in sight: a tab opened from far down starts at its top.
   const bar = document.querySelector('.tabs');
   if (bar && bar.getBoundingClientRect().top < 0) bar.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1570,13 +1568,27 @@ function render() {
     clearTimeout(enterTimer);
     enterTimer = setTimeout(() => main.classList.remove('entering'), 1400);
   } else morph(main, [view]);
+  showOpenTab(key);
   const brand = HOOKS.brand || 'Flight Board';
   document.title = state.view === 'app' ? `${app.name} · ${brand}` : extra ? `${extra.title} · ${brand}` : state.view === 'apps' ? `Apps · ${brand}` : state.view === 'accounts' ? `Accounts · ${brand}` : brand;
   placeNavPill();
   hook('afterRender');
 }
 let shownView = null;
+let shownTab = null;
 let enterTimer;
+
+// On a phone the tab row scrolls sideways: when a tab opens, or the page loads
+// on one, bring it into the row. Only the row moves, never the page.
+function showOpenTab(view) {
+  const tab = `${view}/${state.tab}`;
+  if (tab === shownTab) return;
+  shownTab = tab;
+  const bar = document.querySelector('.tabs');
+  const on = bar?.querySelector('.tab.on')?.getBoundingClientRect();
+  const row = bar?.getBoundingClientRect();
+  if (on) bar.scrollLeft += on.left + on.width / 2 - (row.left + row.width / 2);
+}
 
 let toastTimer;
 // A failure gets a red dot, so it doesn't look like it went through.

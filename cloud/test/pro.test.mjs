@@ -309,3 +309,50 @@ test('free accounts and servers without payments never see Pro checkout', async 
     await t.stop();
   }
 });
+
+test('going live: what was bought with Stripe’s test key stops counting, and buying for real works', async () => {
+  const { t, me, stripe, slug, app, back } = await setup();
+  try {
+    // A test card buys the pass, then Pro.
+    await me.post(`/api/apps/${slug}/pass`);
+    stripe.pay(stripe.last().id);
+    await back(stripe.last().id);
+    await me.post(`/api/apps/${slug}/pro`);
+    stripe.subscribe(stripe.last().id);
+    await back(stripe.last().id);
+    let a = await app();
+    assert.equal(a.cloud.pass.unlocked, true);
+    assert.equal(a.cloud.watch.pro.via, 'pro');
+    assert.equal(a.cloud.pass.pro.billingPage, true);
+
+    // The live key goes in: Stripe has no such payment, plan or customer there.
+    t.ctx.config.billing.secretKey = 'sk_live_liftoff_own_account';
+    a = await app();
+    assert.equal(a.cloud.pass.unlocked, false);
+    assert.equal(a.cloud.pass.revoked, null, 'not a refund: it was never real money');
+    assert.equal(a.cloud.watch.pro.via, 'none');
+    assert.equal(a.cloud.pass.pro.billingPage, false);
+    assert.deepEqual((await me.get('/api/me/purchases')).body.items, []);
+    assert.equal((await me.post(`/api/apps/${slug}/pro/billing`)).status, 404);
+
+    // A real pass and a real plan, on a customer Stripe makes in live mode.
+    let r = await me.post(`/api/apps/${slug}/pass`);
+    assert.equal(r.status, 200, r.text);
+    Object.assign(stripe.pay(stripe.last().id), { livemode: true });
+    await back(stripe.last().id);
+    a = await app();
+    assert.equal(a.cloud.pass.unlocked, true);
+    assert.equal(a.cloud.pass.pass.tokens.included, 5000, 'only what was really paid for');
+    r = await me.post(`/api/apps/${slug}/pro`);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(stripe.created.at(-1).customer, undefined);
+    const sub = Object.assign(stripe.subscribe(stripe.last().id), { livemode: true });
+    await back(stripe.last().id);
+    assert.equal((await app()).cloud.watch.pro.via, 'pro');
+    assert.equal((await me.post(`/api/apps/${slug}/pro/billing`)).status, 200);
+    assert.equal(stripe.portals.at(-1).customer, sub.customer);
+    assert.deepEqual((await me.get('/api/me/purchases')).body.items.map((x) => [x.kind, x.test]).sort(), [['pass', false], ['pro', false]]);
+  } finally {
+    await t.stop();
+  }
+});
