@@ -1,6 +1,6 @@
 # Puts Liftoff Cloud on Cloudflare (cloudflare/README.md). Runs only when
-# someone presses Run workflow. Needs the repository secrets
-# CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
+# someone presses Run workflow. Needs the repository secret
+# CLOUDFLARE_API_TOKEN, which also decides the account.
 name: Deploy to Cloudflare
 on:
   workflow_dispatch:
@@ -16,7 +16,6 @@ jobs:
       run:
         working-directory: cloudflare
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       WRANGLER_SEND_METRICS: "false"
     steps:

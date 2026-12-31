@@ -65,7 +65,7 @@ Two parts are still in public beta at Cloudflare: the container scheduling this 
 
 You need a Cloudflare account on the **Workers Paid** plan with **R2** turned on.
 
-1. **Deploy.** GitHub → *Actions* → *Deploy to Cloudflare* → *Run workflow*. It needs two repository secrets, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Or, on a computer with Docker: `cd cloudflare && npm ci && npx wrangler deploy`. Until step 2 the address answers "Liftoff isn't set up here yet".
+1. **Deploy.** GitHub → *Actions* → *Deploy to Cloudflare* → *Run workflow*. It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a token from Cloudflare's *Edit Cloudflare Workers* template with *Account · Containers · Edit* added. Limit the token to the one account Liftoff goes to, since that's how the deploy knows which. Or, on a computer with Docker: `cd cloudflare && npm ci && npx wrangler deploy`. Until step 2 the address answers "Liftoff isn't set up here yet".
 2. **Settings.** Cloudflare → *Workers & Pages* → *liftoff* → *Settings* → *Variables and Secrets*. Add the settings the server has on Render under the same names ([the list](../cloud/README.md)), as secrets where they are secret. `LIFTOFF_CLOUD_SECRET` must be exactly the same, or stored keys can't be read. Leave out `NODE_VERSION`, `NODE_ENV`, `LIFTOFF_DATA_DIR`, `LIFTOFF_PROOF_URL` and `LIFTOFF_PROOF_SECRET`: the Worker takes care of those. Deploys keep what you set here.
 
 ## Moving from Render
