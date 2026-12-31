@@ -72,4 +72,5 @@ test('it only offers what a visitor can do today', () => {
   assert.match(own, /Done for you, \$499/);
   assert.match(html(PAID, { signin: { google: true, email: true } }), /Sign in with Google or an email code and upload a zip/);
   assert.doesNotMatch(paid, /Rather not\?/, 'GitHub is the only way in');
+  assert.doesNotMatch(html(PAID, { env: { LIFTOFF_LEGAL_EMAIL: 'me@example.com' } }), /me@example\.com/, 'the contact address stays on the legal pages');
 });

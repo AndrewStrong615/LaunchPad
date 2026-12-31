@@ -122,7 +122,6 @@ export function renderHome({ config, offer, signin = {} }) {
   const url = config.publicUrl.replace(/\/$/, '');
   const title = 'Liftoff: find out if your app is ready to launch';
   const about = 'Liftoff checks the app you built for leaked keys, open databases, broken payments and missing pages, and helps you fix what it finds. The scan is free.';
-  const email = config.legal?.email;
   const brand = `<a class="brand" href="/"><span class="mark">${icon(UP, 'i-up')}</span><span>Liftoff</span></a>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -140,7 +139,7 @@ ${picture()}</section>
 <section id="checks"><div class="head"><h2>${CHECKLIST.length} checks. You only see the ones that fit your app.</h2><p>Liftoff proves most of them itself, by reading your code, opening your live site and asking the services you connect. A few, like a spending limit, only you can tick.</p></div>${checksTable()}</section>
 <section id="how"><div class="head"><h2>How it works</h2></div>${steps({ ai, pilot: offer.pilot })}</section>
 <section id="prices"><div class="head"><h2>Finding the problems is free</h2><p>Pay when you want help fixing them, or want someone to keep watch.</p></div>${prices(config, offer, ai)}</section>
-<section id="questions" class="ask-us"><div class="head"><h2>Questions</h2>${email ? `<p>Something else? <a href="mailto:${esc(email)}">${esc(email)}</a></p>` : ''}</div><div class="qa">${questions(others, offer.pilot, ai)}</div></section>
+<section id="questions" class="ask-us"><div class="head"><h2>Questions</h2></div><div class="qa">${questions(others, offer.pilot, ai)}</div></section>
 <section class="last"><h2>Find it before your first customer does.</h2><a class="btn primary big" href="/login">Scan your app free${ARROW}</a></section>
 </main>
 <footer class="home-foot">${brand}<nav aria-label="More"><a href="${SAMPLE_PATH}">Sample report</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav></footer>
