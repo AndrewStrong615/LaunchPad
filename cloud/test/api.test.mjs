@@ -64,8 +64,8 @@ test('sign-in, origin checks and the plain API', async (t) => {
 
   // Pages and API need a session.
   let r = await fetch(`${srv.base}/`, { redirect: 'manual' });
-  assert.equal(r.status, 302);
-  assert.equal(r.headers.get('location'), '/login');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(await r.text(), /cloud\.js/, 'the launch page (home.test.mjs), not the app');
   r = await fetch(`${srv.base}/api/apps`);
   assert.equal(r.status, 401);
   r = await fetch(`${srv.base}/login`);

@@ -442,7 +442,7 @@ export function renderReport(report, { home = '/', assistant = DEFAULT_ASSISTANT
     : '<meta name="robots" content="noindex">';
   const banner = sample ? `<aside class="sample" aria-label="About this sample"><b>This is a sample.</b> ${esc(r.app.name)} is a made-up app, not a real customer, and its results are examples. The checks, the scoring and the page are the ones your app gets.</aside>` : '';
   const owner = sample ? section('What needs fixing', 'On a real app, only the owner sees these reasons. The public report leaves them out, so it never points anyone at a weakness.', sample.findings.map((f) => row(f, CROSS, 'bad', f.detail))) : '';
-  const start = sample ? `<p class="start"><a class="cta" href="${esc(home)}">Scan your app for free</a></p><p>The free scan reads your code. Checks on your live site and services run once you add its address and connect them.${sample.passOnly ? ' The purchase test and a report to share come with the Launch Pass.' : ''}</p>` : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`;
+  const start = sample ? `<p class="start"><a class="cta" href="/login">Scan your app for free</a></p><p>The free scan reads your code. Checks on your live site and services run once you add its address and connect them.${sample.passOnly ? ' The purchase test and a report to share come with the Launch Pass.' : ''}</p>` : `<p><a class="cta" href="${esc(home)}">Launch your app with Liftoff</a></p>`;
 
   return `<!doctype html><html lang="en"${embed ? ' class="embed"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${meta}<title>${title}</title>
