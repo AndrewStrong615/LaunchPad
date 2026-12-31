@@ -71,15 +71,33 @@ Only `CONFIRMED twice` counts. Then rule out the rest yourself:
 
 First check `do-not-contact.csv` by app, domain and address. Then find a contact address the maker published **for this app**: on its site, or its listing. A personal address found elsewhere, a guess like `info@`, or a handle does not count. With no address, save the report, set `confirmed, no contact`, and write no draft.
 
-`drafts/<app>.md` starts with `NEEDS REVIEW`, then To, Reply-to, where the address was published, and Subject. The body:
+`drafts/<app>.md` starts with `NEEDS REVIEW`, then To, Reply-to, where the address was published, and Subject. Write the body in this order, as short connected paragraphs:
 
-- under 130 words, counted, friendly and plain
-- a subject that honestly describes the message, such as "Search on <app> shows an error on phones"
-- one specific thing the app does well, that you saw yourself
-- the 1-2 problems, with steps to see them
-- one sentence on PRODUCT, using only what `settings.md` allows, then LAUNCH_PAGE
-- DISCOUNT_CODE for 10% off
-- SENDER, and "Reply 'no thanks' and I won't email again"
+1. Why you are writing, with one specific thing the app does well that you saw yourself
+2. The bug and how to see it (at most two), then why it matters to a visitor
+3. One sentence on PRODUCT, using only what `settings.md` allows, then LAUNCH_PAGE, and DISCOUNT_CODE for 10% off
+4. SENDER, and "Reply 'no thanks' and I won't email again"
+
+Keep the body under 130 words up to the sign-off, and count them. The subject honestly describes the message.
+
+andrew approved the style below and turned down earlier versions that sounded machine-written and choppy. Write the way one person writes to another: each sentence follows from the last, with no lists, headings, hype or stock phrases. Match its tone and order, but don't reuse its sentences: each email should come from what you saw in that app.
+
+**Example only. TidyTrip and its bug are made up; never send this or copy its details.**
+
+> **Subject:** Found a bug in TidyTrip's search on phones
+>
+> Hi,
+>
+> I was trying out TidyTrip and really liked how the packing list changes with your travel dates. While I was there, I ran into a bug I thought you'd want to know about.
+>
+> On a phone, if you tap Search on the home page before typing anything, the screen goes blank until you refresh. I tried it twice and it happened both times. A new visitor could easily think the site is down.
+>
+> I found it while testing apps for Launchpad, which checks apps before release, helps set them up, monitors them after launch, and fixes bugs and crashes. If you'd like help with this one, you can see how it works at [LAUNCH_PAGE], and [DISCOUNT_CODE] takes 10% off.
+>
+> Thanks,
+> [SENDER name and mailing address]
+>
+> Reply "no thanks" and I won't email again.
 
 Never say or hint that the app looks AI-made or that the maker is inexperienced. Never exaggerate the problem.
 
