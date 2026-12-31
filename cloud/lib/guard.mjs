@@ -449,9 +449,9 @@ export class Guard {
     return allowed < rest ? money((run.cost || 0) + allowed) : null;
   }
 
-  // Liftoff Help: only the switches (its own caps keep it cheap).
+  // The helper: only the switches (its own caps keep it cheap).
   helpStopped(uid) {
-    return this.stopped(uid, 'Help');
+    return this.stopped(uid, 'The helper');
   }
 
   // What /api/me says about runs for this person.

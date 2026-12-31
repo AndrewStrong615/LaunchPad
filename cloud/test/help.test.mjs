@@ -1,4 +1,4 @@
-// Liftoff Help: answers come from a small model with the guide and what
+// The helper: answers come from a small model with the guide and what
 // the person's page shows, it's free with daily caps, keys never leave the
 // server, and only counts and cost are kept.
 import test from 'node:test';
@@ -43,7 +43,7 @@ test('help is off without a model, and the page loads it either way', async (t) 
   const me = await signIn(srv.base);
   const r = await me.get('/api/me');
   assert.equal(r.body.help.on, false);
-  assert.match(r.body.help.why, /Help isn't set up on this server yet/);
+  assert.match(r.body.help.why, /isn't set up on this server yet/);
   assert.doesNotMatch(r.text, /anthropic|claude/i);
   const asked = await me.post('/api/help', q('How does Liftoff work?'));
   assert.equal(asked.status, 503);
@@ -93,8 +93,8 @@ test('a question goes to the small model with the guide, the page it was asked o
   assert.equal(params.system.length, 2);
   assert.deepEqual(params.system[0].cache_control, { type: 'ephemeral' });
   const rules = params.system[0].text;
-  assert.match(rules, /You are Liftoff Help/);
-  assert.match(rules, /Pilot is Liftoff's coding agent.*You are not Pilot/, 'help and the coding agent are two things');
+  assert.match(rules, /You are the helper in Liftoff Cloud/);
+  assert.match(rules, /Pilot is Liftoff's coding agent.*You are not Pilot/, 'the helper and the coding agent are two things');
   assert.match(rules, /Checks tab/);
   assert.match(rules, /1,500 tokens/);
   assert.match(rules, /Liftoff doesn't share which AI model is behind it\. Never name a model or an AI company as yours, and never claim to be a different one\./);
@@ -152,7 +152,7 @@ test('help is free with a daily cap per person and for the server, and admins se
   assert.equal((await me.post('/api/help', q('two'))).body.left, 0);
   let r = await me.post('/api/help', q('three'));
   assert.equal(r.status, 429);
-  assert.match(r.body.error, /today's 2 help messages/);
+  assert.match(r.body.error, /today's 2 messages/);
   assert.equal(client.asked.length, 2, 'a capped question never reaches the model');
   assert.equal((await me.get('/api/me')).body.help.left, 0);
 
@@ -226,7 +226,7 @@ test('page details: what a person sees, in a few lines', () => {
     nextAction: { title: 'Connect Stripe', why: 'Payments need it.', do: 'Add a test key on Accounts.' },
     steps: [{ id: 'hosting', label: 'Deploy and domain', status: 'done' }, { id: 'payments', label: 'Payments', status: 'todo', waitingOn: ['auth'] }, { id: 'auth', label: 'Sign-in', status: 'blocked', note: 'needs a Clerk key' }],
     checklist: [{ id: 'https', title: 'HTTPS', done: true }, { id: 'pay-webhook', title: 'Webhook rejects unsigned requests', fail: 'Webhook accepts unsigned requests', done: false, verify: { ok: false, detail: 'got 200 for an unsigned POST' } }, { id: 'legal', title: 'Privacy and terms pages', done: false }],
-    tasks: [{ title: 'Create a Stripe account', done: false, blocksRelease: true }],
+    tasks: [{ id: 'ab12cd34', title: 'Create a Stripe account', done: false, blocksRelease: true }],
     accounts: [{ label: 'Stripe', connected: true, mode: 'test' }, { label: 'Vercel', connected: false }],
     cloud: {
       source: { type: 'github', fullName: 'me/greenrow', private: true },
@@ -247,7 +247,7 @@ test('page details: what a person sees, in a few lines', () => {
   assert.match(s, /Sign-in: blocked \(needs a Clerk key\)/);
   assert.match(s, /Checks Verify says don't pass: Webhook accepts unsigned requests: got 200/);
   assert.match(s, /Checks not done yet: Privacy and terms pages/);
-  assert.match(s, /Needs you: "Create a Stripe account" \(blocks release\)/);
+  assert.match(s, /Needs you: \[ab12cd34\] "Create a Stripe account" \(blocks release\)/);
   assert.match(s, /Stripe connected \(test key\), Vercel not connected/);
   assert.match(s, /Latest run: paused at its token budget, started 3 hours ago, used 1,500 tokens/);
   assert.match(s, /Launch Pass: not bought\. \$149 for this app, includes 5,000 tokens\. Pro is \$29 a month\./);
