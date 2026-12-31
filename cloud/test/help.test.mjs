@@ -1,4 +1,4 @@
-// Help in the corner: answers come from a small model with the guide and what
+// Liftoff Help: answers come from a small model with the guide and what
 // the person's page shows, it's free with daily caps, keys never leave the
 // server, and only counts and cost are kept.
 import test from 'node:test';
@@ -93,11 +93,12 @@ test('a question goes to the small model with the guide, the page it was asked o
   assert.equal(params.system.length, 2);
   assert.deepEqual(params.system[0].cache_control, { type: 'ephemeral' });
   const rules = params.system[0].text;
-  assert.match(rules, /You are Pilot, the help assistant/);
+  assert.match(rules, /You are Liftoff Help/);
+  assert.match(rules, /Pilot is Liftoff's coding agent.*You are not Pilot/, 'help and the coding agent are two things');
   assert.match(rules, /Checks tab/);
   assert.match(rules, /1,500 tokens/);
   assert.match(rules, /Liftoff doesn't share which AI model is behind it\. Never name a model or an AI company as yours, and never claim to be a different one\./);
-  assert.doesNotMatch(rules, /Claude|Anthropic/, 'Pilot never calls itself Claude');
+  assert.doesNotMatch(rules, /Claude|Anthropic/, 'help never calls itself Claude');
   assert.doesNotMatch(rules, /\{assistant\}|\{uploadMb\}|\{runTokens\}|\{topUpTokens\}|\{maxRuns\}/);
   assert.doesNotMatch(rules, /Sonnet|Opus|Haiku|\$\d/, 'no model names or prices in the rules');
   const page = params.system[1].text;

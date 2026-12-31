@@ -1,5 +1,5 @@
-/* Ask Pilot (help.js): the Pilot bar at the foot of the page opens a small
-   chat panel in its place. On a run it's a round button in the corner; on
+/* Liftoff Help (help.js): the help bar at the foot of the page opens a small
+   chat panel in its place. Grey on purpose: blue is Pilot, the coding agent. On a run it's a round button in the corner; on
    phones the panel is a sheet across the bottom. */
 
 .hp-root { display: none; }
@@ -8,13 +8,13 @@
 body.ob-on .hp-root { display: none; }
 @media print { .hp-root { display: none !important; } }
 
-/* ---------- the Pilot bar ---------- */
-/* A pill at the foot of every page: Pilot's initial, "Ask Pilot anything…",
-   a send button. It opens the chat panel above it. On a page with its own
+/* ---------- the help bar ---------- */
+/* A small pill at the foot of every page: a grey "?", "Questions about
+   Liftoff?", an arrow. It opens the chat panel above it. On a page with its own
    message box (a run) it folds to a round button in the corner. */
 .hp-fab {
   position: fixed; left: 50%; bottom: 22px; z-index: 40; display: flex; align-items: center; gap: 12px;
-  width: min(520px, calc(100vw - 32px)); height: 48px; padding: 0 6px; border: 0; border-radius: var(--radius-lg); cursor: text;
+  width: min(320px, calc(100vw - 32px)); height: 48px; padding: 0 6px; border: 0; border-radius: var(--radius-lg); cursor: text;
   background: var(--paper); color: var(--muted); text-align: left; font: 400 15px/1 var(--font);
   box-shadow: var(--shadow-float);
   transform: translateX(-50%); translate: 0 calc(-1 * var(--hp-lift, 0px));
@@ -23,9 +23,10 @@ body.ob-on .hp-root { display: none; }
 .hp-fab:hover { color: var(--ink-2); }
 .hp-fab:active { transform: translateX(-50%) scale(.98); }
 .hp-fab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.hp-bar-av { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--run-soft); color: var(--run); font: 600 14px/1 var(--font); }
+.hp-mark { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--surface); color: var(--ink-2); }
+.hp-mark .i { width: 19px; height: 19px; }
 .hp-bar-tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hp-bar-go { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--primary); color: var(--on-primary); }
+.hp-bar-go { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: var(--radius-md); color: var(--muted); }
 .hp-bar-go .i { width: 18px; height: 18px; stroke-width: 2.2; }
 .hp-fab-i { display: none; }
 /* Open, the bar steps aside: the panel has its own close button. */
@@ -34,10 +35,10 @@ body.ob-on .hp-root { display: none; }
 /* On a run the bar is a round button in the corner. */
 .hp-root.compact .hp-fab {
   left: auto; right: 20px; bottom: 20px; width: 44px; height: 44px; padding: 0; gap: 0; display: grid; place-items: center; cursor: pointer; border-radius: var(--radius-lg);
-  background: var(--primary); color: var(--on-primary); transform: none; box-shadow: var(--shadow-float);
+  background: var(--paper); color: var(--ink-2); transform: none; box-shadow: var(--shadow-float);
 }
 .hp-root.compact .hp-fab:active { transform: scale(.96); }
-.hp-root.compact .hp-bar-av, .hp-root.compact .hp-bar-tx, .hp-root.compact .hp-bar-go { display: none; }
+.hp-root.compact .hp-fab .hp-mark, .hp-root.compact .hp-bar-tx, .hp-root.compact .hp-bar-go { display: none; }
 .hp-root.compact .hp-fab-i { grid-area: 1 / 1; display: grid; place-items: center; transition: transform var(--mid) var(--spring), opacity var(--fast); }
 .hp-fab-i .i { width: 22px; height: 22px; stroke-width: 2; }
 .hp-root.compact .hp-fab-i.off { opacity: 0; transform: rotate(-90deg) scale(.6); }
@@ -57,6 +58,11 @@ body.ob-on .hp-root { display: none; }
   transition: opacity var(--mid) var(--ease), transform var(--slow) var(--spring-soft), translate var(--mid) var(--ease), visibility 0s linear var(--mid);
 }
 .hp-root.open .hp-panel { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
+
+/* On a run it opens from its corner button, clear of Pilot's own chat. */
+@media (min-width: 641px) {
+  .hp-root.compact .hp-panel { left: auto; right: 20px; bottom: 74px; margin-left: 0; width: 360px; height: min(560px, calc(100dvh - 150px - var(--hp-lift, 0px))); transform-origin: 100% 100%; }
+}
 
 .hp-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 14px; border-bottom: 1px solid var(--line-2); flex: none; }
 .hp-titles { flex: 1; min-width: 0; }
@@ -79,15 +85,15 @@ body.ob-on .hp-root { display: none; }
 .hp-body:focus-visible { outline: none; }
 
 .hp-msg { display: flex; min-width: 0; animation: hp-in var(--slow) var(--spring-soft) backwards; }
-.hp-msg.pilot { justify-content: flex-start; }
+.hp-msg.help { justify-content: flex-start; }
 .hp-msg.you { justify-content: flex-end; }
-.hp-msg.you + .hp-msg.pilot, .hp-msg.pilot + .hp-msg.you { margin-top: 6px; }
+.hp-msg.you + .hp-msg.help, .hp-msg.help + .hp-msg.you { margin-top: 6px; }
 @keyframes hp-in { from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.97); } }
 .hp-bubble {
   max-width: 92%; padding: 9px 13px; border-radius: var(--radius-lg); font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere;
   background: var(--bubble); color: var(--ink); border: 1px solid var(--bubble-line);
 }
-.hp-msg.pilot .hp-bubble { border-bottom-left-radius: 5px; }
+.hp-msg.help .hp-bubble { border-bottom-left-radius: 5px; }
 .hp-msg.you .hp-bubble {
   max-width: 85%; white-space: pre-wrap; background: var(--primary); color: var(--primary-ink); border-color: transparent; border-bottom-right-radius: 5px;
 }
@@ -114,6 +120,11 @@ body.ob-on .hp-root { display: none; }
 }
 .hp-fail span { flex: 1; min-width: 160px; }
 
+/* From asking to doing: Pilot's blue mark and the way to a run. */
+.hp-hand { display: flex; align-items: center; gap: 10px; flex: none; margin: 0 12px; padding: 10px 0 4px; border-top: 1px solid var(--line-2); font-size: 13px; line-height: 1.35; color: var(--muted); }
+.hp-hand-tx { flex: 1; min-width: 0; }
+.hp-hand .btn { flex: none; }
+
 .hp-compose { padding: 8px 12px 6px; flex: none; }
 .hp-box {
   display: flex; align-items: flex-end; gap: 8px; padding: 4px 4px 4px 12px; border-radius: var(--radius-md);
@@ -134,7 +145,6 @@ body.ob-on .hp-root { display: none; }
 /* ---------- phones: a sheet across the bottom ---------- */
 @media (max-width: 640px) {
   .hp-fab { bottom: 14px; height: 48px; padding: 0 6px; font-size: 15px; }
-  .hp-bar-av, .hp-bar-go { width: 34px; height: 34px; }
   .hp-root.compact .hp-fab { right: 14px; bottom: 14px; width: 46px; height: 46px; }
   .hp-root.open .hp-fab { opacity: 0; pointer-events: none; }
   .hp-panel {

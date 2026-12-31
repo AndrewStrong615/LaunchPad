@@ -123,9 +123,9 @@ export class Tracer {
     if (!this.on) return;
     const traceId = crypto.randomBytes(16).toString('hex');
     const parentSpanId = crypto.randomBytes(8).toString('hex');
-    const base = { 'gen_ai.agent.name': `Ask ${this.agent}`, 'gen_ai.agent.id': 'help', 'gen_ai.provider.name': 'anthropic', 'gen_ai.request.model': model };
+    const base = { 'gen_ai.agent.name': 'Liftoff Help', 'gen_ai.agent.id': 'help', 'gen_ai.provider.name': 'anthropic', 'gen_ai.request.model': model };
     this.push({ traceId, spanId: crypto.randomBytes(8).toString('hex'), parentSpanId, name: `chat ${model}`, from, to, error, attributes: { 'gen_ai.operation.name': 'chat', ...base, 'gen_ai.response.model': model, ...tokens(usage) } });
-    this.push({ traceId, spanId: parentSpanId, name: `invoke_agent Ask ${this.agent}`, from, to, error, attributes: { 'gen_ai.operation.name': 'invoke_agent', ...base } });
+    this.push({ traceId, spanId: parentSpanId, name: 'invoke_agent Liftoff Help', from, to, error, attributes: { 'gen_ai.operation.name': 'invoke_agent', ...base } });
   }
 
   push({ from, to, error, attributes: a, ...ids }) {
