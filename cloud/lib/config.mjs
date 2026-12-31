@@ -8,7 +8,7 @@ import { connectConfig } from './connect.mjs';
 import { helpConfig } from './help.mjs';
 import { liteSteps } from './engine.mjs';
 import { guardConfig } from './guard.mjs';
-import { signinConfig } from './signin.mjs';
+import { cleanEmail, signinConfig } from './signin.mjs';
 
 const MB = 1024 * 1024;
 const positive = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
@@ -148,6 +148,8 @@ export function loadConfig(env = process.env) {
     },
     // GitHub logins that can read the run records (lib/records.mjs).
     adminLogins: (env.LIFTOFF_ADMIN_LOGINS || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean),
+    // Where feedback from the app is emailed (lib/feedback.mjs); unset, the legal pages' contact address.
+    feedbackEmail: cleanEmail(env.LIFTOFF_FEEDBACK_EMAIL),
     extraHosts: (env.LIFTOFF_EXTRA_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),
     // Watching launched apps (lib/watch.mjs): uptime every few minutes, every
     // check again once a day. Runs inside this server, so it needs no worker.

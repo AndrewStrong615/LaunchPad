@@ -609,6 +609,7 @@ export function createApp(ctx) {
       token = secrets.github ? store.decrypt(secrets.github) : null;
     } catch {}
     const githubRevoked = token ? await github.revokeGrant(token).catch(() => false) : null;
+    ctx.feedback.forget(uid);
     store.deleteUser(uid);
     return { githubRevoked };
   }
@@ -653,6 +654,8 @@ export function createApp(ctx) {
         signinSetup: ctx.records.isAdmin(user) ? ctx.signin.setup() : null,
         // Admins can start a run on a chosen engine, to compare them (lib/engine.mjs).
         engines: ctx.records.isAdmin(user) ? { lite: !!config.engines?.lite?.on, choices: ENGINES.map((e) => { const x = engineSpec(e.id, config.engines); return { id: x.id, label: x.label, effort: x.effort }; }) } : null,
+        // Admins see how much feedback is waiting (lib/feedback.mjs).
+        feedback: ctx.records.isAdmin(user) ? { unread: ctx.feedback.unread } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
         // Liftoff Help (lib/help.mjs): on or not, and today's messages left.
@@ -681,6 +684,29 @@ export function createApp(ctx) {
           alerts: !!ctx.alerts.view(uid).channel,
         },
       }));
+    }
+
+    // ----- Feedback (lib/feedback.mjs): a message to whoever runs Liftoff -----
+    if (parts[0] === 'feedback' && parts.length === 1 && M === 'POST') {
+      limit(`feedback:${uid}`, 6, 60000);
+      const body = await readJson(req);
+      const slug = isSlug(body.where?.slug) ? body.where.slug : null;
+      ctx.feedback.add(user, body, { app: slug ? store.loadApp(uid, slug)?.name : null, browser: req.headers['user-agent'] });
+      return ok({ sent: true });
+    }
+    if (parts[0] === 'feedback' && ctx.records.isAdmin(user)) {
+      limit(`feedback-read:${uid}`, 120, 60000);
+      if (parts.length === 1 && M === 'GET') return ok(ctx.feedback.review());
+      if (parts.length === 2 && M === 'POST') {
+        const { done } = await readJson(req);
+        if (typeof done !== 'boolean') throw new HttpError(400, 'done is true or false.');
+        ctx.feedback.setDone(parts[1], done);
+        return ok(ctx.feedback.review());
+      }
+      if (parts.length === 2 && M === 'DELETE') {
+        ctx.feedback.remove(parts[1]);
+        return ok(ctx.feedback.review());
+      }
     }
 
     // ----- Alerts (lib/alerts.mjs): where watching tells you something broke -----

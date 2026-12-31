@@ -491,12 +491,15 @@ export class Guard {
 
   tellAdmins(text) {
     console.warn(`[liftoff-cloud] ${text}`);
-    const { store, alerts, config } = this.ctx;
+    this.alertAdmins(`${text}\n${this.ctx.config.publicUrl}/#!records`);
+  }
+
+  // To each admin's own Slack or Discord channel, if they set one.
+  alertAdmins(text) {
+    const { store, alerts } = this.ctx;
     if (!alerts) return;
-    const link = `${config.publicUrl}/#!records`;
     for (const uid of store.listUsers()) {
-      if (!this.isAdmin(uid)) continue;
-      alerts.send(uid, `${text}\n${link}`).catch(() => {});
+      if (this.isAdmin(uid)) alerts.send(uid, text).catch(() => {});
     }
   }
 

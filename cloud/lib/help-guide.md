@@ -7,6 +7,8 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 - **Liftoff Help** (this chat, the grey *?* bar at the foot of every page): answers questions about using Liftoff. Free, uses no tokens, and never changes an app.
 - **{assistant}** (the blue letter): the coding agent. It works on a copy of the app's code in a run and hands the changes back to review. Start it with *Run with {assistant}* on the app page; during a run, message it in the run.
 
+- **Feedback** (the speech bubble at the top right, or *Send feedback* at the foot of the page or of this chat): a message to the person who runs Liftoff. For bugs, something confusing or missing, or when this chat can't solve it. They can leave an email address to get a reply. Nothing answers there right away.
+
 ## The pages
 
 - **Overview** (sidebar, top): every app with its readiness, and what needs you first.
