@@ -33,25 +33,17 @@ export function fakeStorage() {
 export async function startStore() {
   const ledger = new Ledger(fakeStorage());
   const blobs = new Map();
-  const state = { ledger, blobs, token: 'one', down: false, slowMs: 0, commits: [], stage: 'move', stages: [], settings: null };
+  const state = { ledger, blobs, token: 'one', down: false, slowMs: 0, commits: [] };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
-    const url = new URL(req.url.replace(/^\/_move\//, '/'), 'http://x');
+    const url = new URL(req.url, 'http://x');
     const send = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(Buffer.isBuffer(data) ? data : JSON.stringify(data));
     if (state.slowMs) await new Promise((r) => setTimeout(r, state.slowMs));
     if (state.down) return send(500, { error: 'down' });
-    if (url.pathname === '/healthz') return state.stage === 'move' ? send(503, {}) : send(200, { ok: true });
     if (req.headers.authorization !== `Bearer ${state.token}`) return send(409, { error: 'newer' });
     const sha = url.pathname.match(/^\/blob\/(.+)$/)?.[1];
-    if (url.pathname === '/stage') {
-      if (state.stage === 'live') return send(409, {});
-      state.stages.push((state.stage = JSON.parse(body).stage));
-      return send(200, { ok: true });
-    }
-    if (url.pathname === '/settings') return (state.settings = JSON.parse(body)), send(200, { ok: true });
-    if (url.pathname === '/totals') return send(200, ledger.totals());
     if (url.pathname === '/files') return send(200, ledger.page(url.searchParams.get('after') || ''));
     if (url.pathname === '/commit') {
       const { ops } = JSON.parse(body);
