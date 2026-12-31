@@ -79,7 +79,7 @@ Until both are done the address answers "Liftoff isn't set up here yet".
 ## Your own domain
 
 1. Add the domain to the same Cloudflare account. Check that it found every DNS record the domain has now, the email ones too, then change the nameservers where the domain was bought.
-2. In `wrangler.jsonc`, set `PUBLIC_URL` to `https://<domain>` and add `"routes": [{ "pattern": "<domain>", "custom_domain": true }]`. The deploy replaces the record that pointed to the old host.
+2. Wait until the domain and its *Edge Certificate* (*SSL/TLS*) are active. In `wrangler.jsonc`, set `PUBLIC_URL` to `https://<domain>` and put the domain and its `www` under `routes`, as they are for getliftoff.app. The deploy replaces the records that pointed to the old host, and every other address of the Worker sends people to `PUBLIC_URL`.
 3. Leave bot challenges, Access and firewall rules off `/billing/stripe-webhook`: Stripe has to reach it, and its signature covers the exact bytes.
 
 ## Working on it

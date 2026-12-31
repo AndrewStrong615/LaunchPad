@@ -37,7 +37,12 @@ jobs:
       - run: npm test
       - name: Create the storage bucket the first time
         run: npx wrangler r2 bucket info liftoff-data || npx wrangler r2 bucket create liftoff-data
-      - run: npx wrangler deploy
+      # Wrangler lists settings with their values, also ones added in the
+      # dashboard, and this log is public: leave those lines out.
+      - name: Deploy
+        run: |
+          set -o pipefail
+          npx wrangler deploy 2>&1 | sed -uE '/[A-Z0-9]+_[A-Z0-9_]+"?:|env\.[A-Z]/d'
       # Encrypts stored keys and signs cookies. Made once, on the first deploy,
       # and never changed: a new one would make stored keys unreadable.
       - name: Make LIFTOFF_CLOUD_SECRET if there is none
