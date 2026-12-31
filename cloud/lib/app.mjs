@@ -22,6 +22,7 @@ import { cleanCustomService, listCustomServices, removeCustomService, saveCustom
 import { checkKey } from './key-check.mjs';
 import { applyIdentity, githubToken, importFromGitHub, importFromZip, rescan } from './importer.mjs';
 import { githubProblem, isRefusal, noteRefusal, refusalReply, withGitHub } from './github-auth.mjs';
+import { perform } from './help-actions.mjs';
 import { provableFor, pulseApp, setLiveUrl, validateLiveUrl, validateSetting, verifyApp, withProof } from './tools.mjs';
 import { LIVE, publicRun } from './runs.mjs';
 import { ENGINES, MODELS, STRONGEST_TIER, TIERS, engineSpec, modelFor, tierOf } from './agent.mjs';
@@ -661,12 +662,12 @@ export function createApp(ctx) {
         feedback: ctx.records.isAdmin(user) ? { unread: ctx.feedback.unread } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
-        // Liftoff Help (lib/help.mjs): on or not, and today's messages left.
+        // The assistant cofounder (lib/help.mjs): on or not, and today's messages left.
         help: ctx.help.view(uid),
       });
     }
 
-    // ----- Help (lib/help.mjs): a question from the foot of the page -----
+    // ----- The assistant cofounder (lib/help.mjs): a message from the foot of the page -----
     // The browser says where the person is; what that page shows comes from
     // this server's own records.
     if (parts[0] === 'help' && parts.length === 1 && M === 'POST') {
@@ -676,7 +677,7 @@ export function createApp(ctx) {
       const accounts = accountsOf(uid);
       const state = slug ? store.loadApp(uid, slug) : null;
       const apps = store.listApps(uid).map((s) => store.loadApp(uid, s)).filter(Boolean)
-        .map((s) => withProof(ctx, uid, s, summarize(s, { accounts }))).map(({ name, slug: sl, checksDone, checksTotal }) => ({ name, slug: sl, checksDone, checksTotal }));
+        .map((s) => withProof(ctx, uid, s, summarize(s, { accounts }))).map(({ name, slug: sl, checksDone, checksTotal, tasks, checklist }) => ({ name, slug: sl, checksDone, checksTotal, tasks, own: checklist.filter((c) => !c.proves) }));
       const gh = githubProblem(store, uid);
       return ok(await ctx.help.ask(uid, body, {
         app: state ? view(uid, state, accounts) : null,
@@ -687,6 +688,14 @@ export function createApp(ctx) {
           alerts: !!ctx.alerts.view(uid).channel,
         },
       }));
+    }
+
+    // Undo, or the yes to a card the chat put up: the same short list of
+    // actions (lib/help-actions.mjs), pressed by the person. No AI in it.
+    if (parts[0] === 'help' && parts[1] === 'do' && parts.length === 2 && M === 'POST') {
+      limit(`help-do:${uid}`, 40, 60000);
+      const body = await readJson(req);
+      return ok({ card: perform(ctx, uid, String(body.tool || ''), body.input) });
     }
 
     // ----- Feedback (lib/feedback.mjs): a message to whoever runs Liftoff -----

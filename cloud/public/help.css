@@ -1,4 +1,4 @@
-/* Liftoff Help (help.js): the help bar at the foot of the page opens a small
+/* The assistant cofounder (help.js): the bar at the foot of the page opens a small
    chat panel in its place. Grey on purpose: blue is Pilot, the coding agent. On a run it's a round button in the corner; on
    phones the panel is a sheet across the bottom. */
 
@@ -9,12 +9,12 @@ body.ob-on .hp-root { display: none; }
 @media print { .hp-root { display: none !important; } }
 
 /* ---------- the help bar ---------- */
-/* A small pill at the foot of every page: a grey "?", "Questions about
-   Liftoff?", an arrow. It opens the chat panel above it. On a page with its own
+/* A small pill at the foot of every page: a grey mark, "Ask your
+   assistant cofounder", an arrow. It opens the chat panel above it. On a page with its own
    message box (a run) it folds to a round button in the corner. */
 .hp-fab {
   position: fixed; left: 50%; bottom: 22px; z-index: 40; display: flex; align-items: center; gap: 12px;
-  width: min(320px, calc(100vw - 32px)); height: 48px; padding: 0 6px; border: 0; border-radius: var(--radius-lg); cursor: text;
+  width: min(340px, calc(100vw - 32px)); height: 48px; padding: 0 6px; border: 0; border-radius: var(--radius-lg); cursor: text;
   background: var(--paper); color: var(--muted); text-align: left; font: 400 15px/1 var(--font);
   box-shadow: var(--shadow-float);
   transform: translateX(-50%); translate: 0 calc(-1 * var(--hp-lift, 0px));
@@ -119,6 +119,18 @@ body.ob-on .hp-root { display: none; }
   color: var(--bad); background: var(--bad-soft); border: 1px solid color-mix(in srgb, var(--bad) 22%, transparent);
 }
 .hp-fail span { flex: 1; min-width: 160px; }
+
+/* What an answer did in Liftoff, or asks a yes for: a card under it. */
+.hp-act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 92%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--paper); font-size: 13.5px; line-height: 1.4; animation: hp-in var(--slow) var(--spring-soft) backwards; }
+.hp-act.ask { border-color: var(--line-strong); }
+.hp-act-i { flex: none; display: grid; place-items: center; color: var(--good); }
+.hp-act.ask .hp-act-i, .hp-act.undone .hp-act-i, .hp-act.declined .hp-act-i { color: var(--muted); }
+.hp-act-i .i { width: 16px; height: 16px; stroke-width: 2.2; }
+.hp-act-tx { flex: 1; min-width: 150px; overflow-wrap: anywhere; }
+.hp-act-tx .small, .hp-act-tx .bad { display: block; font-size: 13px; }
+.hp-act-tx .bad { color: var(--bad); }
+.hp-act.undone .hp-act-tx > :first-child, .hp-act.declined .hp-act-tx > :first-child { color: var(--muted); text-decoration: line-through; }
+.hp-act-b { display: flex; gap: 6px; margin-left: auto; }
 
 /* From asking to doing: Pilot's blue mark and the way to a run. */
 .hp-hand { display: flex; align-items: center; gap: 10px; flex: none; margin: 0 12px; padding: 10px 0 4px; border-top: 1px solid var(--line-2); font-size: 13px; line-height: 1.35; color: var(--muted); }

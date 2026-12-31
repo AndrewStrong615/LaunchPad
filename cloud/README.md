@@ -254,19 +254,23 @@ Roadmap Phase 3 ("Learn"): the success rates per stack, published. `lib/outcomes
 - **Fair counting.** An app counts once it's certified or has had its 30 days, so new apps don't skew the numbers. Runs by admins and free logins (`LIFTOFF_ADMIN_LOGINS`, `LIFTOFF_FREE_LOGINS`) are marked staff and left out, as are apps that were already certified when their first run started. Only web apps for now.
 - **Where they show.** `/results` is public, has no scripts and is cached for 5 minutes; a stack shows once `LIFTOFF_RESULTS_MIN_APPS` launches count (default 10), and *All web apps* once the total does. The Launch Pass card on an app's page adds the line for its stack when that stack is published ("Apps like yours: 35 of 42 launch certified within 30 days, 24 after one run"). The sign-in page links to `/results`. Admins see every stack on the *Run records* page, with how many launches each still needs to show, and the staff and already-certified counts.
 
-## Liftoff Help
+## Assistant cofounder
 
-A bar at the foot of every page (a round button on a run) opens **Liftoff Help**, a small chat for questions about using Liftoff: what a step or check means, why something failed, where to find a setting, what a message on the screen means. It only explains; changing the app is still a run (*Run with Pilot*), and the chat has a button for it. The two are kept apart on purpose: help has its own name and a grey "?", Pilot is "the coding agent" and has its blue letter on every button that starts it. Pressing `?` opens it too.
+A bar at the foot of every page (a round button on a run) opens the **Assistant cofounder**, a small chat that does things in Liftoff for people and answers questions about using it. "I made the Stripe account" ticks that to-do. It never changes code and never checks an app: changing the app is a run (*Run with Pilot*), and the chat has a button for it. The two are kept apart on purpose: this one has its own name and a grey mark, Pilot is "the coding agent" and has its blue letter on every button that starts it. Pressing `?` opens it too.
 
-- **What it knows**: `lib/help-guide.md`, a short guide to every page, and what the person sees right now: the page and tab, the app's steps, failing checks, accounts (names and test or live, never keys), the latest run, the pass, watching and the report, and the last error message on screen. It suggests questions for the page ("Why is this check failing?") and its answers link to the right place in the app.
-- **Free for people, with caps**: it never uses tokens. Each person gets `LIFTOFF_HELP_PER_DAY` questions a day (default 40) and the whole server `LIFTOFF_HELP_SITE_PER_DAY` (default 3,000), both resetting at midnight UTC, and at most 8 a minute each.
-- **Cost**: it answers with `claude-haiku-5-5` (`LIFTOFF_HELP_MODEL` changes it) at low effort, with at most 1,200 tokens out, the last 10 messages of the chat, and the guide cached between questions. A question costs about $0.0002 to $0.0007 of Claude time, so a five-question chat is about $0.003. At the server cap that's at most about $2 a day.
-- **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Help* card of the run records page.
+- **What it can do** is the list in `lib/help-actions.mjs`, and nothing else. The limits are in that code, not only in what the model is told: an action that isn't on the list can't happen.
+  - *At once, with Undo on the card*: tick or untick a to-do or an item on *Your own checklist*, add a to-do, answer *Does this apply?* and *Who is it for?*, weekly digest on or off, light or dark mode, open a page.
+  - *Only after the person presses the button on the card*: remove a to-do, set or remove the live address, fill in a service setting, change the default mode. The model proposes; the press goes to `POST /api/help/do`, which has no AI in it.
+  - *Never*: code, runs, scans, Verify, the browser tests, reports, watching, keys, payments, deleting an app, the account. Checks Liftoff proves itself are refused, as they are for a tick by hand. `test/help-actions.test.mjs` holds the list and its imports to this.
+- **What it knows**: `lib/help-guide.md`, a short guide to every page, and what the person sees right now: the page and tab, the app's steps, to-dos, failing checks, accounts (names and test or live, never keys), the latest run, the pass, watching and the report, and the last error message on screen. On the Overview it has each app's open to-dos.
+- **Free for people, with caps**: it never uses tokens. Each person gets `LIFTOFF_HELP_PER_DAY` messages a day (default 40) and the whole server `LIFTOFF_HELP_SITE_PER_DAY` (default 3,000), both resetting at midnight UTC, and at most 8 a minute each. Undo and confirming a card cost nothing and don't count.
+- **Cost**: it answers with `claude-haiku-5-5` (`LIFTOFF_HELP_MODEL` changes it) at low effort, with at most 1,200 tokens out a request, the last 10 messages of the chat, and the tools and guide cached. By estimate, a question is one request, about $0.0003 to $0.0013 of Claude time (the most when the cache is cold); a message it acts on is two, about $0.0007 to $0.0019. If the whole server's cap were used up, that's about $1 to $6 a day.
+- **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Assistant cofounder* card of the run records page.
 - `LIFTOFF_HELP=0` turns it off. It's also off when there's no Anthropic key.
 
 ## Feedback
 
-**Feedback** in the top bar (its icon on phones; also *Send feedback* in the foot and in Help's chat) sends a message to whoever runs the server. It's a note to a person: Help answers by itself, and Pilot does the work.
+**Feedback** in the top bar (its icon on phones; also *Send feedback* in the foot and in the assistant cofounder's chat) sends a message to whoever runs the server. It's a note to a person: the assistant cofounder answers by itself, and Pilot does the work.
 
 - **What's sent**: the message, an email address if they want a reply, their sign-in name, the page and tab, the last error on screen, and the browser. Text that looks like a key is taken out. At most 20 a day each.
 - **Where you read it**: the *Feedback* page (Account settings, for `LIFTOFF_ADMIN_LOGINS`), and Home says when there's something new. Mark a message done, or delete it. Messages are in the `feedback` folder of the data folder, and go when their sender deletes their account.
@@ -401,10 +405,10 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_CHECKUP_USD` | What one weekly check-up may spend, in dollars (default 3, at most 25). Liftoff pays it. |
 | `LIFTOFF_CHECKUP_MINUTES` | Minutes before a weekly check-up that's still going is stopped (default 120). |
 | `LIFTOFF_FEEDBACK_EMAIL` | Where [feedback](#feedback) is emailed (default: `LIFTOFF_LEGAL_EMAIL`). Needs email sign-in set up. |
-| `LIFTOFF_HELP` | `0` turns [Liftoff Help](#liftoff-help) off. |
-| `LIFTOFF_HELP_MODEL` | The model help answers with (default `claude-haiku-5-5`). |
-| `LIFTOFF_HELP_PER_DAY` | Help questions each person can ask a day (default 40). Help is free for people; Liftoff pays. |
-| `LIFTOFF_HELP_SITE_PER_DAY` | Help questions for the whole server a day (default 3000), a ceiling on what help can cost. |
+| `LIFTOFF_HELP` | `0` turns the [assistant cofounder](#assistant-cofounder) off. |
+| `LIFTOFF_HELP_MODEL` | The model it answers with (default `claude-haiku-5-5`). |
+| `LIFTOFF_HELP_PER_DAY` | Messages each person can send it a day (default 40). It's free for people; Liftoff pays. |
+| `LIFTOFF_HELP_SITE_PER_DAY` | Messages for the whole server a day (default 3000), a ceiling on what it can cost. |
 | `LIFTOFF_AI_DAILY_USD` | What Liftoff's own AI may spend a day, in dollars, for the whole server (default 100). Admins can change it on the run records page. See [Limits on Liftoff's own AI](#limits-on-liftoffs-own-ai). |
 | `LIFTOFF_AI_PERSON_DAILY_USD` | What one person's free runs may spend a day, in dollars (default 30). |
 | `LIFTOFF_OPEN_RUNS=1` | In production, let everyone start runs while payments are off or in test mode (they're only for admins and `LIFTOFF_FREE_LOGINS` otherwise): the free beta. |
@@ -504,7 +508,8 @@ cloud/
     keylog.mjs        the key-use log: which key, what for, which app, which hosts
     connect.mjs       one-click connect: each service's OAuth, storing and renewing its tokens
     trace.mjs         Pilot's runs as traces, on Cloudflare only
-    help.mjs          Liftoff Help: the guide, what the page shows, daily caps and cost
+    help.mjs          The assistant cofounder: the guide, what the page shows, daily caps and cost
+    help-actions.mjs  Everything it can do in Liftoff, and nothing else
     help-guide.md     the guide help answers from
     store.mjs         file storage
     crypto.mjs, http.mjs, config.mjs

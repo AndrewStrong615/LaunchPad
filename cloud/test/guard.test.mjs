@@ -266,7 +266,7 @@ test('pause: no new runs, check-ups or help; stop every run; only admins hold th
   assert.equal(me.help.on, false);
   r = await s.me.post('/api/help', { messages: [{ role: 'user', text: 'Hi' }] });
   assert.equal(r.status, 503);
-  assert.match(r.body.error, /Help is paused/);
+  assert.match(r.body.error, /assistant cofounder is paused/);
 
   // Runs already going keep going until an admin stops them.
   assert.equal((await s.run(a, going)).status, 'running');
