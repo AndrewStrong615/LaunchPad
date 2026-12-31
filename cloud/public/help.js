@@ -1,8 +1,9 @@
-// The assistant cofounder, at the foot of every Liftoff Cloud page: a bar that
+// The helper, at the foot of every Liftoff Cloud page: a bar that
 // opens a small chat. Tell it what you did and it's ticked off; ask it to
 // change something in Liftoff and it does, with Undo; or ask how anything
-// works. It never changes code and never checks an app. It has its own name
-// and a grey mark so nobody takes it for Pilot, the coding agent, which is
+// works. It never changes code itself and never checks an app: it hands code
+// work to Pilot, the coding agent, once the person presses Start on the card.
+// It has its own name and a grey mark so nobody takes it for Pilot, which is
 // always blue and does the work in runs. The server knows what the page shows
 // and does the doing (lib/help.mjs, lib/help-actions.mjs); this sends only
 // where the person is, the conversation so far, and the last error they saw.
@@ -17,7 +18,7 @@
   const { h, icon, state, morph } = Board;
 
   Object.assign(Board.ICONS, {
-    cofounder: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><path d="M15.6 5.3a3.5 3.5 0 0 1 0 6.4"/><path d="M17.8 14.2a6.2 6.2 0 0 1 3.4 5.3"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8"/><path d="M12 17.2h.01"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     newChat: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   });
@@ -39,7 +40,7 @@
   const keep = () => {
     try { sessionStorage.setItem(KEEP, JSON.stringify({ who: whoOf(H.me), msgs: H.msgs.slice(-20), open: H.open })); } catch {}
   };
-  const NAME = 'Assistant cofounder';
+  const NAME = 'Helper';
   // The coding agent's name, for pointing people to it.
   const name = () => H.me?.assistant?.name || 'Pilot';
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -229,7 +230,7 @@
       // The error was asked about; don't offer it again.
       if (err && H.lastError?.text === err) H.lastError = null;
     } else {
-      H.fail = { text: res ? body.error || 'Your assistant cofounder couldn’t answer just now.' : 'You’re offline. Check your connection and try again.', retry: !res || res.status >= 500 };
+      H.fail = { text: res ? body.error || 'The helper couldn’t answer just now.' : 'You’re offline. Check your connection and try again.', retry: !res || res.status >= 500 };
       if (res?.status === 429 && /today/.test(body.error || '')) H.left = 0;
     }
     keep();
@@ -243,6 +244,9 @@
     for (const c of done) if (c.theme) window.LiftoffTheme?.set(c.theme);
     const to = done.findLast((c) => c.open);
     if (to && HASH.test(to.open)) go(to.open);
+    // Pilot has a job now: its run is the thing to look at.
+    const run = done.findLast((c) => c.run);
+    if (run && Board.openPilot) { setOpen(false); Board.openPilot.run(run.run); }
     if (done.some((c) => !c.open)) Board.refresh();
   }
   // Undo, or the yes to a card that asks. The server does it again from its
@@ -312,14 +316,14 @@
       grow();
       ask(q);
     });
-    const body = h('div', { class: 'hp-body', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with your assistant cofounder', tabindex: '-1' });
+    const body = h('div', { class: 'hp-body', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with the helper', tabindex: '-1' });
     const sub = h('div', { class: 'hp-sub' });
     const newBtn = h('button', { class: 'hp-icon', type: 'button', title: 'New chat', 'aria-label': 'Start a new chat' }, icon('newChat'));
     newBtn.addEventListener('click', fresh);
     const closeBtn = h('button', { class: 'hp-icon', type: 'button', title: 'Close', 'aria-label': 'Close chat' }, icon('close'));
     closeBtn.addEventListener('click', () => setOpen(false));
     const title = h('h2', { id: 'hp-title' });
-    const mark = h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('cofounder'));
+    const mark = h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('help'));
     const hand = h('div', { class: 'hp-hand' });
     const foot = h('span', {});
     // It answers by itself; this is the way to a person.
@@ -338,8 +342,8 @@
     // page with its own message box (a run) it folds to a round button.
     const barText = h('span', { class: 'hp-bar-tx' });
     const fab = h('button', { class: 'hp-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'hp-panel' },
-      h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('cofounder')), barText, h('span', { class: 'hp-bar-go', 'aria-hidden': 'true' }, icon('send')),
-      h('span', { class: 'hp-fab-i on' }, icon('cofounder')), h('span', { class: 'hp-fab-i off' }, icon('close')));
+      h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('help')), barText, h('span', { class: 'hp-bar-go', 'aria-hidden': 'true' }, icon('send')),
+      h('span', { class: 'hp-fab-i on' }, icon('help')), h('span', { class: 'hp-fab-i off' }, icon('close')));
     fab.addEventListener('click', () => setOpen(!H.open));
     const root = h('div', { class: 'hp-root' }, panel, fab);
     document.body.append(root);
@@ -378,12 +382,12 @@
   function cardRow(c, key) {
     const asks = c.state === 'ask';
     const sub = c.fail || { undone: 'Undone', declined: 'Not done' }[c.state];
-    return h('div', { class: `hp-act ${c.state}`, key },
-      h('span', { class: 'hp-act-i', 'aria-hidden': 'true' }, icon(asks ? 'cofounder' : c.state === 'done' ? 'check' : 'undo')),
-      h('div', { class: 'hp-act-tx' }, h('span', {}, c.label), sub ? h('span', { class: c.fail ? 'bad' : 'small', role: c.fail ? 'alert' : null }, sub) : null),
+    return h('div', { class: `hp-act ${c.state}${asks && c.detail ? ' long' : ''}`, key },
+      h('span', { class: 'hp-act-i', 'aria-hidden': 'true' }, icon(asks ? 'help' : c.state === 'done' ? 'check' : 'undo')),
+      h('div', { class: 'hp-act-tx' }, h('span', {}, c.label), asks && c.detail ? h('span', { class: 'small' }, c.detail) : null, sub ? h('span', { class: c.fail ? 'bad' : 'small', role: c.fail ? 'alert' : null }, sub) : null),
       asks ? h('div', { class: 'hp-act-b' },
         h('button', { class: 'btn sm', type: 'button', disabled: !!c.busy, onclick: () => decline(c) }, 'No'),
-        h('button', { class: 'btn sm primary', type: 'button', disabled: !!c.busy, onclick: () => yes(c) }, c.button || 'Confirm'))
+        h('button', { class: 'btn sm primary', type: 'button', disabled: !!c.busy, onclick: () => yes(c) }, c.tool === 'start_run' ? h('span', { class: 'pilot-mark', 'aria-hidden': 'true' }, name()[0]) : null, c.button || 'Confirm'))
         : c.state === 'done' && c.undo ? h('button', { class: 'linkish', type: 'button', disabled: !!c.busy, 'aria-label': `Undo: ${c.label}`, onclick: () => undo(c) }, 'Undo') : null);
   }
 
@@ -393,11 +397,11 @@
     els.root.classList.toggle('on', on);
     els.root.classList.toggle('open', on && H.open);
     els.fab.setAttribute('aria-expanded', String(on && H.open));
-    els.fab.setAttribute('aria-label', H.open ? 'Close chat' : 'Ask your assistant cofounder');
+    els.fab.setAttribute('aria-label', H.open ? 'Close chat' : 'Ask the helper');
     els.fab.title = H.open ? 'Close chat' : `${NAME}: does things in Liftoff for you`;
-    els.barText.textContent = 'Ask your assistant cofounder';
+    els.barText.textContent = 'Ask the helper';
     els.title.textContent = NAME;
-    els.sub.textContent = 'Does things in Liftoff. Never touches your code.';
+    els.sub.textContent = `Does things in Liftoff. ${name()} does the code.`;
     morph(els.hand, handoff());
     els.newBtn.hidden = !H.msgs.length;
     els.input.placeholder = H.left === 0 ? 'No more messages today' : 'Say what you did, or ask…';
@@ -412,7 +416,7 @@
     const rows = [];
     if (!H.msgs.length) {
       rows.push(h('div', { class: 'hp-msg help', key: 'hello' },
-        h('div', { class: 'hp-bubble rich' }, h('p', {}, 'Tell me what you got done and I’ll tick it off, or what to change in Liftoff and I’ll do it. Stuck on something? Ask me that too.'))));
+        h('div', { class: 'hp-bubble rich' }, h('p', {}, `Tell me what you got done and I’ll tick it off, or what to change in Liftoff and I’ll do it. For work on your code, I can start ${name()}. Stuck on something? Ask me that too.`))));
       rows.push(h('div', { class: 'hp-chips', key: 'chips' }, suggestions().map((s) => h('button', { class: 'chip hp-chip', type: 'button', onclick: () => ask(s.ask) }, s.label))));
     }
     H.msgs.forEach((m, i) => rows.push(msgRow(m, i), ...(m.actions || []).map((c, j) => cardRow(c, `m${i}a${j}`))));

@@ -1,6 +1,6 @@
 // Send feedback: what people using Liftoff tell the person who runs it. The
 // Feedback button (cloud.js) is on every page. It's a message to a person, so
-// it stays apart from the assistant cofounder (lib/help.mjs), which answers by itself,
+// it stays apart from the helper (lib/help.mjs), which answers by itself,
 // and from Pilot, which does the work.
 //
 //   feedback/<id>.json   the message, who sent it, and where they were

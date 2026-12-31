@@ -662,12 +662,12 @@ export function createApp(ctx) {
         feedback: ctx.records.isAdmin(user) ? { unread: ctx.feedback.unread } : null,
         alerts: ctx.alerts.view(uid),
         digest: ctx.digest.view(uid),
-        // The assistant cofounder (lib/help.mjs): on or not, and today's messages left.
+        // The helper (lib/help.mjs): on or not, and today's messages left.
         help: ctx.help.view(uid),
       });
     }
 
-    // ----- The assistant cofounder (lib/help.mjs): a message from the foot of the page -----
+    // ----- The helper (lib/help.mjs): a message from the foot of the page -----
     // The browser says where the person is; what that page shows comes from
     // this server's own records.
     if (parts[0] === 'help' && parts.length === 1 && M === 'POST') {
@@ -695,7 +695,9 @@ export function createApp(ctx) {
     if (parts[0] === 'help' && parts[1] === 'do' && parts.length === 2 && M === 'POST') {
       limit(`help-do:${uid}`, 40, 60000);
       const body = await readJson(req);
-      return ok({ card: perform(ctx, uid, String(body.tool || ''), body.input) });
+      // Starting a run here counts with the run page's own limit.
+      if (body.tool === 'start_run') limit(`run:${uid}`, 10, 3600000);
+      return ok({ card: await perform(ctx, uid, String(body.tool || ''), body.input) });
     }
 
     // ----- Feedback (lib/feedback.mjs): a message to whoever runs Liftoff -----

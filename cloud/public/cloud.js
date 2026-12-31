@@ -192,7 +192,7 @@
   }, ai().charAt(0).toUpperCase());
 
   // Pilot's letter in its blue, for the buttons that start it, so they never
-  // look like the assistant cofounder (help.js), which is grey and never changes code.
+  // look like the helper (help.js), which is grey and only hands code work over.
   const pilotMark = () => h('span', { class: 'pilot-mark', 'aria-hidden': 'true' }, ai().charAt(0).toUpperCase());
   const pilotDoes = () => `${ai()} is the coding agent: it does launch steps on a copy of your code`;
   const openRunOf = (app) => (app.cloud?.run && OPEN.has(app.cloud.run.status) ? app.cloud.run : null);
@@ -1044,7 +1044,7 @@
           h('div', {}, h('dt', {}, 'Budget per run'), h('dd', {}, tok(me.limits.runBudgetTokens))),
           h('div', {}, h('dt', {}, 'Runs at once'), h('dd', {}, `Up to ${me.limits.maxRuns}`)),
           h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.ai.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.ai.why }, 'Not available yet')))),
-        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s coding agent.${me.help?.on ? ' Your assistant cofounder, at the foot of every page, does things in Liftoff and never touches code.' : ''}`)));
+        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s coding agent.${me.help?.on ? ' The helper, at the foot of every page, does things in Liftoff and can start ' + ai() + ' for you.' : ''}`)));
   }
 
   function connectionsCard(me) {
@@ -1637,14 +1637,14 @@
       statTile('AI cost', usd(d.spent), d.lapsed ? `${d.lapsed} ended without the guarantee` : 'On their runs'))], 'Guaranteed');
   }
 
-  // The assistant cofounder (lib/help.mjs): free for people, so admins see what it costs.
+  // The helper (lib/help.mjs): free for people, so admins see what it costs.
   function helpCard(hp) {
     if (!hp || (!hp.on && !hp.messages)) return null;
     const small = (n) => (n === null || n === undefined ? '–' : `$${Number(n).toFixed(n < 1 ? 4 : 2)}`);
     const note = h('p', { class: 'small' }, hp.on
       ? `It answers with the ${hp.engine} engine, free for people: up to ${num(hp.perDay)} messages a day each (LIFTOFF_HELP_PER_DAY) and ${num(hp.sitePerDay)} for the whole server (LIFTOFF_HELP_SITE_PER_DAY). Chats aren’t kept, only these counts.`
       : 'It’s off on this server. What it answered before:');
-    return recCard('Assistant cofounder', null, [note, h('section', { class: 'stats', 'aria-label': 'Assistant cofounder' },
+    return recCard('Helper', null, [note, h('section', { class: 'stats', 'aria-label': 'Helper' },
       statTile('Messages', num(hp.messages), `last ${hp.days} days, ${num(hp.today.messages)} today`),
       statTile('Did for people', num(hp.actions || 0), 'Ticks, answers, settings'),
       statTile('Cost', small(hp.usd), `${small(hp.today.usd)} today`),
@@ -2859,8 +2859,9 @@
 
   // ---------- runs ----------
 
-  // An app's open run, or the page that starts one. The assistant cofounder uses it too.
+  // An app's open run, or the page that starts one. The helper uses it too.
   Board.openPilot = (app) => openRun(app.slug, openRunOf(app)?.id || null);
+  Board.openPilot.run = (slug) => openRun(slug);
   Board.openPilot.label = (app) => (openRunOf(app) ? 'Open run' : `Run with ${ai()}`);
 
   async function openRun(slug, runId = null) {
