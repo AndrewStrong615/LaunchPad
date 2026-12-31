@@ -8,11 +8,18 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  // LIFTOFF_CLOUD_SECRET is set on the Worker; the other settings come over
-  // from Render with move-data.mjs. One set on the Worker wins, and keep_vars
-  // stops a deploy from removing it.
+  // Settings that aren't secret. The others were sent over once with the code
+  // whose SHA-256 is LIFTOFF_SETTINGS_CODE (README.md, "Set it up"). These
+  // win over them, and so does one added in the dashboard, which keep_vars
+  // stops a deploy from removing. Pilot's limits are in dollars a day.
   "keep_vars": true,
-  "vars": { "LIFTOFF_HOSTED_BY": "Cloudflare" },
+  "vars": {
+    "LIFTOFF_HOSTED_BY": "Cloudflare",
+    "LIFTOFF_LEGAL_UPDATED": "2026-12-31",
+    "LIFTOFF_AI_DAILY_USD": "35",
+    "LIFTOFF_AI_PERSON_DAILY_USD": "3",
+    "LIFTOFF_SETTINGS_CODE": "8f95bf1f3e15af9773fd1b33285ff5c9b8d8d1ac6802d80f875df00ac72bf180"
+  },
   "triggers": { "crons": ["* * * * *"] },
   "durable_objects": {
     "bindings": [

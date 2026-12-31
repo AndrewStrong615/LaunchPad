@@ -11,7 +11,7 @@
 // See cloudflare/README.md.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Ledger, SHA } from './ledger.mjs';
-import { serverSettings } from './settings.mjs';
+import { readEnv, serverSettings } from './settings.mjs';
 
 const APP_PORT = 8787;
 const PROOF_PORT = 10000;
@@ -21,19 +21,6 @@ const PROOF_SIZE = 'standard-2';
 const PROOF_IDLE_MS = 5 * 60_000;
 const START_MS = 90_000;
 const STOP_MS = 30_000;
-// Where the move from Render is (move-data.mjs says so when it's done):
-//   move   nothing runs; the data can be copied in. A new Worker starts here.
-//   test   a private copy of what's live on Render: see TEST_OFF
-//   live   the real thing. Nothing can be copied over it, unless LIFTOFF_MOVE
-//          is set to 1 on the Worker.
-const STAGES = ['move', 'test', 'live'];
-// A test copy holds the same accounts, runs and keys as the live server, so it
-// must not act on them: no AI (it would answer live runs' tools twice), no
-// watching or alerts, no payments, and no renewing of one-click connections
-// (each renewal ends the live server's own).
-const TEST_OFF = /^(ANTHROPIC_|LIFTOFF_STRIPE_|LIFTOFF_CONNECT_)/;
-const TEST_SET = { LIFTOFF_WATCH: '0', LIFTOFF_CHECKUPS: '0', LIFTOFF_AI: '0' };
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (status, body, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -43,6 +30,7 @@ async function hmac(secret, message) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
 }
+const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 async function same(a, b) {
   const [x, y] = await Promise.all([a, b].map((s) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(s)))));
   return crypto.subtle.timingSafeEqual(x, y);
@@ -50,15 +38,15 @@ async function same(a, b) {
 // What the server and its test browser sign requests to each other with.
 const proofSecret = (env) => env.LIFTOFF_PROOF_SECRET || hmac(env.LIFTOFF_CLOUD_SECRET, 'liftoff-proof');
 const ready = (env) => typeof env.LIFTOFF_CLOUD_SECRET === 'string' && env.LIFTOFF_CLOUD_SECRET.length >= 32;
+const NOT_YET = 'Liftoff isn’t set up here yet.';
 const bearer = (request) => (request.headers.get('authorization') || '').replace(/^Bearer /, '');
 
 export default {
   async fetch(request, env) {
     if (!ready(env)) {
       console.error('Set LIFTOFF_CLOUD_SECRET (32+ characters) on this Worker.');
-      return text(503, 'Liftoff isn’t set up here yet.');
+      return text(503, NOT_YET);
     }
-    if (new URL(request.url).pathname.startsWith('/_move/')) return moving(request, env);
     return app(env).fetch(request);
   },
   // Every minute: keep the server running, so watching never stops.
@@ -67,33 +55,16 @@ export default {
   },
 };
 
-// Data moving over from Render (cloudflare/move-data.mjs), from someone who
-// holds LIFTOFF_CLOUD_SECRET.
-async function moving(request, env) {
-  const url = new URL(request.url);
-  if (!(await same(bearer(request), await hmac(env.LIFTOFF_CLOUD_SECRET, 'liftoff-move')))) return text(403, 'No');
-  url.pathname = url.pathname.slice('/_move'.length);
-  return store(new Request(url, request), env, { move: true });
-}
-
 // Saving and reading Liftoff's data (persist.mjs Remote).
 async function store(request, env, who) {
-  const { origin, pathname, searchParams } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
   const stub = app(env);
-  if (who.move && request.method === 'POST' && pathname === '/stage') {
-    return (await stub.setStage((await request.json()).stage)) ? Response.json({ ok: true }) : text(409, 'Liftoff is already live here');
-  }
   if (!(await stub.allows(who))) return text(409, 'A newer server took over');
   const sha = /^\/blob\/([a-f0-9]{64})$/.exec(pathname)?.[1];
   if (request.method === 'GET' && pathname === '/files') return Response.json(await stub.page(searchParams.get('after') || ''));
-  if (request.method === 'GET' && pathname === '/totals') return Response.json(await stub.totals());
   if (request.method === 'POST' && pathname === '/commit') {
     const { ops } = await request.json();
     return (await stub.commit(who, ops)) ? Response.json({ ok: true }) : text(409, 'A newer server took over');
-  }
-  if (request.method === 'POST' && pathname === '/settings' && who.move) {
-    await stub.saveSettings(await request.json(), origin);
-    return Response.json({ ok: true });
   }
   if (request.method === 'PUT' && sha) {
     // R2 checks the bytes against the name.
@@ -226,21 +197,16 @@ export class LiftoffApp extends Runner {
   }
 
   async plan() {
-    // What came over from Render, then what's set on the Worker itself.
-    const { settings = {}, origin } = await this.savedSettings();
-    let env = serverSettings({ ...settings, ...this.env });
-    if ((await this.stage()) === 'test') env = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !TEST_OFF.test(k))), ...TEST_SET, PUBLIC_URL: origin };
     return {
       image: this.box.images?.app,
       instance: APP_SIZE,
-      env: { ...env, LIFTOFF_PROOF_URL: 'http://proof.liftoff.internal', LIFTOFF_PROOF_SECRET: await proofSecret(this.env), ...(this.env.OTLP ? { LIFTOFF_TRACE_URL: 'http://traces.liftoff.internal/v1/traces' } : {}) },
+      env: { ...(await this.settings()), LIFTOFF_PROOF_URL: 'http://proof.liftoff.internal', LIFTOFF_PROOF_SECRET: await proofSecret(this.env), ...(this.env.OTLP ? { LIFTOFF_TRACE_URL: 'http://traces.liftoff.internal/v1/traces' } : {}) },
     };
   }
 
   // Each start gets its own token, and only the latest can save: a container
   // that was replaced but hasn't noticed can't overwrite newer data.
   async beforeStart() {
-    if ((await this.stage()) === 'move') throw new Error('Liftoff is moving');
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     await this.ctx.storage.put('token', token);
     const { exports } = this.ctx;
@@ -251,7 +217,8 @@ export class LiftoffApp extends Runner {
   }
 
   async fetch(request) {
-    if ((await this.stage()) === 'move') return text(503, 'Liftoff is moving and will be back soon.', { 'retry-after': '300' });
+    if (request.method === 'POST' && new URL(request.url).pathname === '/_settings') return this.takeSettings(request);
+    if (!(await this.settings()).PUBLIC_URL) return text(503, NOT_YET);
     try {
       await this.ensure();
       return await this.pass(request);
@@ -264,7 +231,7 @@ export class LiftoffApp extends Runner {
   // Every minute. Starts the server if it's down, swaps it after a deploy or
   // a settings change (ensure), and replaces one that stopped answering.
   async tick() {
-    if ((await this.stage()) === 'move') return;
+    if (!(await this.settings()).PUBLIC_URL) return;
     await this.ensure();
     this.misses = (await this.healthy()) ? 0 : this.misses + 1;
     if (this.misses >= 3) {
@@ -280,35 +247,34 @@ export class LiftoffApp extends Runner {
     }
   }
 
-  // ---------- moving in ----------
+  // ---------- settings ----------
 
-  async stage() {
-    return (await this.ctx.storage.get('stage')) || 'move';
+  // What the server gets: the settings sent over from its old home, and over
+  // those what's set on the Worker itself.
+  async settings() {
+    this.sent ??= await this.readSent();
+    return { ...this.sent, ...serverSettings(this.env) };
   }
 
-  // False when Liftoff is live here: its data isn't to be written over.
-  async setStage(next) {
-    if (!STAGES.includes(next) || ((await this.stage()) === 'live' && this.env.LIFTOFF_MOVE !== '1')) return false;
-    await this.ctx.storage.put('stage', next);
-    if (next === 'move') {
-      // A test copy that's running, or about to, saves and stops first.
-      await this.starting?.catch(() => {});
-      await this.stop();
-    }
-    return true;
-  }
-
-  // The server's settings as they were on Render, kept encrypted with
-  // LIFTOFF_CLOUD_SECRET, which itself is only ever set on the Worker. Who
-  // hosts Liftoff changes with this copy, so the legal pages get its date.
-  async saveSettings(settings, origin) {
+  // The old server's settings, sent once with a one-time code (README.md,
+  // "Set it up"). The Worker only knows the code's SHA-256.
+  async takeSettings(request) {
+    const code = this.env.LIFTOFF_SETTINGS_CODE;
+    if (!code || !(await same(await sha256(bearer(request)), code)) || (await this.ctx.storage.get('settingsCode')) === code) return text(403, 'That code is wrong, or was used already.\n');
+    const { LIFTOFF_CLOUD_SECRET, ...settings } = serverSettings(readEnv(await request.text()));
+    const names = Object.keys(settings).sort();
+    if (!names.length) return text(400, 'No Liftoff settings in there. Run this in the liftoff-cloud service’s own shell.\n');
+    settings.PUBLIC_URL = new URL(request.url).origin;
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const moved = { origin, settings: { ...serverSettings(settings), LIFTOFF_LEGAL_UPDATED: new Date().toISOString().slice(0, 10) } };
-    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.settingsKey(), new TextEncoder().encode(JSON.stringify(moved)));
-    await this.ctx.storage.put('settings', { iv, data });
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.settingsKey(), new TextEncoder().encode(JSON.stringify(settings)));
+    await this.ctx.storage.put({ settings: { iv, data }, settingsCode: code });
+    this.sent = settings;
+    this.up = false; // the next request starts the server with these
+    return text(200, `Done. Cloudflare has ${names.length} settings: ${names.join(', ')}\n`);
   }
 
-  async savedSettings() {
+  // Kept encrypted with LIFTOFF_CLOUD_SECRET, which is only ever on the Worker.
+  async readSent() {
     const box = await this.ctx.storage.get('settings');
     if (!box) return {};
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await this.settingsKey(), box.data)));
@@ -322,7 +288,6 @@ export class LiftoffApp extends Runner {
   // ---------- the data (called by `store`) ----------
 
   async allows(who) {
-    if (who.move) return (await this.stage()) === 'move';
     const token = await this.ctx.storage.get('token');
     return !!token && same(who.token, token);
   }
@@ -338,10 +303,6 @@ export class LiftoffApp extends Runner {
 
   page(after) {
     return this.ledger.page(after);
-  }
-
-  totals() {
-    return this.ledger.totals();
   }
 
   // Once a day: objects left behind by a batch that never finished.

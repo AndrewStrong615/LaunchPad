@@ -24,6 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Look for the Cloudflare token
         run: test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the repository secret CLOUDFLARE_API_TOKEN (cloudflare/README.md)"; exit 1; }
+      # This repository is public, and so are its logs.
+      - name: Keep the Cloudflare account's id out of the log
+        run: |
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[].id' | while read -r id; do echo "::add-mask::$id"; done
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -34,3 +38,12 @@ jobs:
       - name: Create the storage bucket the first time
         run: npx wrangler r2 bucket info liftoff-data || npx wrangler r2 bucket create liftoff-data
       - run: npx wrangler deploy
+      # Encrypts stored keys and signs cookies. Made once, on the first deploy,
+      # and never changed: a new one would make stored keys unreadable.
+      - name: Make LIFTOFF_CLOUD_SECRET if there is none
+        run: |
+          names=$(npx wrangler secret list --format json)
+          jq -e 'type == "array"' <<< "$names" > /dev/null
+          if ! jq -e 'any(.[]; .name == "LIFTOFF_CLOUD_SECRET")' <<< "$names" > /dev/null; then
+            openssl rand -hex 32 | npx wrangler secret put LIFTOFF_CLOUD_SECRET
+          fi

@@ -338,15 +338,6 @@ export class Persister {
     });
   }
 
-  // Queue everything on the disk (cloudflare/move-data.mjs), one person at a time.
-  markAll() {
-    for (const name of fs.readdirSync(this.dir)) {
-      const abs = path.join(this.dir, name);
-      if (name !== 'users') this.mark(abs);
-      else for (const uid of fs.readdirSync(abs)) this.mark(path.join(abs, uid));
-    }
-  }
-
   // A request handler that, when a page changed something, answers only once
   // that's saved. If it can't be, the connection drops, so nobody is told it
   // worked. Pages that only read don't wait.

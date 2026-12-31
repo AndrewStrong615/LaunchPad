@@ -159,21 +159,6 @@ test('the sweep finds files written around the wrapper, and ones that vanished',
   assert.deepEqual(saver.sweep(), []);
 });
 
-test('moving a whole folder over sends everything', async (t) => {
-  const { dir, saver, store, again } = await setup(t, { delayMs: 60_000 });
-  for (const [f, v] of [['agent.json', '{}'], ['users/u_aaaaaa/user.json', '1'], ['users/u_bbbbbb/apps/x/state.json', '2'], ['users/u_bbbbbb/apps/x/source/a.js', '3'], ['tmp/junk', 'x']]) {
-    realFs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    realFs.writeFileSync(path.join(dir, f), v);
-  }
-  saver.markAll();
-  await saver.flush();
-  assert.equal(store.ledger.totals().files, 4);
-  assert.equal(saver.list().length, 4, 'what move-data.mjs counts');
-  const c = await again();
-  assert.equal(c.read('users/u_bbbbbb/apps/x/source/a.js'), '3');
-  assert.equal(c.read('agent.json'), '{}');
-});
-
 test('a batch lands whole or not at all, and paths stay inside the folder', () => {
   const l = new Ledger(fakeStorage());
   const put = (p) => ({ op: 'put', kind: 'file', path: p, mode: 0o600, mtime: 1, data: btoa('hi') });
