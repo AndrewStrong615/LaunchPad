@@ -23,14 +23,14 @@ const LISTED = 10;
 
 // The form starts with this while nothing has ever been published. It's only
 // a suggestion: nobody sees it until an admin publishes it.
-export const starter = (assistant) => ({
+const STARTER = {
   title: 'New this week',
   text: [
     'Sample report: See a full launch report for a made-up app at https://getliftoff.app/sample.',
     'Feedback: Stuck, or missing something? The Feedback button at the top goes to a real person.',
-    `Liftoff Help: The chat at the foot of the page answers questions about Liftoff. ${assistant} still does the work on your code.`,
+    'Questions: Ask in the box at the foot of any page how something in Liftoff works.',
   ].join('\n'),
-});
+};
 
 export class News {
   constructor(ctx, { now = () => Date.now() } = {}) {
@@ -105,6 +105,6 @@ export class News {
   }
 
   review() {
-    return { items: this.all(), starter: this.all().length ? null : starter(this.ctx.config.assistant) };
+    return { items: this.all(), starter: this.all().length ? null : STARTER };
   }
 }
