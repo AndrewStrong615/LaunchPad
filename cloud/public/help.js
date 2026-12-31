@@ -80,6 +80,10 @@
   const firstLine = (text) => { const one = clip(text.split(/(?<=[.!?])\s/)[0], 160); return /[.!?…]$/.test(one) ? one : `${one}.`; };
   const recentError = () => (H.lastError && Date.now() - H.lastError.at < 10 * 60000 ? H.lastError.text : '');
 
+  // For Send feedback (cloud.js): where the person is, and what went wrong last.
+  Board.where = where;
+  Board.lastError = recentError;
+
   // Three questions that fit the page.
   function suggestions() {
     const w = where();
@@ -268,13 +272,16 @@
     const title = h('h2', { id: 'hp-title' });
     const mark = h('span', { class: 'hp-mark', 'aria-hidden': 'true' }, icon('help'));
     const hand = h('div', { class: 'hp-hand' });
-    const foot = h('div', { class: 'hp-foot' });
+    const foot = h('span', {});
+    // Help answers by itself; this is the way to a person.
+    const feedback = h('button', { class: 'linkish', type: 'button' }, 'Send feedback to a person');
+    feedback.addEventListener('click', () => { setOpen(false); Board.openFeedback?.(); });
     const panel = h('section', { class: 'hp-panel', id: 'hp-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'hp-title' },
       h('header', { class: 'hp-head' }, mark, h('div', { class: 'hp-titles' }, title, sub), newBtn, closeBtn),
       body,
       hand,
       form,
-      foot);
+      h('div', { class: 'hp-foot' }, foot, ' ', feedback));
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
     });

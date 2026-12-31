@@ -308,7 +308,6 @@ export class SignIn {
     await this.mail(email, code, `${this.ctx.config.publicUrl}/login?signin=${link}`);
     // Older codes for this address stop working: only the newest one counts.
     for (const [old, c] of this.codes) if (c.email === email || now > c.exp) this.drop(old);
-    this.sent.n++;
     times.push(now);
     this.asked.set(email, times);
     if (this.asked.size > 20000) for (const [k, v] of this.asked) if (!v.some((t) => now - t < 86_400_000)) this.asked.delete(k);
@@ -351,28 +350,36 @@ export class SignIn {
     return c.email;
   }
 
-  async mail(to, code, link) {
+  // One email through Resend. Everything sent counts toward the day's total,
+  // since the free plan's 100 a day covers feedback emails (lib/feedback.mjs) too.
+  async deliver({ to, subject, text, html, replyTo }) {
     const e = this.cfg.email;
-    const { subject, text, html } = signInEmail({ code, link, minutes: CODE_MINUTES, publicUrl: this.ctx.config.publicUrl });
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    if (this.sent.day !== day) this.sent = { day, n: 0 };
     if (e.log) {
-      console.log(`[liftoff-cloud] sign-in email to ${to}: code ${code.slice(0, 3)} ${code.slice(3)}, link ${link}`);
+      this.sent.n++;
+      console.log(`[liftoff-cloud] email to ${to}: ${subject}\n${text}`);
       return;
     }
-    let res;
-    try {
-      res = await this.fetch(`${e.api}/emails`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${e.key}`, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ from: e.from, to: [to], subject, text, html }),
-        signal: AbortSignal.timeout(15000),
-      });
-    } catch (err) {
-      console.error('[liftoff-cloud] sign-in email:', err?.message || err);
-      throw new HttpError(502, 'Couldn’t send the email just now. Try again in a minute.');
-    }
+    const res = await this.fetch(`${e.api}/emails`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${e.key}`, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ from: e.from, to: [to], subject, text, ...(html ? { html } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
+      signal: AbortSignal.timeout(15000),
+    });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      console.error(`[liftoff-cloud] sign-in email: Resend answered ${res.status}: ${clip(body.message || body.name, 300)}`);
+      throw new Error(`Resend answered ${res.status}: ${clip(body.message || body.name, 300)}`);
+    }
+    this.sent.n++;
+  }
+
+  async mail(to, code, link) {
+    const { subject, text, html } = signInEmail({ code, link, minutes: CODE_MINUTES, publicUrl: this.ctx.config.publicUrl });
+    try {
+      await this.deliver({ to, subject, text, html });
+    } catch (err) {
+      console.error('[liftoff-cloud] sign-in email:', err?.message || err);
       throw new HttpError(502, 'Couldn’t send the email just now. Try again in a minute.');
     }
   }

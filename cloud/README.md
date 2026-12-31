@@ -262,6 +262,15 @@ A bar at the foot of every page (a round button on a run) opens **Liftoff Help**
 - **Private**: chats aren't saved on the server (the browser keeps the open chat for that tab). Anything that looks like a key is taken out before it's sent. Admins see daily counts and cost on the *Help* card of the run records page.
 - `LIFTOFF_HELP=0` turns it off. It's also off when there's no Anthropic key.
 
+## Feedback
+
+**Feedback** in the top bar (its icon on phones; also *Send feedback* in the foot and in Help's chat) sends a message to whoever runs the server. It's a note to a person: Help answers by itself, and Pilot does the work.
+
+- **What's sent**: the message, an email address if they want a reply, their sign-in name, the page and tab, the last error on screen, and the browser. Text that looks like a key is taken out. At most 20 a day each.
+- **Where you read it**: the *Feedback* page (Account settings, for `LIFTOFF_ADMIN_LOGINS`), and Home says when there's something new. Mark a message done, or delete it. Messages are in the `feedback` folder of the data folder, and go when their sender deletes their account.
+- **By email**: when email sign-in is set up, each message also goes to `LIFTOFF_FEEDBACK_EMAIL`, or `LIFTOFF_LEGAL_EMAIL` without it, and replying answers the person if they left an address. At most 20 a day, since they share Resend's daily limit with sign-in codes; the page has them all.
+- **Slack or Discord**: an admin with an alert channel gets a line there too, without the message itself.
+
 ## Limits on Liftoff's own AI
 
 Runs, check-ups and help all spend from the server's Anthropic key, so `lib/guard.mjs` keeps a ceiling on them. Admins see it on the *Pilot spend today* card at the top of the run records page.
@@ -389,6 +398,7 @@ The blueprint uses the Starter instance because Render disks need a paid instanc
 | `LIFTOFF_CHECKUPS` | `0` turns Pro's weekly check-ups off ([Weekly check-ups](#weekly-check-ups)). |
 | `LIFTOFF_CHECKUP_USD` | What one weekly check-up may spend, in dollars (default 3, at most 25). Liftoff pays it. |
 | `LIFTOFF_CHECKUP_MINUTES` | Minutes before a weekly check-up that's still going is stopped (default 120). |
+| `LIFTOFF_FEEDBACK_EMAIL` | Where [feedback](#feedback) is emailed (default: `LIFTOFF_LEGAL_EMAIL`). Needs email sign-in set up. |
 | `LIFTOFF_HELP` | `0` turns [Liftoff Help](#liftoff-help) off. |
 | `LIFTOFF_HELP_MODEL` | The model help answers with (default `claude-haiku-5-5`). |
 | `LIFTOFF_HELP_PER_DAY` | Help questions each person can ask a day (default 40). Help is free for people; Liftoff pays. |

@@ -19,6 +19,7 @@
 
   Object.assign(Board.ICONS, {
     terminal: '<path d="m5 7 5 5-5 5M12 19h7"/>',
+    feedback: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z"/><path d="M8 9h8M8 12.5h5"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
     github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
@@ -1255,6 +1256,7 @@
       h('p', { class: 'small' }, 'This can’t be undone. Liftoff Cloud deletes:'))),
     h('ul', { class: 'list-tight' },
       h('li', {}, n === 1 ? 'Your app, with its imported code and run history' : n ? `Your ${n} apps, with their imported code and run history` : 'Your apps, imported code and run history'),
+      h('li', {}, 'The feedback you sent'),
       h('li', {}, 'The keys you saved for Stripe, hosting and other services, here and in the vault your runs use'),
       h('li', {}, C.me.github.signedIn ? 'Your GitHub sign-in, and the access you gave Liftoff Cloud' : 'Your settings and sign-ins'),
       h('li', {}, 'Any Pro plans, which end now without renewing, and your launch report links')),
@@ -1287,7 +1289,7 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? feedbackCard() : null, C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
@@ -1359,6 +1361,134 @@
               h('div', { class: 'small' }, `Create ${x.kind}: `, h('a', { href: x.register, target: '_blank', rel: 'noopener' }, 'open', ' ', icon('external'))),
               h('div', { class: 'small copy-row' }, 'Callback ', h('code', { class: 'mono' }, x.callback), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${x.label}'s callback address`, onclick: () => Board.copy(x.callback) }, icon('copy'))),
               h('div', { class: 'small' }, 'Then set ', x.env.map((e, i) => [i ? ', ' : '', h('code', { class: 'mono' }, e)])))))))));
+  }
+
+  // ---------- feedback (lib/feedback.mjs) ----------
+  // A message to the person who runs Liftoff. Not Help, which answers by
+  // itself, and not Pilot: nothing answers here, a person reads it.
+
+  // What was typed and not sent yet, so closing the dialog by mistake loses nothing.
+  const FB = { text: '', email: null };
+  function feedbackDialog() {
+    if (document.querySelector('dialog.feedback')) return;
+    // Taken now: the page behind can change while the dialog is open.
+    const where = Board.where?.() || { view: state.view };
+    const error = Board.lastError?.() || '';
+    const dlg = h('dialog', { class: 'modal feedback', 'aria-label': 'Send feedback' });
+    const err = h('div', { class: 'note-box bad', role: 'alert', hidden: true });
+    const form = h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      busy(e.submitter, async () => {
+        try {
+          await post('/api/feedback', { text: FB.text, email: FB.email ?? '', where, error });
+        } catch (x) {
+          err.textContent = x.message;
+          err.hidden = false;
+          return;
+        }
+        FB.text = '';
+        dlg.close();
+        toast('Sent. Thank you!');
+        // An admin trying it out sees it land.
+        if (C.me?.admin) refresh(true).catch(() => {});
+      });
+    } },
+    h('div', { class: 'modal-head' }, h('span', { class: 'head-tile' }, icon('feedback')), h('div', {}, h('h2', {}, 'Send feedback'),
+      h('p', { class: 'small' }, 'Stuck, confused, or missing something? This goes to the person who runs Liftoff.'))),
+    h('label', { class: 'field' }, h('span', {}, 'Your message'),
+      h('textarea', { class: 'in', name: 'text', required: true, rows: '5', maxlength: '4000', placeholder: 'What were you trying to do, and what happened?', oninput: (e) => { FB.text = e.currentTarget.value; } })),
+    h('label', { class: 'field' }, h('span', {}, 'Your email', h('span', { class: 'hint' }, ' (optional, if you’d like a reply)')),
+      h('input', { class: 'in', name: 'email', type: 'email', autocomplete: 'email', maxlength: '254', oninput: (e) => { FB.email = e.currentTarget.value; } })),
+    err,
+    h('p', { class: 'small' }, `Your sign-in name, this page${error ? ', the last error you saw' : ''} and your browser are sent with it.`),
+    h('div', { class: 'acts' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Send')));
+    if (FB.email === null) FB.email = C.me?.user.email || '';
+    form.elements.text.value = FB.text;
+    form.elements.email.value = FB.email;
+    dlg.append(form);
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+    form.elements.text.focus();
+  }
+  Board.openFeedback = feedbackDialog;
+
+  async function loadFeedback() {
+    if (!C.me?.admin) return;
+    try {
+      C.feedback = await api('/api/feedback');
+      C.feedbackError = null;
+    } catch (e) {
+      C.feedbackError = e.message;
+    }
+  }
+
+  const openFeedbackPage = () => {
+    go('feedback');
+    loadFeedback().then(repaint);
+  };
+  const unreadWord = (n) => Board.plural(n, 'new message');
+
+  // On an admin's Home: feedback nobody has dealt with yet.
+  function feedbackNotice() {
+    const n = C.me?.feedback?.unread;
+    if (!n || state.view !== 'overview') return null;
+    return h('div', { class: 'note-box gh-notice', role: 'status', key: 'fb-notice' }, icon('feedback'),
+      h('span', { class: 'grow' }, `${unreadWord(n)} from people using Liftoff.`),
+      h('button', { class: 'btn sm', type: 'button', onclick: openFeedbackPage }, 'Read feedback'));
+  }
+
+  function feedbackCard() {
+    const n = C.me.feedback?.unread || 0;
+    return h('section', { class: 'card narrow' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'Feedback'), n ? h('span', { class: 'count' }, n) : null, h('span', { class: 'end pill sm' }, 'Admin')),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'line' },
+          h('div', { class: 'grow' }, h('div', { class: 'small' }, `What people send with the Feedback button. ${n ? `${unreadWord(n)}.` : 'Nothing new.'}`)),
+          h('button', { class: 'btn', type: 'button', onclick: openFeedbackPage }, 'Open', icon('arrow')))));
+  }
+
+  // An admin deals with a message: done, back to new, or deleted.
+  function feedbackAct(btn, x, opts, said) {
+    busy(btn, async () => {
+      C.feedback = await api(`/api/feedback/${encodeURIComponent(x.id)}`, opts);
+      if (C.me.feedback) C.me.feedback.unread = C.feedback.unread;
+      repaint();
+      toast(said);
+    });
+  }
+
+  function feedbackRow(x) {
+    const about = [ago(x.at), x.place, x.browser].filter(Boolean).join(' · ');
+    return h('article', { class: 'fb-row', key: x.id },
+      h('div', { class: 'fb-head' }, h('b', {}, x.login), h('span', { class: 'small', title: new Date(x.at).toLocaleString() }, about)),
+      h('p', { class: 'fb-text' }, x.text),
+      x.error ? h('p', { class: 'small' }, `Last error they saw: ${x.error}`) : null,
+      h('div', { class: 'row' },
+        x.email ? h('a', { class: 'btn sm', href: `mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent('Your Liftoff feedback')}` }, icon('mail'), `Reply to ${x.email}`) : h('span', { class: 'small' }, 'No email left'),
+        h('button', { class: 'btn sm', type: 'button', onclick: (e) => feedbackAct(e.currentTarget, x, { method: 'POST', body: JSON.stringify({ done: !x.done }) }, x.done ? 'Back to new' : 'Marked done') }, x.done ? 'Mark new' : 'Mark done'),
+        h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Delete ${x.login}’s message`, onclick: (e) => {
+          if (confirm('Delete this message for good?')) feedbackAct(e.currentTarget, x, { method: 'DELETE' }, 'Deleted');
+        } }, 'Delete')));
+  }
+
+  function feedbackView() {
+    const f = C.feedback;
+    const head = h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Feedback'),
+      h('p', {}, 'What people send with the Feedback button. Only admins see this page.',
+        f ? ` ${f.emailTo ? `New messages are also emailed to ${f.emailTo}.` : 'To get them by email too, set up email sign-in and LIFTOFF_FEEDBACK_EMAIL.'}` : null)));
+    const only = (text) => [head, h('div', { class: 'card empty' }, h('p', {}, text))];
+    if (!C.me) return only('Loading…');
+    if (!C.me.admin) return only('This page is only for the admins of this server.');
+    if (C.feedbackError && !f) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.feedbackError))];
+    if (!f) return only('Loading the feedback…');
+    const fresh = f.items.filter((x) => !x.done);
+    const done = f.items.filter((x) => x.done);
+    const card = (title, rows, none) => h('section', { class: 'card', key: title },
+      h('div', { class: 'card-head' }, h('h2', {}, title), h('span', { class: 'count' }, rows.length)),
+      h('div', { class: 'card-body' }, rows.length ? rows.map(feedbackRow) : h('p', { class: 'small' }, none)));
+    return [head, card('New', fresh, 'Nothing new.'), done.length ? card('Done', done) : null];
   }
 
   // ---------- run records (admins only) ----------
@@ -3326,7 +3456,8 @@
       });
       const run = state.view === 'run' ? loadRun(false) : null;
       const records = state.view === 'records' ? me.then(() => loadRecords()) : null;
-      await Promise.all([me, run, records]);
+      const feedback = state.view === 'feedback' ? me.then(() => loadFeedback()) : null;
+      await Promise.all([me, run, records, feedback]);
       return true;
     },
     views: {
@@ -3334,14 +3465,16 @@
       welcome: { title: 'Welcome', render: welcomeView },
       settings: { title: 'Account settings', render: settingsView },
       records: { title: 'Run records', render: recordsView },
+      feedback: { title: 'Feedback', render: feedbackView },
       run: { nav: 'apps', get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
     // Your picture at the end of the top bar opens Account settings.
-    topbarEnd: () => (C.me ? h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user)) : null),
+    // Beside it, Feedback: a message to the person who runs Liftoff.
+    topbarEnd: () => (C.me ? [h('button', { class: 'btn quiet top-fb', type: 'button', 'aria-label': 'Send feedback', title: 'Tell us what’s confusing, broken or missing', onclick: feedbackDialog }, icon('feedback'), h('span', {}, 'Feedback')), h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user))] : null),
     appSource,
-    notice: githubNotice,
-    // Under every page: the legal pages.
-    foot: () => C.me ? h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds')) : null,
+    notice: () => [githubNotice(), feedbackNotice()],
+    // Under every page: the legal pages, and Send feedback again.
+    foot: () => C.me ? h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'), h('button', { class: 'linkish', type: 'button', onclick: feedbackDialog }, 'Send feedback')) : null,
     // Home greets you by your first name, or your GitHub name.
     userName: () => (C.me && C.me.user.via !== 'local' ? String(C.me.user.name || C.me.user.login || '').trim().split(/\s+/)[0] || null : null),
     pilotNote,

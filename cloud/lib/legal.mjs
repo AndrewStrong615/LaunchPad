@@ -294,6 +294,7 @@ function privacy(f) {
       item('The purchase test', 'Liftoff’s test browser signs up on your app’s test deploy with a made-up address (liftoff+…@example.com), pays with Stripe’s test card, and takes a screenshot of each step. We keep the last 5 tests.'),
       item('Watching', 'Your live site’s answers to uptime checks, the results of the daily checks, incidents, your site’s HTTPS certificate and your domain’s public registration details, and, if you turn it on, what Liftoff found in your pull requests.'),
       item('Alerts', 'The Slack or Discord webhook address you give us (encrypted), and whether you get the weekly digest.'),
+      item('Feedback', 'What you write when you press Feedback, your sign-in name, your email address if you add one so we can reply, the page you were on, the last error it showed you, and which browser you use. Text that looks like a key is taken out.'),
       item('Payments', 'Stripe takes the payment, and we never see or store your card. We keep what Stripe tells us: checkout, subscription and customer ids, amounts, dates, status, and whether a payment was refunded or disputed.'),
       item('Launch reports and badges', 'Reports you publish are public pages, with what you see on them. We count visits that come through your badge. To count each visitor once every 10 minutes we use their IP address, in memory only: it isn’t stored.'),
       item('Cookies and your browser', `One cookie keeps you signed in (<code>lc_sid</code>, for 30 days) and one lasts 10 minutes while you sign in with GitHub (<code>lc_oauth</code>)${f.signin.google || f.signin.apple ? ` or ${orList([f.signin.google && 'Google', f.signin.apple && 'Apple'])} (<code>lc_signin</code>)` : ''}${f.signin.email ? '. Another lasts 15 minutes after you ask for an email code (<code>lc_email</code>)' : ''}. Your light or dark choice is also kept in your browser. Your profile picture loads from GitHub${f.signin.google ? ' or Google' : ''}. There are no analytics, advertising or tracking cookies, and no other outside scripts.`),
@@ -319,7 +320,7 @@ function privacy(f) {
       item('GitHub', 'for sign-in, and for your repositories when you use them with Liftoff.'),
       f.signin.google ? item('Google', 'for sign-in, if you use it.') : null,
       f.signin.apple ? item('Apple', 'for sign-in, if you use it.') : null,
-      f.signin.email ? item('Resend', 'sends the sign-in codes to your email address.') : null,
+      f.signin.email ? item('Resend', 'sends the sign-in codes to your email address, and the feedback you send us to our inbox.') : null,
       item('Stripe', 'for payments.'),
       item('Slack or Discord', 'only the alerts and digest you set up.'),
       item('The services you connect', `when Liftoff or ${f.ai} uses your key with them for you.`),
@@ -334,6 +335,7 @@ function privacy(f) {
     h2('keep', 'How long we keep it'),
     ul([
       'Your account, apps, code, runs and keys: until you delete the app or your account.',
+      'Feedback you send: until you delete your account. A copy emailed to us stays in our inbox until we delete it; ask, and we will.',
       'Watching: 24 hours of uptime checks, 90 days of daily totals and the last 50 incidents for each app. Purchase tests: the last 5.',
       'Payment records: as long as tax and accounting law requires.',
       'Run records: kept, without you in them.',
@@ -341,7 +343,7 @@ function privacy(f) {
     ]),
 
     h2('delete', 'Deleting your data'),
-    p(`Account settings, then Delete account, removes your apps, imported code, run history and keys, deletes your vault at our AI provider, ends your Pro plans, takes your report and badge links down, and takes back Liftoff’s access to your GitHub. What stays: the run records (without you in them), and payment records with your account’s id, the app’s short name and Stripe’s ids and amounts, but no name or email. To remove a single app, use its page.`),
+    p(`Account settings, then Delete account, removes your apps, imported code, run history, keys and the feedback you sent, deletes your vault at our AI provider, ends your Pro plans, takes your report and badge links down, and takes back Liftoff’s access to your GitHub. What stays: the run records (without you in them), and payment records with your account’s id, the app’s short name and Stripe’s ids and amounts, but no name or email. To remove a single app, use its page.`),
 
     h2('rights', 'Your rights'),
     p(`Depending on where you live (the EU, the UK and California, for example), you can ask to see your data, correct it, delete it, get a copy, or object to how we use it. Email ${f.email} and we’ll answer within a month. You can also complain to your local data protection authority.`),

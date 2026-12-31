@@ -140,7 +140,11 @@ body.ob-on .hp-root { display: none; }
 .hp-input:disabled { cursor: not-allowed; }
 .send.hp-send { width: 32px; height: 32px; }
 .send.hp-send .i { width: 15px; height: 15px; }
+.hp-foot .linkish { color: var(--muted); }
 .hp-foot { flex: none; padding: 0 16px 10px; font-size: 13px; line-height: 1.4; color: var(--faint); text-align: center; }
+
+/* The page's foot ends above the help bar, so its links can be pressed. */
+@media (max-width: 960px) { body:has(.hp-root.on) .foot { padding-bottom: 84px; } }
 
 /* ---------- phones: a sheet across the bottom ---------- */
 @media (max-width: 640px) {
