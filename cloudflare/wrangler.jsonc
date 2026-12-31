@@ -6,7 +6,13 @@
   "name": "liftoff",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  // The only way in is the domain. A deploy replaces the DNS records these
+  // two names had before.
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "getliftoff.app", "custom_domain": true },
+    { "pattern": "www.getliftoff.app", "custom_domain": true }
+  ],
   "preview_urls": false,
   // Settings that aren't secret. The others were sent over once with the code
   // whose SHA-256 is LIFTOFF_SETTINGS_CODE (README.md, "Set it up"). These
@@ -14,6 +20,7 @@
   // stops a deploy from removing. Pilot's limits are in dollars a day.
   "keep_vars": true,
   "vars": {
+    "PUBLIC_URL": "https://getliftoff.app",
     "LIFTOFF_HOSTED_BY": "Cloudflare",
     "LIFTOFF_LEGAL_UPDATED": "2026-12-31",
     "LIFTOFF_AI_DAILY_USD": "35",
