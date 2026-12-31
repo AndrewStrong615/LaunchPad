@@ -273,6 +273,14 @@ A bar at the foot of every page (a round button on a run) opens **Liftoff Help**
 - **By email**: when email sign-in is set up, each message also goes to `LIFTOFF_FEEDBACK_EMAIL`, or `LIFTOFF_LEGAL_EMAIL` without it, and replying answers the person if they left an address. At most 20 a day, since they share Resend's daily limit with sign-in codes; the page has them all.
 - **Slack or Discord**: an admin with an alert channel gets a line there too, without the message itself.
 
+## What's new
+
+Tell people what changed, with no deploy: open **What's new** (Account settings, for `LIFTOFF_ADMIN_LOGINS`, or `#!news`), write a title and one change per line, press *Preview*, then *Publish to everyone*.
+
+- **Who sees it**: everyone whose account is older than the update, once, as a pop-up the next time they're on Home. It waits for the welcome tour, open dialogs, celebrations and typing. Someone who's been away gets the latest three together. *What's new* in the foot opens the last ten again.
+- **Changing one**: editing fixes the words without showing it again; deleting takes it back from anyone who hasn't seen it.
+- Updates are in the `news` folder of the data folder. Which one someone saw last is kept with their account.
+
 ## Limits on Liftoff's own AI
 
 Runs, check-ups and help all spend from the server's Anthropic key, so `lib/guard.mjs` keeps a ceiling on them. Admins see it on the *Pilot spend today* card at the top of the run records page.

@@ -27,7 +27,7 @@ const EMAILS_PER_DAY = 20;
 const SHOWN = 200;
 const DAY = 86_400_000;
 
-const VIEW_WORD = { overview: 'Home', apps: 'Apps', app: 'App page', accounts: 'Accounts', add: 'Add an app', settings: 'Account settings', run: 'Run', records: 'Run records', feedback: 'Feedback' };
+const VIEW_WORD = { overview: 'Home', apps: 'Apps', app: 'App page', accounts: 'Accounts', add: 'Add an app', settings: 'Account settings', run: 'Run', records: 'Run records', feedback: 'Feedback', news: 'What’s new' };
 const TAB_WORD = { launch: 'Launch', checks: 'Checks', report: 'Report', live: 'Live', plan: 'Plan', settings: 'Settings' };
 const line = (s, n) => hideKeys(String(s ?? '')).replace(/\s+/g, ' ').trim().slice(0, n);
 

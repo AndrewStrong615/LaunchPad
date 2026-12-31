@@ -20,6 +20,7 @@
   Object.assign(Board.ICONS, {
     terminal: '<path d="m5 7 5 5-5 5M12 19h7"/>',
     feedback: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z"/><path d="M8 9h8M8 12.5h5"/>',
+    news: '<path d="M4 10v4a1 1 0 0 0 1 1h3l8 4V5L8 9H5a1 1 0 0 0-1 1z"/><path d="M19.5 9.5a4 4 0 0 1 0 5M8 15v4h3v-2.5"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
     github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
@@ -1289,7 +1290,7 @@
       h('h1', {}, 'Account settings'),
       h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? feedbackCard() : null, C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
+    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? feedbackCard() : null, C.me.admin ? newsCard() : null, C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
       h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
   }
 
@@ -1489,6 +1490,155 @@
       h('div', { class: 'card-head' }, h('h2', {}, title), h('span', { class: 'count' }, rows.length)),
       h('div', { class: 'card-body' }, rows.length ? rows.map(feedbackRow) : h('p', { class: 'small' }, none)));
     return [head, card('New', fresh, 'Nothing new.'), done.length ? card('Done', done) : null];
+  }
+
+  // ---------- what's new (lib/news.mjs) ----------
+  // Updates an admin wrote, in a pop-up everyone sees once on Home, and again
+  // from the What's new link in the foot. Admins write them on their own page.
+
+  // One change a line. "Name: what it does" gets its name in bold.
+  function newsLine(line) {
+    const m = /^([^:]{1,40}):\s+(.+)$/.exec(line);
+    return h('li', {}, m ? [h('b', {}, m[1]), h('span', {}, inline(m[2]))] : h('span', {}, inline(line)));
+  }
+  const newsLines = (x) => h('ul', { class: 'nw-list' }, x.text.split('\n').map((l) => l.trim()).filter(Boolean).map(newsLine));
+
+  function newsDialog(items, { acts, onClose } = {}) {
+    const dlg = h('dialog', { class: 'modal news', 'aria-labelledby': 'nw-title' });
+    dlg.append(
+      h('div', { class: 'modal-head' }, h('span', { class: 'head-tile' }, icon('news')), h('div', {}, h('h2', { id: 'nw-title' }, 'What’s new'),
+        h('p', { class: 'small' }, 'Updates to Liftoff'))),
+      // Focusable, so a long one scrolls with the keyboard too.
+      h('div', { class: 'nw-body', tabindex: '0', role: 'group', 'aria-label': 'Updates' }, items.map((x) => h('section', { class: 'nw-item' },
+        h('div', { class: 'nw-top' }, h('h3', {}, x.title), h('span', { class: 'small' }, longDate(x.at))), newsLines(x)))),
+      h('div', { class: 'acts' }, acts ? acts(dlg) : h('button', { class: 'btn primary', type: 'button', autofocus: true, onclick: () => dlg.close() }, 'Got it')));
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      onClose?.();
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  // Shown on this page already: an answer that left the server before the
+  // pop-up was closed doesn't open it again.
+  const newsShown = new Set();
+  function newsPopUp() {
+    const items = (C.me?.news?.fresh || []).filter((x) => !newsShown.has(x.id));
+    // Only on Home, and never over the welcome tour, another dialog, a
+    // celebration, or someone typing.
+    if (!items.length || state.view !== 'overview' || !state.lastSync || C.waitPaid || document.hidden) return;
+    if (!C.me.prefs?.onboarded && !state.apps.length) return;
+    if (document.querySelector('dialog[open], .mo') || document.activeElement?.matches('input, textarea, select')) return;
+    for (const x of items) newsShown.add(x.id);
+    newsDialog(items, { onClose: () => {
+      // Not saved (offline, say): it shows again next time.
+      post('/api/news/seen', { id: items[0].id }).catch(() => {});
+    } });
+  }
+  async function openNews() {
+    if (document.querySelector('dialog.news')) return;
+    const { items } = await api('/api/news');
+    if (items.length) newsDialog(items);
+  }
+
+  // What's typed in the form, and the update being edited (null: a new one).
+  const NW = { id: null, title: '', text: '', touched: false };
+  const newsDraft = (x) => Object.assign(NW, { id: x?.id || null, title: x?.title || '', text: x?.text || '', touched: !!x });
+
+  function takeNews(r) {
+    C.news = r;
+    // Nothing published yet: start from the suggestion.
+    if (r.starter && !NW.touched) Object.assign(NW, { title: r.starter.title, text: r.starter.text });
+    if (C.me?.news) C.me.news.any = r.items.length > 0;
+  }
+  async function loadNews() {
+    if (!C.me?.admin) return;
+    try {
+      takeNews(await api('/api/news/all'));
+      C.newsError = null;
+    } catch (e) {
+      C.newsError = e.message;
+    }
+  }
+  const openNewsPage = () => {
+    go('news');
+    loadNews().then(repaint);
+  };
+
+  function newsCard() {
+    return h('section', { class: 'card narrow' },
+      h('div', { class: 'card-head' }, h('h2', {}, 'What’s new'), h('span', { class: 'end pill sm' }, 'Admin')),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'line' },
+          h('div', { class: 'grow' }, h('div', { class: 'small' }, 'Tell everyone what changed, in a pop-up they see once.')),
+          h('button', { class: 'btn', type: 'button', onclick: openNewsPage }, 'Open', icon('arrow')))));
+  }
+
+  // The form's button shows the pop-up as people will see it; publishing is a button on that.
+  function previewNews(e) {
+    e.preventDefault();
+    const editing = NW.id;
+    const err = h('div', { class: 'note-box bad', role: 'alert', hidden: true });
+    const at = C.news?.items.find((x) => x.id === editing)?.at || new Date().toISOString();
+    newsDialog([{ title: NW.title, text: NW.text, at }], { acts: (dlg) => [
+      err,
+      h('button', { class: 'btn quiet', type: 'button', onclick: () => dlg.close() }, 'Keep editing'),
+      h('button', { class: 'btn primary', type: 'button', onclick: (ev) => busy(ev.currentTarget, async () => {
+        err.hidden = true;
+        try {
+          takeNews(await post(editing ? `/api/news/${encodeURIComponent(editing)}` : '/api/news', { title: NW.title, text: NW.text }));
+        } catch (x) {
+          err.textContent = x.message;
+          err.hidden = false;
+          return;
+        }
+        newsDraft(null);
+        NW.touched = true;
+        dlg.close();
+        render();
+        toast(editing ? 'Saved' : 'Published. People see it next time they open Home.');
+      }) }, editing ? 'Save changes' : 'Publish to everyone'),
+    ] });
+  }
+
+  function newsView() {
+    const n = C.news;
+    const head = h('div', { class: 'page-head narrow' }, h('div', {}, h('h1', {}, 'What’s new'),
+      h('p', {}, 'Updates people see once, in a pop-up on Home. New accounts only get the ones published after they join.')));
+    const only = (text) => [head, h('div', { class: 'card narrow empty' }, h('p', {}, text))];
+    if (!C.me) return only('Loading…');
+    if (!C.me.admin) return only('This page is only for the admins of this server.');
+    if (C.newsError && !n) return [head, h('div', { class: 'note-box bad' }, icon('x'), h('span', {}, C.newsError))];
+    if (!n) return only('Loading the updates…');
+    const set = (k) => (e) => { NW[k] = e.currentTarget.value; NW.touched = true; };
+    return [head,
+      h('section', { class: 'card narrow', key: `nw-form-${NW.id || 'new'}` },
+        h('div', { class: 'card-head' }, h('h2', {}, NW.id ? 'Edit update' : 'New update')),
+        h('form', { class: 'card-body nw-form', onsubmit: previewNews },
+          h('label', { class: 'field' }, h('span', {}, 'Title'),
+            h('input', { class: 'in', type: 'text', required: true, maxlength: '80', value: NW.title, oninput: set('title') })),
+          h('label', { class: 'field' }, h('span', {}, 'Changes', h('span', { class: 'hint' }, ' (one per line, like “Feedback: what it does”)')),
+            h('textarea', { class: 'in', required: true, rows: '7', maxlength: '2000', oninput: set('text') }, NW.text)),
+          h('div', { class: 'acts' },
+            NW.id ? h('button', { class: 'btn quiet', type: 'button', onclick: () => { newsDraft(null); render(); } }, 'Cancel') : null,
+            h('button', { class: 'btn primary', type: 'submit' }, 'Preview')))),
+      h('section', { class: 'card narrow', key: 'nw-out' },
+        h('div', { class: 'card-head' }, h('h2', {}, 'Published'), h('span', { class: 'count' }, n.items.length)),
+        h('div', { class: 'card-body' }, n.items.length ? n.items.map((x) => h('article', { class: 'nw-row', key: x.id },
+          h('div', { class: 'nw-top' }, h('h3', {}, x.title), h('span', { class: 'small', title: new Date(x.at).toLocaleString() }, longDate(x.at))),
+          newsLines(x),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn sm', type: 'button', 'aria-label': `Edit ${x.title}`, onclick: () => { newsDraft(x); render(); scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); } }, icon('pencil'), 'Edit'),
+            h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Delete ${x.title}`, onclick: (e) => {
+              if (!confirm('Delete this update? People who haven’t seen it won’t.')) return;
+              busy(e.currentTarget, async () => {
+                takeNews(await api(`/api/news/${encodeURIComponent(x.id)}`, { method: 'DELETE' }));
+                if (NW.id === x.id) newsDraft(null);
+                render();
+                toast('Deleted');
+              });
+            } }, 'Delete')))) : h('p', { class: 'small' }, 'Nothing published yet.')))];
   }
 
   // ---------- run records (admins only) ----------
@@ -3457,7 +3607,8 @@
       const run = state.view === 'run' ? loadRun(false) : null;
       const records = state.view === 'records' ? me.then(() => loadRecords()) : null;
       const feedback = state.view === 'feedback' ? me.then(() => loadFeedback()) : null;
-      await Promise.all([me, run, records, feedback]);
+      const news = state.view === 'news' ? me.then(() => loadNews()) : null;
+      await Promise.all([me, run, records, feedback, news]);
       return true;
     },
     views: {
@@ -3466,6 +3617,7 @@
       settings: { title: 'Account settings', render: settingsView },
       records: { title: 'Run records', render: recordsView },
       feedback: { title: 'Feedback', render: feedbackView },
+      news: { title: 'What’s new', render: newsView },
       run: { nav: 'apps', get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
     // Your picture at the end of the top bar opens Account settings.
@@ -3473,8 +3625,8 @@
     topbarEnd: () => (C.me ? [h('button', { class: 'btn quiet top-fb', type: 'button', 'aria-label': 'Send feedback', title: 'Tell us what’s confusing, broken or missing', onclick: feedbackDialog }, icon('feedback'), h('span', {}, 'Feedback')), h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user))] : null),
     appSource,
     notice: () => [githubNotice(), feedbackNotice()],
-    // Under every page: the legal pages, and Send feedback again.
-    foot: () => C.me ? h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'), h('button', { class: 'linkish', type: 'button', onclick: feedbackDialog }, 'Send feedback')) : null,
+    // Under every page: the legal pages, What's new, and Send feedback again.
+    foot: () => C.me ? h('nav', { class: 'side-legal', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'), C.me.news?.any ? h('button', { class: 'linkish', type: 'button', onclick: (e) => busy(e.currentTarget, openNews) }, 'What’s new') : null, h('button', { class: 'linkish', type: 'button', onclick: feedbackDialog }, 'Send feedback')) : null,
     // Home greets you by your first name, or your GitHub name.
     userName: () => (C.me && C.me.user.via !== 'local' ? String(C.me.user.name || C.me.user.login || '').trim().split(/\s+/)[0] || null : null),
     pilotNote,
@@ -3561,6 +3713,7 @@
         if (!C.me.prefs?.onboarded && !state.apps.length && state.view === 'overview') queueMicrotask(() => obStart(true));
       }
       afterMoments();
+      newsPopUp();
       const ta = document.querySelector('.composer textarea');
       if (ta) grow(ta);
       const t = document.querySelector('.thread');
