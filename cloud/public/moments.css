@@ -181,11 +181,8 @@
 .btn.mo-copied .i { color: var(--good); animation: tick-pop var(--slow) var(--spring); }
 @keyframes mo-copied { 0% { box-shadow: 0 0 0 0 var(--good-soft); } 25% { box-shadow: 0 0 0 5px var(--good-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
-/* Celebrations switch in Account settings. */
-.mo-pref { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-2); display: grid; gap: 10px; }
-.mo-pref .feat { width: 100%; }
+/* Play a celebration, for admins (Account settings, Admin). */
 .mo-try { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.mo-try .small { margin-right: 4px; }
 .mo-try .btn { height: 28px; padding: 0 10px; font-size: 13px; }
 
 @media (max-width: 640px) {

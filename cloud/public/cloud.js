@@ -21,6 +21,9 @@
     terminal: '<path d="m5 7 5 5-5 5M12 19h7"/>',
     feedback: '<path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z"/><path d="M8 9h8M8 12.5h5"/>',
     news: '<path d="M4 10v4a1 1 0 0 0 1 1h3l8 4V5L8 9H5a1 1 0 0 0-1 1z"/><path d="M19.5 9.5a4 4 0 0 1 0 5M8 15v4h3v-2.5"/>',
+    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 21h4"/>',
+    sliders: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
+    receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 12h5"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
     github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
@@ -711,16 +714,6 @@
     return [obTop(), h('div', { class: 'ob-step' + (ob.hello && ob.step === 0 ? ' hello' : ''), key: `step-${ob.step}-${ob.importing ? 'scan' : app ? 'app' : 'pick'}` }, body)];
   }
 
-  function tourCard() {
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Getting started')),
-      h('div', { class: 'card-body rows' },
-        h('div', { class: 'line' },
-          h('span', { class: 'tile' }, icon('rocket')),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Welcome tour'), h('div', { class: 'small' }, 'Add an app, connect the services it uses, and see what’s free, in four short steps.')),
-          h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Start tour'))));
-  }
-
   // ---------- accounts ----------
 
   function keyDialog(a) {
@@ -968,49 +961,48 @@
     repaint();
   }
 
-  // A small drawing of the app in that theme.
-  function themePreview(kind) {
-    const one = (k) => h('span', { class: `prev ${k}` },
-      h('span', { class: 'prev-side' }, h('span', { class: 'prev-mark' }), h('span', { class: 'prev-line' }), h('span', { class: 'prev-line short' }), h('span', { class: 'prev-line' })),
-      h('span', { class: 'prev-main' }, h('span', { class: 'prev-title' }), h('span', { class: 'prev-card' }), h('span', { class: 'prev-card' }, h('span', { class: 'prev-btn' }))));
-    return kind === 'system' ? h('span', { class: 'prev-split' }, one('light'), one('dark')) : one(kind);
+  // One setting: its name and a line about it, then its control.
+  const setRow = (key, name, said, control) => h('div', { class: 'line set-row', key },
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, name), said ? h('div', { class: 'small' }, said) : null), control);
+  const pickOne = (name, label, options, value, pick) => h('div', { class: 'seg set-pick', role: 'radiogroup', 'aria-label': label }, options.map((o) =>
+    h('label', { class: 'seg-btn' + (o.id === value ? ' on' : ''), key: o.id },
+      h('input', { type: 'radio', name, value: o.id, checked: o.id === value, onchange: () => pick(o) }), o.icon ? icon(o.icon) : null, h('span', {}, o.label))));
+
+  // How Liftoff looks and how runs start, one line each.
+  function preferencesCard(me) {
+    const theme = window.LiftoffTheme?.get() || 'system';
+    const tier = tiers().find((t) => t.id === me.tiers.default);
+    return h('section', { class: 'card narrow', key: 'preferences' },
+      h('div', { class: 'card-body rows' },
+        setRow('theme', 'Theme', theme === 'system' ? 'Light or dark, like your device.' : 'Used everywhere you sign in.', pickOne('theme', 'Theme', THEMES, theme, (t) => Board.setTheme(t.id))),
+        tiers().length ? setRow('mode', `${ai()}’s default mode`, [tier?.hint, tier ? h('br') : null, `You can switch it for each run. Runs get ${tok(me.limits.runBudgetTokens)} each, up to ${me.limits.maxRuns} at once.`],
+          pickOne('default-tier', `${ai()}’s default mode`, tiers(), me.tiers.default, (t) => { C.tier = null; savePrefs({ tier: t.id }, `New runs start in ${t.label}`); })) : null,
+        celebrationsPref(),
+        setRow('tour', 'Welcome tour', 'Add an app and connect its services, step by step.', h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Start tour'))));
   }
 
-  function appearanceCard() {
-    const now = window.LiftoffTheme?.get() || 'system';
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Appearance'), h('span', { class: 'end sub' }, 'Saved to your account')),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'theme-opts', role: 'radiogroup', 'aria-label': 'Theme' }, THEMES.map((t) => h('label', { class: 'theme-opt spot' + (now === t.id ? ' on' : ''), key: t.id },
-          h('input', { type: 'radio', name: 'theme', value: t.id, checked: now === t.id, onchange: () => Board.setTheme(t.id) }),
-          themePreview(t.id),
-          h('span', { class: 'cap' }, icon(t.icon), h('span', {}, t.label), h('span', { class: 'tick', 'aria-hidden': 'true' }))))),
-        h('p', { class: 'small tip' }, now === 'system'
-          ? 'Follows your phone or computer: light when it’s set to light, dark when it’s set to dark.'
-          : 'The sun and moon button at the top of each page switches it too.'),
-        celebrationsPref()));
-  }
-
-  // Celebrations on or off, kept on this device (moments.js). Admins can play each one.
+  // Celebrations on or off, kept on this device (moments.js).
   function celebrationsPref() {
     const M = moments();
     if (!M) return null;
     const on = M.enabled();
+    return setRow('celebrations', 'Celebrations', `A short animation for big moments, like Launch certified.${reduced() ? ' Your device asks for less motion, so they show as still pictures.' : ''} Saved on this device.`,
+      h('button', { class: 'set-switch' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Celebrations', onclick: () => { M.setEnabled(!on); repaint(); } }, h('span', { 'aria-hidden': 'true' })));
+  }
+
+  // Admins can play each celebration.
+  function celebrationsTry() {
+    if (!moments()) return null;
     const sample = state.apps.find((a) => a.slug === C.slug) || state.apps[0] || { slug: 'your-app', name: 'Your app' };
     const play = (fn) => (e) => {
       e.currentTarget.blur();
       fn();
     };
-    return h('div', { class: 'mo-pref' },
-      h('button', { class: 'feat' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), onclick: () => { M.setEnabled(!on); render(); } },
-        h('span', { class: 'sw', 'aria-hidden': 'true' }),
-        h('span', { class: 'ft' }, h('b', {}, 'Celebrations'),
-          h('span', { class: 'small' }, `A few seconds of animation when you get a Launch Pass or Pro, add an app, or an app is Launch certified. ${reduced() ? 'Your device asks for less motion, so they show as still pictures.' : 'Click or press Esc to skip one.'} Saved on this device.`))),
-      C.me?.admin ? h('div', { class: 'mo-try' }, h('span', { class: 'small' }, 'Play one:'),
-        h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pass', sample, true)) }, 'Launch Pass'),
-        h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pro', sample, true)) }, 'Pro'),
-        h('button', { class: 'btn', type: 'button', onclick: play(() => celebrateCertified(sample, { score: 100 }, true)) }, 'Launch certified'),
-        h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Welcome')) : null);
+    return setRow('try', 'Play a celebration', null, h('div', { class: 'mo-try' },
+      h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pass', sample, true)) }, 'Launch Pass'),
+      h('button', { class: 'btn', type: 'button', onclick: play(() => celebratePaid('pro', sample, true)) }, 'Pro'),
+      h('button', { class: 'btn', type: 'button', onclick: play(() => celebrateCertified(sample, { score: 100 }, true)) }, 'Launch certified'),
+      h('button', { class: 'btn', type: 'button', onclick: () => obStart(true) }, 'Welcome')));
   }
 
   // How someone signs in (lib/signin.mjs), as the profile card names it.
@@ -1020,42 +1012,16 @@
     const github = u.via === 'github';
     const local = u.via === 'local';
     const ways = (u.methods || []).filter((m) => m !== 'email' || me.signin?.email || u.via === 'email');
-    const about = local ? 'This is the local developer account, for running Liftoff Cloud on your own machine.'
-      : github ? (u.methods || []).length > 1 ? 'You can sign in with any of these. Your GitHub username is your Liftoff name.' : 'Your name and picture come from GitHub and update each time you sign in.'
-        : u.via === 'google' ? 'Your name and picture come from Google and update each time you sign in.'
-          : u.via === 'apple' ? 'You sign in with your Apple Account.'
-            : 'You sign in with a code sent to your email.';
-    return h('section', { class: 'card narrow profile' },
+    return h('section', { class: 'card narrow profile', key: 'profile' },
       meAvatar(u, 'lg'),
       h('div', { class: 'grow' },
         h('h2', {}, u.name || u.login),
         h('div', { class: 'meta' },
-          github ? h('span', {}, `@${u.login}`) : u.email && u.name ? h('span', {}, u.email) : null,
+          github ? h('a', { href: `https://github.com/${encodeURIComponent(u.login)}`, target: '_blank', rel: 'noopener' }, `@${u.login}`) : u.email && u.name ? h('span', {}, u.email) : null,
           local ? h('span', { class: 'pill sm' }, icon('terminal'), 'Signed in on this machine')
             : ways.map((m) => h('span', { class: 'pill sm', key: m }, m === 'github' ? icon('github') : null, `${WAY[m]} sign-in`)),
           u.createdAt ? h('span', {}, `Joined ${longDate(u.createdAt)}`) : null,
-          h('span', {}, Board.plural(state.apps.length, 'app'))),
-        h('p', { class: 'small' }, about)),
-      github ? h('a', { class: 'btn quiet', href: `https://github.com/${encodeURIComponent(u.login)}`, target: '_blank', rel: 'noopener' }, 'GitHub profile', icon('external')) : null);
-  }
-
-  function runsCard(me) {
-    const choice = me.tiers.default;
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, `Runs with ${ai()}`)),
-      h('div', { class: 'card-body' },
-        tiers().length ? [
-          h('div', { class: 'sec-head' }, h('span', { class: 'sec-title' }, 'Default mode')),
-          h('div', { class: 'picker models', role: 'radiogroup', 'aria-label': 'Default mode' }, tiers().map((t) => h('label', { class: 'pick spot' + (t.id === choice ? ' on' : ''), key: t.id },
-            h('input', { type: 'radio', name: 'default-tier', value: t.id, checked: t.id === choice, onchange: () => { C.tier = null; savePrefs({ tier: t.id }, `New runs start in ${t.label}`); } }),
-            h('span', { class: 't' }, h('b', {}, t.label), h('span', { class: 'small' }, t.hint))))),
-          h('p', { class: 'small' }, 'New runs start in this mode. You can still pick the other one when you start a run.'),
-        ] : null,
-        h('dl', { class: 'kv' },
-          h('div', {}, h('dt', {}, 'Budget per run'), h('dd', {}, tok(me.limits.runBudgetTokens))),
-          h('div', {}, h('dt', {}, 'Runs at once'), h('dd', {}, `Up to ${me.limits.maxRuns}`)),
-          h('div', {}, h('dt', {}, `Runs with ${ai()}`), h('dd', {}, me.ai.ok ? h('span', { class: 'pill good sm' }, 'Available') : h('span', { class: 'small', title: me.ai.why }, 'Not available yet')))),
-        h('p', { class: 'small powered' }, `${ai()} is Liftoff’s coding agent.${me.help?.on ? ' The helper, at the foot of every page, does things in Liftoff and can start ' + ai() + ' for you.' : ''}`)));
+          h('span', {}, Board.plural(state.apps.length, 'app')))));
   }
 
   function connectionsCard(me) {
@@ -1079,10 +1045,11 @@
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('github')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'GitHub'),
-            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.' : 'Liftoff can read your public repos.'}${canPr && !/\bworkflow\b/.test(gh.scope || '') && gh.oauth ? ` Sign in again to let ${ai()} add GitHub Actions workflows, like CI, to its pull requests: GitHub turns those down without that permission.` : ''}`
+            h('div', { class: 'small' }, gh.signedIn ? `Signed in as @${me.user.login}. ${canPr ? 'Liftoff reads your repos and opens pull requests for you to review.' : 'Liftoff can read your public repos.'}${canPr && !/\bworkflow\b/.test(gh.scope || '') && gh.oauth ? ` Sign in again to let ${ai()} add GitHub Actions workflows, like CI, to its pull requests: GitHub turns those down without that permission.` : ''}`
               : gh.token ? 'Using the GitHub token you added under Accounts.'
                 : canConnectGitHub() ? 'Not connected. Connect it to import your repos and get pull requests. It joins this account, so you can sign in with either.'
-                  : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.')),
+                  : 'Not connected. Public repos still import; add a GitHub token under Accounts for private ones.'),
+            gh.signedIn && canPr ? setupFold('gh-access', 'What this access allows', h('div', { class: 'small' }, 'GitHub calls this full control of your repositories. Liftoff reads them to import your code, and writes only to open branches and pull requests for you to review, add Actions secrets you approve, and post its check on pull requests if you turn that on.')) : null),
           // Signed in before Liftoff asked for the workflow permission: GitHub
           // refuses Pilot's pushes to .github/workflows until they sign in again.
           gh.signedIn && canPr && !/\bworkflow\b/.test(gh.scope || '') && gh.oauth ? h('a', { class: 'btn', href: signInAgainHref(), title: `Sign in again so ${ai()} can add CI workflows to its pull requests` }, icon('github'), 'Sign in again')
@@ -1092,7 +1059,7 @@
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('key')),
           h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Service keys'),
-            h('div', { class: 'small' }, connected.length ? `${connected.length} of ${state.accounts.length} connected: ${connected.slice(0, 4).map((a) => a.label).join(', ')}${connected.length > 4 ? ` and ${connected.length - 4} more` : ''}.` : `None of ${state.accounts.length} connected yet. Stripe, hosting, analytics and the rest go here.`)),
+            h('div', { class: 'small' }, `${connected.length || 'None'} of ${state.accounts.length} connected. Stripe, hosting, analytics and the rest.`)),
           h('button', { class: 'btn', type: 'button', onclick: () => go('accounts') }, 'Manage', icon('arrow')))));
   }
 
@@ -1138,7 +1105,7 @@
     return h('section', { class: 'card narrow alerts-card' },
       h('div', { class: 'card-head' }, h('h2', {}, 'Alerts'), h('span', { class: 'end sub' }, ch ? `To ${ch.label}` : 'Off')),
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'When Liftoff is watching an app and something breaks (the site goes down, a check stops passing, a certificate or domain is about to run out), it tells you here, and again when it’s fixed.'),
+        h('p', { class: 'small' }, 'Get a message when an app Liftoff watches breaks, and again when it’s fixed.'),
         ch ? [
           h('div', { class: 'line' },
             h('span', { class: 'tile' }, icon('activity')),
@@ -1149,7 +1116,7 @@
           dg ? h('div', { class: 'line digest-line' },
             h('span', { class: 'tile' }, icon('clock')),
             h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Weekly digest'),
-              h('div', { class: 'small' }, dg.on ? `Each watched app’s week: uptime, what broke and what was fixed, pull requests and your numbers, with a Fix it link where something’s broken. Next one ${when(dg.next)}.` : 'Off. Alerts still come when something breaks.')),
+              h('div', { class: 'small' }, dg.on ? `How each watched app’s week went. Next one ${when(dg.next)}.` : 'Off. Alerts still come when something breaks.')),
             dg.on ? h('button', { class: 'btn', type: 'button', onclick: digestNow }, 'Send one now') : null,
             h('button', { class: dg.on ? 'btn quiet' : 'btn', type: 'button', onclick: digestOn(!dg.on) }, dg.on ? 'Turn off' : 'Turn on')) : null,
         ] : h('form', { class: 'alerts-form', onsubmit: save },
@@ -1157,7 +1124,10 @@
           h('div', { class: 'row' },
             h('input', { id: 'alert-hook', name: 'hook', class: 'in grow mono', type: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://hooks.slack.com/services/…' }),
             h('button', { class: 'btn primary', type: 'submit' }, 'Connect')),
-          h('p', { class: 'small tip' }, 'In Slack: add the Incoming Webhooks app and pick a channel. In Discord: channel settings, Integrations, New Webhook. Paste the address here; Liftoff sends a first message to check it.'))));
+          setupFold('alert-how', 'Where do I find this?',
+            h('div', { class: 'small' }, h('b', {}, 'Slack: '), 'add the Incoming Webhooks app and pick a channel.'),
+            h('div', { class: 'small' }, h('b', {}, 'Discord: '), 'channel settings, Integrations, New Webhook.'),
+            h('div', { class: 'small' }, 'Liftoff sends a first message to check it.')))));
   }
 
   // Two apps with one name: where each came from (the sidebar and Purchases).
@@ -1182,7 +1152,7 @@
         .finally(() => { C.buysLoading = false; C.buysAt = Date.now(); repaint(); });
     }
     const b = C.buys;
-    if (!b?.enabled) return null;
+    if (!b?.enabled) return h('section', { class: 'card narrow buys', key: 'purchases' }, h('div', { class: 'card-body' }, h('div', { class: 'empty-row' }, C.buysLoading ? 'Loading your purchases…' : 'Couldn’t load your purchases. Liftoff tries again in a minute.')));
     // The tab opens on the click itself, so a pop-up blocker lets it through,
     // and goes to Stripe's receipt once the server has found it.
     const receipt = (x) => (e) => {
@@ -1228,21 +1198,21 @@
           b.items.length > 3 ? Board.moreButton('buys-more', b.items.length - 3) : null]
           : h('div', { class: 'empty-row' }, 'Nothing bought yet. A Launch Pass is paid once per app, and nothing renews unless you start Watch or Pro.'),
         h('div', { class: 'row buys-foot' },
-          h('span', { class: 'small grow' }, `Runs only ever use the tokens on an app’s pass: adding tokens to a paused run never charges your card. Stripe emails a receipt for each payment too.`),
+          h('span', { class: 'small grow' }, 'Runs never charge your card. Stripe emails each receipt too.'),
           b.billingSlug ? h('button', { class: 'btn', type: 'button', onclick: billing }, 'Billing', icon('external')) : null)));
   }
 
   function sessionsCard() {
     return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Signing in')),
+      h('div', { class: 'card-head' }, h('h2', {}, 'Signed in')),
       h('div', { class: 'card-body rows' },
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('logout')),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, 'This device'), h('div', { class: 'small' }, 'You stay signed in here for 30 days.')),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, 'This device'), h('div', { class: 'small' }, 'You stay signed in for 30 days.')),
           h('form', { method: 'post', action: '/auth/logout' }, h('button', { class: 'btn', type: 'submit' }, 'Sign out'))),
         h('div', { class: 'line' },
           h('span', { class: 'tile' }, icon('devices')),
-          h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Other devices'), h('div', { class: 'small' }, 'Sign out everywhere else, like a shared or lost computer.')),
+          h('div', { class: 'grow' }, h('div', { class: 'name' }, 'Other devices'), h('div', { class: 'small' }, 'For a shared or lost computer.')),
           h('button', { class: 'btn', type: 'button', onclick: (e) => busy(e.currentTarget, async () => {
             const r = await post('/api/me/sign-out-others');
             toast(r.ended ? `Signed out of ${Board.plural(r.ended, 'other session')}` : 'You weren’t signed in anywhere else');
@@ -1285,23 +1255,80 @@
 
   function dangerCard() {
     const open = hasOpenRun();
-    return h('section', { class: 'card narrow danger-card' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Delete account')),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'line' },
-          h('div', { class: 'grow' }, h('div', { class: 'small' }, open
-            ? `A run with ${ai()} is still going. Stop it first, then you can delete your account.`
-            : 'Removes your apps, run history, saved keys and GitHub access from Liftoff Cloud. Your code and services stay as they are.')),
-          h('button', { class: 'btn danger', type: 'button', disabled: open, onclick: deleteDialog }, icon('trash'), 'Delete account…'))));
+    return h('section', { class: 'card narrow danger-card', key: 'delete' },
+      h('div', { class: 'card-body rows' },
+        setRow('delete', 'Delete account', open
+          ? `A run with ${ai()} is still going. Stop it first, then you can delete your account.`
+          : 'Removes your apps, runs and keys from Liftoff. Your code and services stay as they are.',
+        h('button', { class: 'btn danger', type: 'button', disabled: open, onclick: deleteDialog }, icon('trash'), 'Delete account…'))));
   }
 
+  // The pages and cards only admins get.
+  function adminCard() {
+    const n = C.me.feedback?.unread || 0;
+    const open = (label, fn) => h('button', { class: 'btn', type: 'button', 'aria-label': `Open ${label}`, onclick: fn }, 'Open', icon('arrow'));
+    return h('section', { class: 'card narrow', key: 'admin' },
+      h('div', { class: 'card-body rows' },
+        setRow('feedback', ['Feedback', n ? h('span', { class: 'count' }, n) : null], n ? `${unreadWord(n)}.` : 'Nothing new.', open('Feedback', openFeedbackPage)),
+        setRow('news', 'What’s new', 'Tell everyone what changed, in a pop-up they see once.', open('What’s new', openNewsPage)),
+        setRow('records', 'Run records', 'How every run went, what it cost, and today’s AI limits.', open('Run records', openRecords)),
+        celebrationsTry()));
+  }
+
+  // The tabs of Account settings (#!settings/<id>; the first is just
+  // #!settings). The menu under your picture lists the same ones.
+  const SETTINGS = [
+    { id: 'account', label: 'Account', icon: 'user', cards: (me) => [profileCard(me), connectionsCard(me), sessionsCard(), dangerCard()] },
+    { id: 'preferences', label: 'Preferences', icon: 'sliders', cards: (me) => [preferencesCard(me)] },
+    { id: 'alerts', label: 'Alerts', icon: 'bell', cards: (me) => [alertsCard(me)] },
+    { id: 'purchases', label: 'Purchases', icon: 'receipt', on: (me) => me.payments, cards: () => [purchasesCard()] },
+    { id: 'admin', label: 'Admin', icon: 'shield', on: (me) => me.admin, count: (me) => me.feedback?.unread, cards: (me) => [adminCard(), me.legal ? legalCard(me.legal) : null, me.signinSetup ? signinSetupCard(me.signinSetup) : null, me.connectSetup ? connectSetupCard(me.connectSetup) : null] },
+  ];
+  const settingsTabs = () => SETTINGS.filter((t) => !t.on || t.on(C.me));
+  const settingsTab = () => settingsTabs().find((t) => t.id === state.tab) || SETTINGS[0];
+  const openSettings = (id) => go('settings', null, id === 'account' ? undefined : id);
+
   function settingsView() {
-    const head = h('div', { class: 'page-head narrow' }, h('div', {},
-      h('h1', {}, 'Account settings'),
-      h('p', {}, 'Your profile, how Liftoff Cloud looks, how your runs start, and where alerts go.')));
+    const head = h('div', { class: 'page-head narrow' }, h('div', {}, h('h1', {}, 'Account settings')));
     if (!C.me) return [head, h('div', { class: 'card narrow empty' }, h('p', {}, 'Loading your settings…'))];
-    return [head, profileCard(C.me), appearanceCard(), runsCard(C.me), purchasesCard(), alertsCard(C.me), C.me.admin ? feedbackCard() : null, C.me.admin ? newsCard() : null, C.me.admin ? recordsCard() : null, C.me.legal ? legalCard(C.me.legal) : null, C.me.signinSetup ? signinSetupCard(C.me.signinSetup) : null, C.me.connectSetup ? connectSetupCard(C.me.connectSetup) : null, connectionsCard(C.me), tourCard(), sessionsCard(), dangerCard(),
-      h('nav', { class: 'settings-legal narrow small', 'aria-label': 'Legal' }, legalLink('/privacy', 'Privacy Policy'), legalLink('/terms', 'Terms of Service'), legalLink('/refunds', 'Refund Policy'))];
+    const now = settingsTab();
+    return [head,
+      h('nav', { class: 'tabs narrow', 'aria-label': 'Account settings', key: 'set-tabs' }, settingsTabs().map((t) => h('button', { class: 'tab' + (t === now ? ' on' : ''), type: 'button', key: t.id, 'aria-current': t === now ? 'page' : null, onclick: () => openSettings(t.id) },
+        t.label, t.count?.(C.me) ? h('span', { class: 'count' }, t.count(C.me)) : null))),
+      h('div', { class: 'tab-panel stack narrow', key: `set-${now.id}` }, now.cards(C.me))];
+  }
+
+  // ---------- the menu under your picture ----------
+  // A mouse opens it by pointing at the picture; a tap, a click or the
+  // keyboard opens it too, and then it stays until something closes it.
+  let menuTimer = null;
+  function setMenu(to) {
+    clearTimeout(menuTimer);
+    if ((C.menu || null) === to) return;
+    C.menu = to;
+    repaint();
+  }
+  const closeMenu = () => setMenu(null);
+  const overMenu = (e) => { if (e.pointerType === 'mouse') { clearTimeout(menuTimer); if (!C.menu) setMenu('hover'); } };
+  const offMenu = (e) => { if (e.pointerType === 'mouse' && C.menu === 'hover') { clearTimeout(menuTimer); menuTimer = setTimeout(closeMenu, 220); } };
+  addEventListener('pointerdown', (e) => { if (C.menu && !e.target.closest?.('.me-menu')) closeMenu(); });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !C.menu) return;
+    const inside = document.activeElement?.closest('.me-menu');
+    closeMenu();
+    if (inside) document.querySelector('.top-me')?.focus();
+  });
+  function meMenu() {
+    const me = C.me;
+    const u = me.user;
+    const item = (ic, label, fn, more) => h('button', { class: 'me-item', type: 'button', key: label, onclick: (e) => { closeMenu(); fn(e); } }, icon(ic), h('span', { class: 'grow' }, label), more);
+    return h('div', { class: 'me-menu', key: 'me', onpointerenter: overMenu, onpointerleave: offMenu, onfocusout: (e) => { if (C.menu && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) closeMenu(); } },
+      h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', 'aria-label': 'Your account', 'aria-expanded': String(!!C.menu), 'aria-controls': 'me-pop', onclick: () => setMenu(C.menu === 'pinned' ? null : 'pinned') }, meAvatar(u)),
+      C.menu ? h('div', { class: 'me-drop', id: 'me-pop' }, h('div', { class: 'me-pop' },
+        h('div', { class: 'me-head' }, h('b', {}, u.name || u.login), u.via === 'github' ? h('span', { class: 'small' }, `@${u.login}`) : u.email && u.name ? h('span', { class: 'small' }, u.email) : null),
+        h('div', { class: 'me-group' }, settingsTabs().map((t) => item(t.icon, t.label, () => openSettings(t.id), t.count?.(me) ? h('span', { class: 'count' }, t.count(me)) : null))),
+        me.news?.any ? h('div', { class: 'me-group', key: 'news' }, item('news', 'What’s new', () => openNews().catch((e) => toast(e.message, { bad: true })))) : null,
+        h('form', { class: 'me-group', method: 'post', action: '/auth/logout', key: 'out' }, h('button', { class: 'me-item', type: 'submit' }, icon('logout'), h('span', { class: 'grow' }, 'Sign out'))))) : null);
   }
 
   // An admin's server setup card: one line (its name and how far along it
@@ -1309,7 +1336,7 @@
   function foldCard(id, cls, head, body) {
     const key = `card:${id}`;
     return h('details', { class: `card narrow fold-card ${cls}`, key, open: !!C.open[key], ontoggle: (e) => { C.open[key] = e.currentTarget.open; } },
-      h('summary', { class: 'card-head' }, head, h('span', { class: 'end' }, h('span', { class: 'pill sm' }, 'Admin'), icon('chevron', 'chev'))),
+      h('summary', { class: 'card-head' }, head, h('span', { class: 'end' }, icon('chevron', 'chev'))),
       body);
   }
 
@@ -1330,7 +1357,7 @@
       h('div', { class: 'card-body' },
         h('p', { class: 'small' }, 'Liftoff’s privacy policy, terms and refund policy. A plain-language draft, not legal advice: have someone qualified read them before you take real payments.'),
         missing.length ? [
-          h('p', { class: `note-box ${legal.payments ? 'warn' : ''}` }, icon('pencil'), h('span', {}, `${missing.length === 1 ? 'One detail still shows' : `${missing.length} details still show`} as a placeholder. Add ${missing.length === 1 ? 'it' : 'them'} in Render, under Environment.`)),
+          h('p', { class: `note-box ${legal.payments ? 'warn' : ''}` }, icon('pencil'), h('span', {}, `${missing.length === 1 ? 'One detail still shows' : `${missing.length} details still show`} as a placeholder. Add ${missing.length === 1 ? 'it' : 'them'} in the server’s settings.`)),
           h('ul', { class: 'legal-missing' }, missing.map((m) => h('li', { key: m.env }, h('b', { class: 'mono' }, m.env), h('span', { class: 'small' }, `${m.label}: ${m.hint}`)))),
         ] : h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, 'Every detail is filled in.')),
         h('div', { class: 'row legal-open' }, legalLink('/privacy', 'Privacy'), legalLink('/terms', 'Terms'), legalLink('/refunds', 'Refunds'))));
@@ -1343,7 +1370,7 @@
     const copyRow = (label, value, what) => h('div', { class: 'small copy-row' }, `${label} `, h('code', { class: 'mono' }, value), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': `Copy ${what}`, onclick: () => Board.copy(value) }, icon('copy')));
     return foldCard('signin', 'connect-setup', [h('h2', {}, 'Sign-in methods'), h('span', { class: 'count' }, `${on}/${list.length} on`)],
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'GitHub stays the main way in. These show on the sign-in page once their settings are in Render.'),
+        h('p', { class: 'small' }, 'GitHub stays the main way in. These show on the sign-in page once their settings are on the server.'),
         h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
           h('span', { class: 'tile' }, icon(x.id === 'email' ? 'mail' : x.id === 'apple' ? 'phone' : 'globe')),
           h('div', { class: 'grow' },
@@ -1363,7 +1390,7 @@
     const on = list.filter((x) => x.on).length;
     return foldCard('connect', 'connect-setup', [h('h2', {}, 'One-click connect'), h('span', { class: 'count' }, `${on}/${list.length} on`)],
       h('div', { class: 'card-body' },
-        h('p', { class: 'small' }, 'People connect these by signing in instead of pasting a key. Register Liftoff with each one (free), give it the callback address, then add its settings in Render.'),
+        h('p', { class: 'small' }, 'People connect these by signing in instead of pasting a key. Register Liftoff with each one (free), give it the callback address, then add its settings on the server.'),
         h('div', { class: 'rows' }, list.map((x) => h('div', { class: 'line', key: x.id },
           Board.serviceTile({ id: x.id, label: x.label }),
           h('div', { class: 'grow' },
@@ -1448,16 +1475,6 @@
     return h('div', { class: 'note-box gh-notice', role: 'status', key: 'fb-notice' }, icon('feedback'),
       h('span', { class: 'grow' }, `${unreadWord(n)} from people using Liftoff.`),
       h('button', { class: 'btn sm', type: 'button', onclick: openFeedbackPage }, 'Read feedback'));
-  }
-
-  function feedbackCard() {
-    const n = C.me.feedback?.unread || 0;
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Feedback'), n ? h('span', { class: 'count' }, n) : null, h('span', { class: 'end pill sm' }, 'Admin')),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'line' },
-          h('div', { class: 'grow' }, h('div', { class: 'small' }, `What people send with the Feedback button. ${n ? `${unreadWord(n)}.` : 'Nothing new.'}`)),
-          h('button', { class: 'btn', type: 'button', onclick: openFeedbackPage }, 'Open', icon('arrow')))));
   }
 
   // An admin deals with a message: done, back to new, or deleted.
@@ -1576,15 +1593,6 @@
     loadNews().then(repaint);
   };
 
-  function newsCard() {
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'What’s new'), h('span', { class: 'end pill sm' }, 'Admin')),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'line' },
-          h('div', { class: 'grow' }, h('div', { class: 'small' }, 'Tell everyone what changed, in a pop-up they see once.')),
-          h('button', { class: 'btn', type: 'button', onclick: openNewsPage }, 'Open', icon('arrow')))));
-  }
-
   // The form's button shows the pop-up as people will see it; publishing is a button on that.
   function previewNews(e) {
     e.preventDefault();
@@ -1669,15 +1677,6 @@
     go('records');
     loadRecords(true).then(repaint);
   };
-
-  function recordsCard() {
-    return h('section', { class: 'card narrow' },
-      h('div', { class: 'card-head' }, h('h2', {}, 'Run records'), h('span', { class: 'end pill sm' }, 'Admin')),
-      h('div', { class: 'card-body' },
-        h('div', { class: 'line' },
-          h('div', { class: 'grow' }, h('div', { class: 'small' }, `How every run on this server went: success rates by stack and step, what a step really costs in dollars, and the notes ${ai()} learns from. No names, code or keys.`)),
-          h('button', { class: 'btn', type: 'button', onclick: openRecords }, 'Open', icon('arrow')))));
-  }
 
   const OUTCOME_WORD = { ...RUN_WORD, running: 'Still going' };
   const rate = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '–');
@@ -2615,7 +2614,7 @@
         recent.length ? h('details', { class: 'watch-history' },
           h('summary', {}, `Fixed recently (${recent.length})`),
           h('ul', {}, recent.map((i) => h('li', { key: i.id }, h('span', { class: 'grow' }, i.title), h('span', { class: 'small' }, `${shortDay(i.openedAt)}, ${span(i.openedAt, i.closedAt)}`))))) : null,
-        h('p', { class: 'small watch-alerts' }, C.me?.alerts?.channel ? `Alerts go to ${C.me.alerts.channel.label}.` : 'Get alerts in Slack or Discord: ', C.me?.alerts?.channel ? null : h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'add a webhook in Account settings')),
+        h('p', { class: 'small watch-alerts' }, C.me?.alerts?.channel ? `Alerts go to ${C.me.alerts.channel.label}.` : 'Get alerts in Slack or Discord: ', C.me?.alerts?.channel ? null : h('button', { class: 'link', type: 'button', onclick: () => openSettings('alerts') }, 'add a webhook in Account settings')),
         prBlock(),
         checkupBlock(),
         h('div', { class: 'row' },
@@ -2992,7 +2991,7 @@
             h('div', { class: 'small mono' }, 'checkout.session.completed, checkout.session.async_payment_succeeded, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted, charge.refunded, charge.dispute.created, charge.dispute.updated, charge.dispute.closed'))),
         h('li', { key: 'portal' }, 'In Stripe, open Settings, Billing, Customer portal and save it once, so Pro’s Billing button opens.'),
         h('li', { key: 'prices' }, 'Prices: ', code('LIFTOFF_PASS_USD'), ` (now ${usd0(o.passUsd || 99)}), `, code('LIFTOFF_WATCH_USD'), o.watchUsd ? ` (now ${usd0(o.watchUsd)}; 0 stops offering it), ` : ' (0 now, so Watch isn’t offered), ', code('LIFTOFF_PRO_USD'), ` (now ${usd0(o.proUsd || 29)}) and `, code('LIFTOFF_DONE_USD'), o.doneUsd ? ` (now ${usd0(o.doneUsd)}).` : ' (not set, so Done for you stays off).'),
-        h('li', { key: 'legal' }, 'Before real payments, fill in the legal details: ', h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'Account settings, Legal pages'), '.')))
+        h('li', { key: 'legal' }, 'Before real payments, fill in the legal details: ', h('button', { class: 'link', type: 'button', onclick: () => openSettings('admin') }, 'Account settings, Admin'), '.')))
       : null;
     return h('section', { class: 'card plan-off', key: 'plan-off' },
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Plan'), h('span', { class: 'pill sm warn' }, 'Payments off')),
@@ -3017,7 +3016,7 @@
       h('div', { class: 'card-head' }, h('h2', {}, 'Receipts')),
       h('div', { class: 'card-body' },
         h('p', { class: 'small' }, 'Every payment, with Stripe’s receipt, is under Purchases in Account settings. Runs only use the tokens on an app’s pass, so they never charge your card.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => go('settings') }, 'Open Purchases', icon('arrow')))));
+        h('div', { class: 'row' }, h('button', { class: 'btn quiet', type: 'button', onclick: () => openSettings('purchases') }, 'Open Purchases', icon('arrow')))));
     // Free and the small monthly plan first: most people find out whether
     // anyone wants their app before they pay for launch day.
     return Board.twoCols([freeCard(app), proCard(app)], [passCard(app), receipts]);
@@ -3638,9 +3637,9 @@
       news: { title: 'What’s new', render: newsView },
       run: { nav: 'apps', get title() { const a = appOf(C.slug); const kind = C.run?.fix?.length ? 'Fix run' : 'Launch run'; return a ? `${a.name} · ${kind}` : kind; }, render: runView, key: () => `${C.slug}:${C.loading ? 'loading' : C.run?.id || 'new'}` },
     },
-    // Your picture at the end of the top bar opens Account settings.
+    // Your picture at the end of the top bar opens your menu.
     // Beside it, Feedback: a message to the person who runs Liftoff.
-    topbarEnd: () => (C.me ? [h('button', { class: 'btn quiet top-fb', type: 'button', 'aria-label': 'Send feedback', title: 'Tell us what’s confusing, broken or missing', onclick: feedbackDialog }, icon('feedback'), h('span', {}, 'Feedback')), h('button', { class: 'top-me' + (state.view === 'settings' ? ' on' : ''), type: 'button', title: 'Account settings', 'aria-label': 'Account settings', onclick: () => go('settings') }, meAvatar(C.me.user))] : null),
+    topbarEnd: () => (C.me ? [h('button', { class: 'btn quiet top-fb', type: 'button', 'aria-label': 'Send feedback', title: 'Tell us what’s confusing, broken or missing', onclick: feedbackDialog }, icon('feedback'), h('span', {}, 'Feedback')), meMenu()] : null),
     appSource,
     notice: () => [githubNotice(), feedbackNotice()],
     // Under every page: the legal pages, What's new, and Send feedback again.
