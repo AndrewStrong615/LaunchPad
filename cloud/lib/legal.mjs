@@ -101,6 +101,8 @@ function facts(config) {
     runTokens: esc(num(toTokens(config.runBudgetUsd, rate))),
     days: esc(PRO_DAYS_WITH_PASS),
     checkups: config.checkups?.on !== false,
+    // The Helper chat (lib/help.mjs).
+    helper: config.help?.on !== false,
     // The ways in besides GitHub that are on (lib/signin.mjs).
     signin: (() => {
       const g = config.signin || {};
@@ -290,6 +292,7 @@ function privacy(f) {
       item('Your apps', 'The code you import from GitHub or a zip, what the scan and checks find, the Flight Board’s steps, tasks, notes and settings, and your app’s live address.'),
       item('Keys for the services you connect', `Encrypted on our server (AES-256-GCM) and never sent back to your browser. For the services Liftoff lists, a copy goes into a vault of your own at our AI provider so runs can use them: the sandbox only sees a placeholder, and the real key is added on the way to that service. Keys for services you add yourself stay on our server.`),
       item(`Runs with ${f.ai}`, `What you write to ${f.ai} and what it does: its messages, questions, the steps you approve, the changes it makes and the files it hands back.`),
+      f.helper ? item('The Helper', `What you write in the Helper chat goes to Anthropic, our AI provider, to answer you, with the last few messages, what Liftoff shows about your apps (like their names, steps, checks, to-dos, connected services and latest run), and the last error on your screen. Text that looks like a key is taken out first. We don’t save the chat. We count your messages for the day, to keep to the daily limit.`) : null,
       item('Run records', `For every run we keep a record without you in it: the stack, how each step went, which checks passed, the cost, the errors, short notes ${f.ai} writes about what went wrong and what fixed it, and when the app was first certified. It has no name, app name, repository, code, keys or chat, and links, emails, addresses and key-like text are taken out of its error messages and notes. The app appears only as a code that can’t be traced back once your account is gone. We use these records to make Liftoff better: ${f.ai} gets the notes from your app’s earlier runs, and a note we have read and approved can help runs on other apps built the same way, without anything that points to you or your app.`),
       item('The purchase test', 'Liftoff’s test browser signs up on your app’s test deploy with a made-up address (liftoff+…@example.com), pays with Stripe’s test card, and takes a screenshot of each step. We keep the last 5 tests.'),
       item('Watching', 'Your live site’s answers to uptime checks, the results of the daily checks, incidents, your site’s HTTPS certificate and your domain’s public registration details, and, if you turn it on, what Liftoff found in your pull requests.'),
@@ -314,9 +317,9 @@ function privacy(f) {
     p('Only what each needs to do its part:'),
     ul([
       f.hostedBy === 'Cloudflare'
-        ? item('Cloudflare', `hosts Liftoff’s server and its data. It also keeps a record of ${f.ai}’s runs for seven days: times, token counts, and which launch steps, model and tools they used, never messages or code.`)
+        ? item('Cloudflare', `hosts Liftoff’s server and its data. It also keeps a record of ${f.ai}’s runs${f.helper ? ' and the Helper’s answers' : ''} for seven days: times, token counts, and which launch steps, model and tools they used, never messages or code.`)
         : item('Render', 'hosts Liftoff’s server and its disk, in the United States.'),
-      item('Anthropic', `our AI provider. It runs ${f.ai} in sandboxes it hosts and keeps the vault for your keys, and it doesn’t train its models on this data.`),
+      item('Anthropic', `our AI provider. It runs ${f.ai} in sandboxes it hosts${f.helper ? ', answers in the Helper chat' : ''} and keeps the vault for your keys, and it doesn’t train its models on this data.`),
       item('GitHub', 'for sign-in, and for your repositories when you use them with Liftoff.'),
       f.signin.google ? item('Google', 'for sign-in, if you use it.') : null,
       f.signin.apple ? item('Apple', 'for sign-in, if you use it.') : null,

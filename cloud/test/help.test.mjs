@@ -255,6 +255,12 @@ test('page details: what a person sees, in a few lines', () => {
   assert.match(s, /not certifiable yet \(The live site answers\)/);
   assert.match(s, /Purchase test: not run yet; can't start yet: Connect a Stripe test key first\./);
   assert.match(s, /Alerts: no alert channel set/);
+  // Payments off: what's free, and whether this person can start runs.
+  const off = (pilot) => pageContext({ where: { view: 'app', tab: 'plan' }, app: { ...app, cloud: { ...app.cloud, pass: { enabled: false } } }, account: { payments: false, pilot } });
+  assert.match(off('closed'), /Payments are off on this server: the purchase test, reports and watching are free\. Runs aren't open to this person yet/);
+  assert.doesNotMatch(off('closed'), /everything is free|so runs/);
+  assert.match(off('beta'), /Runs are in a free beta/);
+  assert.match(off('open'), /Runs are free for this person/);
   assert.equal(hideKeys('rk_live_abcdefghij and whsec_abcdefghijklmnop'), '[key removed] and [key removed]');
   assert.equal(hideKeys('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----'), '[key removed]');
 });

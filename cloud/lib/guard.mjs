@@ -330,6 +330,18 @@ export class Guard {
     return this.lockOn && !admin && !this.ctx.billing?.free(uid);
   }
 
+  // Who can start a run today, for what the pages say: 'paid' (real payments
+  // are on), 'beta', 'closed' (only admins and free logins) or 'open'.
+  get pilot() {
+    return this.liveMoney ? 'paid' : this.betaOn ? 'beta' : this.lockOn ? 'closed' : 'open';
+  }
+
+  // The same for one person: admins and free logins aren't held to the lock or the beta.
+  pilotFor(uid) {
+    const all = this.pilot;
+    return (all === 'closed' && !this.locked(uid)) || (all === 'beta' && !this.onBeta(uid)) ? 'open' : all;
+  }
+
   // A run on the free beta: someone who's only let in because the beta is on.
   onBeta(uid, admin = this.isAdmin(uid)) {
     return this.betaOn && !admin && !this.ctx.billing?.free(uid);

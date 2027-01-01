@@ -316,6 +316,11 @@ test('in production, runs and check-ups wait for live payments, except for admin
   // Payments off: everything would be free, so only the team runs.
   assert.throws(() => ctx.guard.admit(other.uid, {}), (e) => e.status === 402 && /open once payments are live/.test(e.message));
   assert.match((await other.get('/api/me')).body.ai.why, /open once payments are live/);
+  // What the Plan tab, the tour and the Helper say about runs follows the same lock.
+  const says = async (who) => (await who.get('/api/me')).body.pilot;
+  assert.deepEqual(await says(other), { you: 'closed', all: 'closed' });
+  assert.deepEqual(await says(s.me), { you: 'open', all: 'closed' });
+  assert.deepEqual(await says(tester), { you: 'open', all: 'closed' });
   assert.equal(ctx.guard.admit(s.uid, {}).free, true, 'an admin can run');
   assert.equal(ctx.guard.admit(tester.uid, {}).free, true, 'a free login can run, with the per-person limit');
   // A check-up on a stranger's app is a run too.
@@ -326,20 +331,25 @@ test('in production, runs and check-ups wait for live payments, except for admin
   assert.equal(ctx.billing.enabled, true);
   assert.throws(() => ctx.guard.admit(other.uid, {}), /payments are live/);
   assert.equal((await s.me.get('/api/records')).body.guard.locked, true);
+  assert.equal((await says(other)).you, 'closed');
   // Live: open to people who pay, and those runs aren't free.
   ctx.config.billing.secretKey = 'sk_live_123';
   assert.deepEqual(ctx.guard.admit(other.uid, {}), { budgetUsd: 15, free: false });
   assert.equal(ctx.guard.admit(tester.uid, {}).free, true);
   assert.equal((await s.me.get('/api/records')).body.guard.locked, false);
+  assert.deepEqual(await says(other), { you: 'paid', all: 'paid' });
 
   // LIFTOFF_OPEN_RUNS opens them before payments are live.
   ctx.config.billing.secretKey = null;
   ctx.config.guard.openRuns = true;
   assert.equal(ctx.guard.admit(other.uid, {}).free, true);
+  assert.deepEqual(await says(other), { you: 'beta', all: 'beta' });
+  assert.equal((await says(s.me)).you, 'open');
   // Off production (local, tests), nothing is locked.
   ctx.config.guard.openRuns = false;
   ctx.config.production = false;
   assert.equal(ctx.guard.admit(other.uid, {}).free, true);
+  assert.equal((await says(other)).you, 'open');
 });
 
 test('LIFTOFF_AI=0 turns runs and help off', async (t) => {

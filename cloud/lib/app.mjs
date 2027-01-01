@@ -629,7 +629,12 @@ export function createApp(ctx) {
 
   async function api(req, res, url, user, sid) {
     const uid = user.id;
-    const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent).slice(1);
+    let parts;
+    try {
+      parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent).slice(1);
+    } catch {
+      throw new HttpError(400, 'That address isn’t valid.');
+    }
     const M = req.method;
     // A GET answer carries its tag, so a background refresh that finds
     // nothing new gets 304 (lib/http.mjs sendTagged).
@@ -646,6 +651,8 @@ export function createApp(ctx) {
         // problem: GitHub turned down every token Liftoff has ('signin' or 'token', lib/github-auth.mjs).
         github: { signedIn: !!secrets.github, token: !!githubToken(store, uid), oauth: github.oauthEnabled, scope: secrets.github ? secrets.githubScope || '' : null, problem: githubProblem(store, uid) },
         ai: ready,
+        // Whether runs are open to this person, and to everyone else: paid, beta, closed or open (lib/guard.mjs).
+        pilot: { you: ctx.guard.pilotFor(uid), all: ctx.guard.pilot },
         // The ways in besides GitHub this server has (lib/signin.mjs).
         signin: ctx.signin.options(),
         tiers: meTiers(uid),
@@ -689,6 +696,7 @@ export function createApp(ctx) {
         account: {
           github: gh === 'signin' ? 'GitHub turned down the sign-in, so they need to sign in to GitHub again' : gh === 'token' ? 'GitHub turned down their token, so they need a new one on Accounts' : store.getSecrets(uid).github ? 'signed in' : 'not signed in with GitHub',
           payments: ctx.billing.enabled,
+          pilot: ctx.guard.pilotFor(uid),
           alerts: !!ctx.alerts.view(uid).channel,
         },
       }));
