@@ -25,7 +25,8 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
   - **Live tab**: *Watching* (uptime and daily checks), *Deployments* with the live address, and *Pulse*.
   - **Plan tab**: what's free, the monthly plans (Watch and Pro), the Launch Pass and Done for you.
   - **Settings tab**: the accounts this app uses, the app's service settings (under Advanced) and *Remove app*.
-- **Account settings** (your picture at the foot of the sidebar, or top right on a phone): appearance, the mode runs start in, connections, alerts, the weekly digest, purchases and receipts, signing out, deleting your account, and *Start tour*.
+- **Your picture** (top right): point at it or press it for a menu with each part of Account settings, *What's new* and *Sign out*.
+- **Account settings**, in tabs: [Account](#!settings) (connections, signing out, deleting your account), [Preferences](#!settings/preferences) (theme, the mode runs start in, celebrations, *Start tour*), [Alerts](#!settings/alerts) (Slack or Discord, the weekly digest) and, when payments are on, [Purchases](#!settings/purchases) (what you bought, receipts).
 
 ## Adding an app
 
@@ -75,7 +76,7 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 - Press *Run with {assistant}* (top of the app page). Pick the steps (or all that are left), a mode, add a note if you like, and start.
 - A step that waits on unfinished steps needs them in the same run: ticking it ticks them too, and unticking a step unticks the ones that wait on it. {assistant} can't start a step before the steps it waits on are done or skipped.
-- **Modes**: *Cruise* (the default) is quick and light on tokens, right for most steps. *Boost* thinks harder, for steps that got stuck, and uses about twice the tokens. Your default mode is in Account settings.
+- **Modes**: *Cruise* (the default) is quick and light on tokens, right for most steps. *Boost* thinks harder, for steps that got stuck, and uses about twice the tokens. Your default mode is in Account settings, Preferences.
 - {assistant} works on a copy of your code. You see its messages and what it runs. It asks before anything that spends money, changes DNS, goes live, submits to a store or deletes something; questions and approvals show as cards in the run. You can leave and come back.
 - **Budget**: each run asks before going past {runTokens}. A run that reaches it pauses at budget: press *Add {topUpTokens} and continue*, or stop it.
 - **When it ends**: apps from GitHub get a branch and a draft pull request to review and merge. Zip apps get a patch and an updated zip to download. Nothing reaches your live app until you merge or deploy it.
@@ -126,7 +127,8 @@ Liftoff Cloud gets an app ready for real users. You add your app, Liftoff scans 
 
 ## Your account
 
-- **Account settings**: Light, Dark or Match device; your default mode; connections (GitHub); alerts and digest; purchases; sign out here or everywhere else; *Start tour* to see the welcome tour again.
+- **Sign out**: in the menu under your picture, top right. To sign out everywhere else, open Account settings, Account, *Sign out others*.
+- **Theme, default mode and the welcome tour**: Account settings, Preferences.
 - **Delete account** (Account settings): type your GitHub login to confirm. It removes your apps, code, run history and keys, ends Pro plans, and takes back Liftoff's GitHub access. Stop running runs first.
 - Legal pages: [/privacy](/privacy), [/terms](/terms), [/refunds](/refunds). How launches with Liftoff go, by stack: [/results](/results). A sample launch report for a made-up app, open without signing in: [/sample](/sample).
 

@@ -659,6 +659,8 @@ export function createApp(ctx) {
         limits: { uploadMb: Math.round(config.maxUploadBytes / 1048576), runBudgetTokens: tokens(config.runBudgetUsd), topUpTokens: tokens(10), maxRuns: config.maxRunsPerUser },
         settings: CONFIG_KEYS,
         admin: ctx.records.isAdmin(user),
+        // Payments on: Account settings has a Purchases tab.
+        payments: ctx.billing.enabled,
         // Admins see which details Liftoff's own legal pages still need.
         legal: ctx.records.isAdmin(user) ? { missing: legalMissing(config), payments: ctx.billing.enabled } : null,
         // Admins see which services have one-click connect, and what to register for the rest.

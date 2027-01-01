@@ -209,3 +209,22 @@ test('deleting a GitHub account takes back Liftoff Cloud\'s access on GitHub', a
   assert.equal(r.body.prefs.theme, 'system');
   assert.ok(!userDirs(srv).includes(uid));
 });
+
+test('settings open on a tab by address, and the menu under your picture has them and Sign out', async (t) => {
+  const read = (f) => fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8');
+  const js = read('public/cloud.js');
+  assert.deepEqual([...js.matchAll(/\{ id: '(\w+)', label: '\w+', icon: '\w+', (?:on|count|cards):/g)].map((m) => m[1]), ['account', 'preferences', 'alerts', 'purchases', 'admin']);
+  assert.match(js, /class: 'me-group', method: 'post', action: '\/auth\/logout'/);
+  // Pointing opens it with a mouse only: a tap is a click.
+  assert.match(js, /const overMenu = \(e\) => \{ if \(e\.pointerType === 'mouse'\)/);
+  // An address like #!settings/alerts reaches a host page's tab.
+  assert.match(read('../dashboard/board.js'), /const \[view, tab\] = hash\.slice\(1\)\.split\('\/'\);/);
+
+  // Purchases shows only while payments are on.
+  const off = await startTest();
+  t.after(() => off.stop());
+  assert.equal((await (await signIn(off.base)).get('/api/me')).body.payments, false);
+  const on = await startTest({ env: { LIFTOFF_STRIPE_SECRET_KEY: 'sk_test_x' } });
+  t.after(() => on.stop());
+  assert.equal((await (await signIn(on.base)).get('/api/me')).body.payments, true);
+});

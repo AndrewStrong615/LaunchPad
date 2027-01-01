@@ -1626,7 +1626,7 @@ async function mutate(path, method, body) {
 function hashFor(view, slug, tab = 'launch') {
   if (view === 'app') return `#${encodeURIComponent(slug)}${tab && tab !== 'launch' ? `/${encodeURIComponent(tab)}` : ''}`;
   if (view === 'apps') return '#!apps';
-  return view === 'accounts' ? '#accounts' : HOOKS.views?.[view] ? `#!${view}` : '#';
+  return view === 'accounts' ? '#accounts' : HOOKS.views?.[view] ? `#!${view}${tab && tab !== 'launch' ? `/${encodeURIComponent(tab)}` : ''}` : '#';
 }
 
 function readHash() {
@@ -1635,7 +1635,12 @@ function readHash() {
   state.tab = 'launch';
   if (hash === 'accounts') state.view = 'accounts';
   else if (hash === '!apps') state.view = 'apps';
-  else if (hash.startsWith('!') && HOOKS.views?.[hash.slice(1)]) state.view = hash.slice(1);
+  else if (hash.startsWith('!') && HOOKS.views?.[hash.slice(1).split('/')[0]]) {
+    // A host's page can have tabs too (Account settings: #!settings/alerts).
+    const [view, tab] = hash.slice(1).split('/');
+    state.view = view;
+    state.tab = tab || 'launch';
+  }
   else if (hash && !hash.startsWith('!')) {
     // App slugs never hold a slash, so what follows one is the tab.
     const [slug, tab] = hash.split('/');
@@ -1648,7 +1653,7 @@ function readHash() {
 function go(view, slug = null, tab = 'launch') {
   state.view = view;
   state.selected = slug;
-  state.tab = view === 'app' ? tab || 'launch' : 'launch';
+  state.tab = tab || 'launch';
   const hash = hashFor(view, slug, state.tab);
   if (hash !== (location.hash || '#')) history.pushState(null, '', hash);
   render();
