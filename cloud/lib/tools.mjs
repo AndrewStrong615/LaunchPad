@@ -104,7 +104,7 @@ const ID_LIKE = /^[\w.-]{1,100}$/;
 // Settings are interpolated into API URLs that carry the user's keys, so they
 // are checked here: a setting can never send a key to another host.
 export function validateSetting(key, value) {
-  if (!CONFIG_KEYS[key]) throw new HttpError(400, `Unknown setting "${key}"`);
+  if (!Object.hasOwn(CONFIG_KEYS, key)) throw new HttpError(400, `Unknown setting "${key}"`);
   const v = String(value ?? '').trim();
   if (!v) return '';
   const bad = (why) => {

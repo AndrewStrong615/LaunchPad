@@ -45,7 +45,7 @@ export const AREAS = [
 // visitor can start a run (paid, beta, closed or open).
 export function offerOf({ billing, guard }) {
   const paid = guard.liveMoney;
-  return { paid, extras: !billing.enabled, pilot: paid ? 'paid' : guard.betaOn ? 'beta' : guard.lockOn ? 'closed' : 'open' };
+  return { paid, extras: !billing.enabled, pilot: guard.pilot };
 }
 
 function picture() {

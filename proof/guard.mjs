@@ -8,10 +8,9 @@
 import http from 'node:http';
 import net from 'node:net';
 import dns from 'node:dns/promises';
-import { isBlockedAddress } from '../cloud/lib/safe-fetch.mjs';
+import { PRIVATE_NAME, isBlockedAddress } from '../cloud/lib/safe-fetch.mjs';
 
 const PORTS = new Set([80, 443]);
-const PRIVATE_NAME = /(^|\.)(localhost|local|internal|intranet|lan|home\.arpa)$/;
 
 class Blocked extends Error {}
 

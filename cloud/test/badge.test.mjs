@@ -61,7 +61,7 @@ test("without watching, a certified badge lasts 30 days after its report, then c
     assert.equal(b.certified, true);
     assert.equal(b.live, false);
     assert.equal(b.until, new Date(Date.parse(r.latest.at) + 30 * DAY).toISOString());
-    assert.match(await svg(r), /launch certified · \d{1,2} \w{3} 2026/);
+    assert.match(await svg(r), /launch certified · \d{1,2} \w{3} \d{4}/);
     assert.doesNotMatch(await page(r.latest.url), /class="since/, 'nothing to add while the report is fresh');
 
     age(31);

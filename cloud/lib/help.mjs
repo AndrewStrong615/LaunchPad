@@ -206,15 +206,23 @@ export function pageContext({ where = {}, app = null, apps = [], account = {}, e
   if (apps.length) L.push(`Their apps: ${listOf(apps.map((a) => `[${tidy(a.name, 40)}](#${encodeURIComponent(a.slug)}) ${a.checksDone}/${a.checksTotal} checks`), 10)}.`);
   else L.push('Their apps: none yet.');
   if (account.github) L.push(`GitHub: ${account.github}.`);
-  if (account.payments !== undefined) L.push(account.payments ? 'Payments are on: runs, the purchase test and reports need a Launch Pass.' : 'Payments are off on this server: everything is free.');
+  if (account.payments !== undefined) L.push(`${account.payments ? 'Payments are on: runs, the purchase test and reports need a Launch Pass.' : 'Payments are off on this server: the purchase test, reports and watching are free.'} ${RUNS_WORD[account.pilot] || ''}`.trim());
   if (account.alerts !== undefined) L.push(`Alerts: ${account.alerts ? 'a Slack or Discord channel is set' : 'no alert channel set'}.`);
   if (error) L.push(`Message on their screen just now: ${quote(error)}`);
   return `Page details (what this person sees right now):\n${L.join('\n')}`;
 }
 
+// Whether this person can start runs with the coding agent (lib/guard.mjs pilotFor).
+// With payments on, the Launch Pass line says it.
+const RUNS_WORD = {
+  closed: "Runs aren't open to this person yet: they open once payments are live. Don't say runs are free.",
+  beta: 'Runs are in a free beta, with a small share for each person.',
+  open: 'Runs are free for this person.',
+};
+
 function passLine(p) {
   if (!p) return 'Launch Pass: unknown.';
-  if (!p.enabled) return 'Launch Pass: payments are off, so runs, the purchase test and reports are free.';
+  if (!p.enabled) return 'Launch Pass: not on sale, payments are off. The purchase test, reports and watching are free meanwhile.';
   if (p.free) return 'Launch Pass: this account gets every pass free.';
   if (p.pass) return `Launch Pass: active, ${tokens(p.pass.tokens?.left ?? p.pass.tokens)} left.`;
   if (p.revoked) return `Launch Pass: taken back (${p.revoked.open ? 'a payment dispute is open' : 'the payment was refunded'}).`;

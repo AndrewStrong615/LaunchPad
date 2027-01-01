@@ -407,6 +407,12 @@
     C.ob.step = Math.min(Math.max(saved?.ob | 0, 0), OB_STEPS.length - 1);
     obSave();
   }
+  // Back, Forward, or an address typed in: the admin pages read their own data.
+  function popped(saved) {
+    obPopped(saved);
+    const load = { records: loadRecords, feedback: loadFeedback, news: loadNews }[state.view];
+    if (load) load().then(repaint);
+  }
   function obStart(hello) {
     C.ob = obFresh();
     C.ob.hello = hello === true && party();
@@ -654,7 +660,11 @@
     const watchUsd = p?.enabled ? p.watch?.usd : p?.off?.watchUsd;
     const watchPriced = !!p?.enabled && !p.free && !!watchUsd;
     const list = (items) => h('ul', { class: 'pass-list' }, items.map((x) => h('li', { key: x }, icon('check'), h('span', {}, x))));
-    const status = !p || !p.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Included on this server')
+    // Payments off: what's true of runs today (lib/guard.mjs pilotFor).
+    const runs = C.me?.pilot?.you;
+    const status = !p?.enabled && runs === 'closed' ? h('span', { class: 'small' }, `Not on sale yet. Runs with ${ai()} open once payments are on. The purchase test and reports are free until then.`)
+      : !p?.enabled && runs === 'beta' ? h('span', { class: 'small' }, `Not on sale yet. Runs with ${ai()} are in a free beta, with a small share for each person. The purchase test and reports are free too.`)
+      : !p || !p.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Free for now')
       : p.free ? h('span', { class: 'pill good' }, icon('check'), 'Included with your account')
         : p.pass ? h('span', { class: 'pill good' }, icon('check'), `Active for ${app.name}`)
           : h('span', { class: 'small' }, `Get it on ${app.name}’s page when you’re ready to launch.`);
@@ -670,7 +680,7 @@
           h('div', { class: 'plan-top' }, h('h2', {}, 'Watch'), watchPriced ? h('span', { class: 'plan-price' }, h('b', {}, usd0(watchUsd)), h('span', {}, ' a month')) : h('span', { class: 'pill sm' }, 'Monthly')),
           h('p', { class: 'small' }, 'Apps change every week. Liftoff keeps checking yours.'),
           list(['Every check again each day, leaked keys included', 'The live site every few minutes', 'Alerts in Slack or Discord when something breaks', 'Cancel any time']),
-          h('div', { class: 'plan-foot' }, !p?.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Included on this server')
+          h('div', { class: 'plan-foot' }, !p?.enabled ? h('span', { class: 'pill good' }, icon('check'), 'Free for now')
             : p.free ? h('span', { class: 'pill good' }, icon('check'), 'Included with your account')
               : h('span', { class: 'small' }, 'Start it on the Plan tab once the app is live.'))) : null,
         h('section', { class: 'card ob-plan pass' },
@@ -2953,10 +2963,16 @@
         agreeTo));
   }
 
-  // Payments off on this server (no LIFTOFF_STRIPE_SECRET_KEY): everything is
-  // free, and the tab says so instead of hiding. Admins see how to turn it on.
+  // Payments off on this server (no LIFTOFF_STRIPE_SECRET_KEY): the tab says
+  // what's free meanwhile instead of hiding. Admins see how to turn them on.
   function planOffCard(app) {
     const o = app.cloud?.pass?.off || {};
+    // Whether runs are open to you, and to everyone else (lib/guard.mjs).
+    const { you, all } = C.me?.pilot || {};
+    const free = 'the purchase test, launch reports and the badge, and watching';
+    const now = you === 'closed' ? `Until they are, ${free} are free for ${app.name}. Runs with ${ai()} open once payments are on.`
+      : you === 'beta' ? `Until they are, ${free} are free for ${app.name}. Runs with ${ai()} are in a free beta, with a small share for each person.`
+        : `Until they are, ${app.name} gets everything free: runs with ${ai()}, ${free}.${C.me?.admin && all === 'closed' ? ' Other people can’t start runs until payments are on.' : ''}`;
     const price = (n, how) => (n ? `${usd0(n)} ${how}` : null);
     const sells = [
       o.watchUsd ? ['activity', 'Watch', price(o.watchUsd, 'a month per app'), 'Every check again each day, leaked keys included, the live site every few minutes, and alerts.'] : null,
@@ -2969,7 +2985,7 @@
     const setup = C.me?.admin ? h('div', { class: 'plan-setup' },
       h('div', { class: 'k' }, 'Turn payments on', h('span', { class: 'pill sm' }, 'Admin')),
       h('ol', { class: 'plan-steps' },
-        h('li', { key: 'key' }, 'In Stripe, test mode first, copy the secret key into ', code('LIFTOFF_STRIPE_SECRET_KEY'), ' (Render, Environment).'),
+        h('li', { key: 'key' }, 'In Stripe, test mode first, copy the secret key into ', code('LIFTOFF_STRIPE_SECRET_KEY'), ', in the server’s settings.'),
         h('li', { key: 'hook' }, 'Add a webhook endpoint at ', h('span', { class: 'copy-row' }, code(webhook), h('button', { class: 'btn quiet sm', type: 'button', 'aria-label': 'Copy the webhook address', onclick: () => Board.copy(webhook) }, icon('copy'))),
           ' and copy its signing secret into ', code('LIFTOFF_STRIPE_WEBHOOK_SECRET'), '.',
           h('details', { class: 'plan-events' }, h('summary', {}, 'Events to send'),
@@ -2977,11 +2993,11 @@
         h('li', { key: 'portal' }, 'In Stripe, open Settings, Billing, Customer portal and save it once, so Pro’s Billing button opens.'),
         h('li', { key: 'prices' }, 'Prices: ', code('LIFTOFF_PASS_USD'), ` (now ${usd0(o.passUsd || 99)}), `, code('LIFTOFF_WATCH_USD'), o.watchUsd ? ` (now ${usd0(o.watchUsd)}; 0 stops offering it), ` : ' (0 now, so Watch isn’t offered), ', code('LIFTOFF_PRO_USD'), ` (now ${usd0(o.proUsd || 29)}) and `, code('LIFTOFF_DONE_USD'), o.doneUsd ? ` (now ${usd0(o.doneUsd)}).` : ' (not set, so Done for you stays off).'),
         h('li', { key: 'legal' }, 'Before real payments, fill in the legal details: ', h('button', { class: 'link', type: 'button', onclick: () => go('settings') }, 'Account settings, Legal pages'), '.')))
-      : h('p', { class: 'small' }, 'Whoever runs this server turns payments on. If that’s you, add your GitHub login to LIFTOFF_ADMIN_LOGINS on the server to see how, here.');
+      : null;
     return h('section', { class: 'card plan-off', key: 'plan-off' },
       h('div', { class: 'card-head' }, icon('rocket'), h('h2', {}, 'Plan'), h('span', { class: 'pill sm warn' }, 'Payments off')),
       h('div', { class: 'card-body' },
-        h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, `Payments are off on this server, so ${app.name} gets everything free: runs with ${ai()}, the purchase test, launch reports and the badge, and watching.`)),
+        h('p', { class: 'note-box' }, icon('checkCircle'), h('span', {}, h('b', {}, 'Payments aren’t on yet. '), now)),
         h('div', { class: 'k' }, 'What people buy once payments are on'),
         h('div', { class: 'rows plan-sells' }, sells.filter(Boolean).map(([ic, name, cost, what]) => h('div', { class: 'line', key: name },
           h('span', { class: 'tile' }, icon(ic)),
@@ -3706,7 +3722,7 @@
     stepsHeadEnd: (app) => [h('span', { class: 'sub steps-by' }, `${ai()}, the coding agent, can do these`),
       h('button', { class: 'btn', title: pilotDoes(), onclick: () => openRun(app.slug) }, pilotMark(), `Run with ${ai()}`)],
     deploysFoot: liveForm,
-    popstate: obPopped,
+    popstate: popped,
     afterRender: () => {
       document.body.classList.toggle('ob-on', state.view === 'welcome');
       // A new account with no apps starts on the welcome tour, once.

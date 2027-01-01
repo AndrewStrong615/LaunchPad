@@ -51,19 +51,19 @@ test('what it says about the checks comes from the catalog and the sample report
 });
 
 test('it only offers what a visitor can do today', () => {
-  const offer = (enabled, g) => offerOf({ billing: { enabled }, guard: { liveMoney: false, betaOn: false, lockOn: false, ...g } });
-  assert.deepEqual(offer(true, { liveMoney: true }), PAID);
+  const offer = (enabled, g) => offerOf({ billing: { enabled }, guard: { liveMoney: false, pilot: 'open', ...g } });
+  assert.deepEqual(offer(true, { liveMoney: true, pilot: 'paid' }), PAID);
 
   const paid = html(PAID);
   assert.match(paid, /\$99<\/b>.*\$9<\/b>.*\$29<\/b>/s);
   assert.doesNotMatch(paid, /Not on sale yet|Payments aren’t on yet|Done for you/);
 
-  const off = html(offer(false, { lockOn: true }));
+  const off = html(offer(false, { pilot: 'closed' }));
   assert.match(off, /Not on sale yet/);
   assert.match(off, /watching are free too\. Pilot’s runs open once payments are on/);
   assert.doesNotMatch(off, /or have Pilot fix it/);
-  assert.match(html(offer(true, { lockOn: true })), /The free scan and checks work today\. Pilot’s runs open/, 'a test key: nothing extra is free');
-  assert.match(html(offer(false, { betaOn: true })), /runs are in a free beta/);
+  assert.match(html(offer(true, { pilot: 'closed' })), /The free scan and checks work today\. Pilot’s runs open/, 'a test key: nothing extra is free');
+  assert.match(html(offer(false, { pilot: 'beta' })), /runs are in a free beta/);
 
   const env = { LIFTOFF_PASS_USD: '79', LIFTOFF_WATCH_USD: '0', LIFTOFF_DONE_USD: '499' };
   const own = html(PAID, { env });

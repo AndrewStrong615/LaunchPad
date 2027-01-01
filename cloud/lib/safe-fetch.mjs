@@ -22,21 +22,45 @@ function v4Blocked(ip) {
   );
 }
 
+// An IPv6 address as its eight numbers, however it was written (::1, a
+// dotted IPv4 tail, leading zeros). null when it isn't one.
+function v6Groups(ip) {
+  let host;
+  try {
+    host = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const [head, tail] = host.split('::').map((s) => s.split(':').filter(Boolean));
+  const all = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  return all.map((g) => parseInt(g, 16));
+}
+
+const v4In = (hi, lo) => [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
+
 export function isBlockedAddress(ip) {
   const kind = net.isIP(ip);
   if (kind === 4) return v4Blocked(ip);
-  if (kind !== 6) return true;
-  const low = ip.toLowerCase();
-  const mapped = low.match(/^(?:::ffff:|::ffff:0:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return v4Blocked(mapped[1]);
-  if (low === '::' || low === '::1') return true;
-  const first = parseInt(low.split(':')[0] || '0', 16);
-  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
+  const g = kind === 6 ? v6Groups(ip) : null;
+  if (!g) return true;
+  // IPv4 inside IPv6 is judged by its IPv4 address: ::a.b.c.d (:: and ::1
+  // too), ::ffff:a.b.c.d, ::ffff:0:a.b.c.d, 64:ff9b::a.b.c.d and 2002:abcd::.
+  const zeros = (from, to) => g.slice(from, to).every((x) => x === 0);
+  if (zeros(0, 4) && ((g[4] === 0 && (g[5] === 0 || g[5] === 0xffff)) || (g[4] === 0xffff && g[5] === 0))) return v4Blocked(v4In(g[6], g[7]));
+  if (g[0] === 0x64 && g[1] === 0xff9b) return zeros(2, 6) ? v4Blocked(v4In(g[6], g[7])) : true;
+  if (g[0] === 0x2002) return v4Blocked(v4In(g[1], g[2]));
+  // Teredo, unique local, link-local, the old site-local, and multicast.
+  return (g[0] === 0x2001 && g[1] === 0) || (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xff80) === 0xfe80 || (g[0] & 0xff00) === 0xff00;
 }
 
-// A dns lookup that refuses private addresses; also used for raw TLS
+// Names that only mean something inside a network, like the host's own
+// *.liftoff.internal (cloudflare/worker.mjs). Also used by proof/guard.mjs.
+export const PRIVATE_NAME = /(^|\.)(localhost|local|internal|intranet|lan|home\.arpa)\.?$/i;
+
+// A dns lookup that refuses private names and addresses; also used for raw TLS
 // connections (lib/watch.mjs reads certificates with it).
 export function guardedLookup(hostname, options, callback) {
+  if (PRIVATE_NAME.test(hostname)) return process.nextTick(callback, Object.assign(new Error(`${hostname} is a private address`), { code: 'EBLOCKED' }));
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err);
     const bad = addresses.find((a) => isBlockedAddress(a.address));
