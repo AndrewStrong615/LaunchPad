@@ -308,8 +308,10 @@ export function disconnectUserAccount(store, uid, id) {
   store.saveSecrets(uid, secrets);
 }
 
-// Decrypted keys for server-side checks (verify, Pulse), optionally only some accounts.
-export function userEnv(store, uid, only = null) {
+// Decrypted keys for server-side checks (verify, Pulse), optionally only some
+// accounts. A key that can't be read is left out, so it doesn't hold up the
+// others; strict throws instead, for work that can't go on without it.
+export function userEnv(store, uid, only = null, { strict = false } = {}) {
   const secrets = store.getSecrets(uid);
   const env = {};
   for (const [id, rec] of Object.entries(secrets.accounts)) {
@@ -317,7 +319,9 @@ export function userEnv(store, uid, only = null) {
     for (const [k, box] of Object.entries(rec.values || {})) {
       try {
         env[k] = store.decrypt(box);
-      } catch {}
+      } catch (e) {
+        if (strict) throw e;
+      }
     }
   }
   return env;

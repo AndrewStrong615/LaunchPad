@@ -130,6 +130,8 @@ Liftoff Cloud charges once per app for the parts that cost money to run or that 
 - **Free accounts**: GitHub logins in `LIFTOFF_FREE_LOGINS` get every pass free (for the team and testers).
 - **Records**: passes live in `users/<uid>/billing.json` and go when the account is deleted. Every checkout and payment is also appended to `<data>/billing/log.jsonl` (user id, app, Stripe session, amount; no names or emails) for the books and the free-scan-to-pass numbers.
 
+When an event can't be handled, Stripe gets an error and sends it again for about three days. Admins hear about it, at most once an hour, in their Slack or Discord channel (Account settings → Alerts) and, when sign-in emails are set up, at the address feedback goes to.
+
 To turn it on: in Stripe (test mode first), copy the secret key into `LIFTOFF_STRIPE_SECRET_KEY`; add a webhook endpoint at `https://<service>/billing/stripe-webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` (those three are for [Pro](#pro)), `charge.refunded`, `charge.dispute.created`, `charge.dispute.updated` and `charge.dispute.closed` (for [refunds and disputes](#refunds-and-disputes)) and copy its signing secret into `LIFTOFF_STRIPE_WEBHOOK_SECRET`. In test mode the card says so and Checkout takes the 4242 card. In Settings → Business → Public details, add the [terms and privacy links](#liftoffs-own-legal-pages) too: Stripe shows them at the foot of Checkout.
 
 ## Watch

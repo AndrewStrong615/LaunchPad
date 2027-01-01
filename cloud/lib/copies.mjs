@@ -283,7 +283,7 @@ export class Copies {
   // the copy was sent to.
   async paypalVerified(uid, rec, headers, ev) {
     const fetch = this.ctx.safeFetch;
-    const t = await this.paypalToken(fetch, userEnv(this.ctx.store, uid), rec.mode);
+    const t = await this.paypalToken(fetch, userEnv(this.ctx.store, uid, ['paypal'], { strict: true }), rec.mode);
     const body = {
       auth_algo: headers['paypal-auth-algo'],
       cert_url: headers['paypal-cert-url'],

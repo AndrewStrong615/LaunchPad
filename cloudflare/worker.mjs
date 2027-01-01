@@ -47,10 +47,11 @@ export default {
       console.error('Set LIFTOFF_CLOUD_SECRET (32+ characters) on this Worker.');
       return text(503, NOT_YET);
     }
-    // One address: www goes to the domain itself, where sign-ins live.
-    const { host, pathname, search } = new URL(request.url);
+    // One address: www goes to the domain itself, where sign-ins live, and
+    // http to https.
+    const { protocol, host, pathname, search } = new URL(request.url);
     const home = new URL(env.PUBLIC_URL || request.url);
-    if (host !== home.host) return Response.redirect(Object.assign(home, { pathname, search }).href, 308);
+    if (host !== home.host || protocol !== home.protocol) return Response.redirect(Object.assign(home, { pathname, search }).href, 308);
     return app(env).fetch(request);
   },
   // Every minute: keep the server running, so watching never stops.

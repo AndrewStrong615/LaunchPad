@@ -158,6 +158,10 @@ const idOf = (v) => (typeof v === 'string' ? v : typeof v?.id === 'string' ? v.i
 const isoOf = (unix) => (Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toISOString() : null);
 const dayOf = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+// Stripe didn't answer, or couldn't just now: the same request may go through
+// later. Any other 4xx is Stripe's final word.
+const worthRetrying = (e) => !(e?.stripeStatus >= 400 && e.stripeStatus < 500) || e.stripeStatus === 409 || e.stripeStatus === 429;
+
 // Stripe's webhook signature: t=<unix>,v1=<hex hmac of "<t>.<body>">.
 export function checkStripeSignature(secret, header, raw, now = Date.now()) {
   const parts = {};
@@ -179,6 +183,7 @@ export class Billing {
     this.ctx = ctx;
     this.cfg = ctx.config.billing;
     this.fetch = fetch;
+    this.told = {}; // when admins last heard about each kind of payment trouble
   }
 
   get enabled() {
@@ -217,7 +222,7 @@ export class Billing {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.appendFileSync(path.join(dir, 'log.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 });
     } catch (e) {
-      console.error('[liftoff-cloud] billing log:', e.message);
+      this.notifyAdmins('books', 'A line for the payment books couldn’t be saved. The payment itself isn’t affected.', e);
     }
   }
 
@@ -490,7 +495,7 @@ export class Billing {
     if (missingOk && res.status === 404) return null;
     if (!res.ok) {
       console.error(`[liftoff-cloud] Stripe ${method} ${pathname}: ${res.status} ${body.error?.message || ''}`);
-      throw new HttpError(502, problem || "Stripe didn't take the request just now. Try again in a minute.");
+      throw Object.assign(new HttpError(502, problem || "Stripe didn't take the request just now. Try again in a minute."), { stripeStatus: res.status });
     }
     return body;
   }
@@ -628,7 +633,8 @@ export class Billing {
   // off their next invoice. Only for the payment that started the pass's
   // days, and once (pay.credit says how it went; Stripe's idempotency key
   // makes the webhook and the return from Checkout safe together). If Stripe
-  // can't be reached, the pass stands and the next try (the webhook) adds it.
+  // can't be reached, the pass stands and the webhook adds the credit: there
+  // the failure is thrown, so Stripe sends the event again until it's in.
   async passOnPlan(s, via) {
     const { uid, slug } = s.metadata || {};
     if (s.metadata?.kind !== KIND || !this.isPaid(s) || !this.ctx.store.getUser(uid) || !SLUG.test(slug || '')) return null;
@@ -659,6 +665,10 @@ export class Billing {
       }, { idempotencyKey: `pass-credit-${s.id}` });
     } catch (e) {
       this.log({ event: 'pass-credit-failed', via, uid, slug, session: s.id, error: String(e?.message || e).slice(0, 200) });
+      if (via === 'webhook') {
+        if (worthRetrying(e)) throw e;
+        this.notifyAdmins('credit', `The credit for a Launch Pass bought on ${plan.word} didn’t go through, and Stripe won’t take it on another try (checkout ${s.id}).`, e);
+      }
       return null;
     }
     ({ b, p, pay } = find());
@@ -1040,19 +1050,25 @@ export class Billing {
     // What a pass that's gone takes with it. Each part checks where things
     // stand, so a retried event finishes what a failed one started.
     if (!passHolds(p)) await this.passGone(uid, slug, via);
+    // The payment stands and its credit on the plan never went in: now it does.
+    else if (!facts.taken && pay.credit === undefined) await this.passOnPlan(s, via);
     return { kind: KIND, holds: passHolds(p) };
   }
 
   // The app's pass is gone: its open runs stop, and a Pro plan still in the
-  // free days that came with the pass ends before it charges anything.
+  // free days that came with the pass ends before it charges anything. A run
+  // that couldn't be stopped doesn't hold up the rest, and is thrown at the
+  // end: from the webhook, Stripe sends the event again and it's tried again.
   async passGone(uid, slug, via) {
     const runs = this.ctx.runs;
+    let failed = null;
     if (runs) {
       for (const r of runs.list(uid, slug)) {
         if (!OPEN_RUN.has(r.status)) continue;
         try {
           await runs.stop(uid, slug, r.id);
         } catch (e) {
+          failed = e;
           console.error(`[liftoff-cloud] stopping ${r.id} after the pass went:`, e?.message || e);
         }
       }
@@ -1060,6 +1076,7 @@ export class Billing {
     const sub = this.subscription(uid, slug);
     if (sub?.status === 'trialing' && this.subOn(sub)) await this.endSubNow(uid, slug, sub.sub, via, 'Pro ended with the Launch Pass, before its first payment.');
     await this.creditsBack(uid, slug, via);
+    if (failed) throw failed;
   }
 
   // A Pro payment refunded or disputed. A refund for the month the app is in,
@@ -1074,7 +1091,10 @@ export class Billing {
       try {
         const list = await this.stripe('GET', `invoice_payments?${new URLSearchParams({ 'payment[type]': 'payment_intent', 'payment[payment_intent]': payment, limit: '1' })}`);
         inv = idOf(list.data?.[0]?.invoice);
-      } catch {
+      } catch (e) {
+        // Older API versions don't know this address. Stripe being down is
+        // another matter: a refund mustn't be passed over for it.
+        if (worthRetrying(e)) throw e;
         inv = null;
       }
     }
@@ -1141,6 +1161,17 @@ export class Billing {
     } catch {
       throw new HttpError(400, 'Bad JSON');
     }
+    try {
+      await this.handleEvent(ev);
+    } catch (e) {
+      // Stripe hears it failed and sends the event again, for about three days.
+      this.notifyAdmins('event', `A payment event from Stripe wasn’t handled (${String(ev.type).slice(0, 60)}, ${String(ev.id).slice(0, 60)}). Stripe will send it again for about three days.`, e);
+      throw e;
+    }
+    return { received: true };
+  }
+
+  async handleEvent(ev) {
     if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev.type)) {
       const s = ev.data?.object || {};
       if (typeof s.id === 'string' && SESSION.test(s.id)) {
@@ -1161,6 +1192,23 @@ export class Billing {
       const o = ev.data?.object || {};
       await this.moneyBack(o.object === 'charge' ? o.id : idOf(o.charge), 'webhook');
     }
-    return { received: true };
+  }
+
+  // Tell the admins a payment needs a look: their Slack or Discord channel,
+  // and the address feedback goes to. At most once an hour for each kind of
+  // trouble, however many events fail; every failure is in the server's log.
+  notifyAdmins(kind, what, err) {
+    console.error(`[liftoff-cloud] ${what}`, err?.stack || err);
+    const now = Date.now();
+    if (now - (this.told[kind] || 0) < 3600_000) return;
+    this.told[kind] = now;
+    try {
+      const text = `Liftoff: ${what}\nWhy: ${String(err?.message || err).slice(0, 200)}`;
+      this.ctx.guard?.alertAdmins(text);
+      const to = this.ctx.feedback?.mailTo;
+      if (to) this.ctx.signin.deliver({ to, subject: 'Liftoff: a payment needs a look', text }).catch((e) => console.error('[liftoff-cloud] payment alert email:', e?.message || e));
+    } catch (e) {
+      console.error('[liftoff-cloud] payment alert:', e?.message || e);
+    }
   }
 }
